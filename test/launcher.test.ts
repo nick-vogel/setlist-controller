@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { mkdir, readFile, symlink, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -32,19 +32,23 @@ async function page(onTestFinished: TestContext['onTestFinished'], answers: () =
   return `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 }
 
-// The job files the install script writes for both choices of connections, at the path the launcher reads them from.
-// With `through`, that folder is a symlink to the folder that holds them, so launchctl names them by another path.
-async function jobFiles(home: string, through?: 'symlink'): Promise<Record<'production' | 'dev', string>> {
+type JobFiles = Record<'production' | 'dev', string>;
+
+// The job files the install script writes for both choices of connections: `paths` at the path the launcher reads them
+// from, and `resolved` as launchctl names them, with their symlinks resolved. With `viaSymlink`, the launcher's folder
+// is a symlink to the folder that holds them, so the two differ.
+async function jobFiles(home: string, { viaSymlink = false } = {}): Promise<{ paths: JobFiles; resolved: JobFiles }> {
   const folder = join(home, 'Library/Application Support/setlist-controller');
-  const real = through === 'symlink' ? join(home, 'real-support') : folder;
+  const real = viaSymlink ? join(home, 'real-support') : folder;
   await mkdir(real, { recursive: true });
-  if (through === 'symlink') {
+  if (viaSymlink) {
     await mkdir(dirname(folder), { recursive: true });
     await symlink(real, folder);
   }
-  const jobs = { production: join(folder, `${SERVER_JOB_LABEL}.production.plist`), dev: join(folder, `${SERVER_JOB_LABEL}.dev.plist`) };
-  for (const connections of ['production', 'dev'] as const) await writeFile(join(real, `${SERVER_JOB_LABEL}.${connections}.plist`), '');
-  return jobs;
+  const files = (base: string): JobFiles => ({ production: join(base, `${SERVER_JOB_LABEL}.production.plist`), dev: join(base, `${SERVER_JOB_LABEL}.dev.plist`) });
+  const resolved = files(real);
+  for (const file of Object.values(resolved)) await writeFile(file, '');
+  return { paths: files(folder), resolved };
 }
 
 // The command as the applet runs it, a child process with real arguments.
@@ -74,38 +78,82 @@ describe('the launcher start', () => {
   });
 
   it('opens the page without a restart when the loaded job runs the chosen job file, named through a symlink too', async ({ onTestFinished }) => {
-    for (const through of [undefined, 'symlink'] as const) {
+    for (const viaSymlink of [false, true]) {
       const r = await fakeRig(onTestFinished, 'launcher');
-      await jobFiles(r.home, through);
-      // launchctl names a job file with its symlinks resolved.
-      await writeFile(r.loaded, join(r.home, through === 'symlink' ? 'real-support' : 'Library/Application Support/setlist-controller', `${SERVER_JOB_LABEL}.production.plist`));
+      await writeFile(r.loaded, (await jobFiles(r.home, { viaSymlink })).resolved.production);
       const address = await page(onTestFinished, () => true);
 
       const result = await launcher(['start', '--connections', 'production', '--address', address], r.env);
 
-      expect(result.stderr, through).toBe('');
-      expect(result.code, through).toBe(0);
-      expect(await r.recorded(), through).toEqual([`launchctl print ${SERVICE}`, `open ${address}`]);
+      expect(result.stderr, `viaSymlink ${viaSymlink}`).toBe('');
+      expect(result.code, `viaSymlink ${viaSymlink}`).toBe(0);
+      expect(await r.recorded(), `viaSymlink ${viaSymlink}`).toEqual([`launchctl print ${SERVICE}`, `open ${address}`]);
     }
   });
 
-  it('restarts the job with the chosen job file when the loaded job runs the other one, then opens the page', async ({ onTestFinished }) => {
+  it('restarts the job with the chosen job file when the loaded job runs the other one, whether or not the page answers yet, then opens the page', async ({ onTestFinished }) => {
+    for (const before of ['answers', 'silent'] as const) {
+      const r = await fakeRig(onTestFinished, 'launcher');
+      const jobs = (await jobFiles(r.home)).paths;
+      await writeFile(r.loaded, jobs.production);
+      // A silent page answers only once the chosen job is loaded, as a server crashing on the other file does.
+      const address = await page(onTestFinished, () => existsSync(r.loaded) && (before === 'answers' || readFileSync(r.loaded, 'utf8') === jobs.dev));
+
+      const result = await launcher(['start', '--connections', 'dev', '--address', address], r.env);
+
+      expect(result.stderr, before).toBe('');
+      expect(result.code, before).toBe(0);
+      expect(await r.recorded(), before).toEqual([`launchctl print ${SERVICE}`, `launchctl bootout ${SERVICE}`, `launchctl bootstrap gui/${UID} ${jobs.dev}`, `open ${address}`]);
+      expect(await readFile(r.loaded, 'utf8'), before).toBe(jobs.dev);
+    }
+  });
+
+  it('restarts a loaded job whose print names no job file', async ({ onTestFinished }) => {
     const r = await fakeRig(onTestFinished, 'launcher');
-    const jobs = await jobFiles(r.home);
+    const jobs = (await jobFiles(r.home)).paths;
     await writeFile(r.loaded, jobs.production);
     const address = await page(onTestFinished, () => existsSync(r.loaded));
 
-    const result = await launcher(['start', '--connections', 'dev', '--address', address], r.env);
+    const result = await launcher(['start', '--connections', 'production', '--address', address], { ...r.env, FAKE_PRINT_NO_PATH: '1' });
+
+    expect(result.code).toBe(0);
+    expect(await r.recorded()).toEqual([`launchctl print ${SERVICE}`, `launchctl bootout ${SERVICE}`, `launchctl bootstrap gui/${UID} ${jobs.production}`, `open ${address}`]);
+  });
+
+  // The bootout fails and the old job takes 3 seconds to unload, so the page answers 16 seconds after launch: past a
+  // wait from launch, inside a wait from the bootstrap.
+  it.concurrent('waits 15 seconds from the bootstrap on a restart, not from launch', { timeout: 30_000 }, async ({ onTestFinished }) => {
+    const r = await fakeRig(onTestFinished, 'launcher');
+    const jobs = (await jobFiles(r.home)).paths;
+    await writeFile(r.loaded, jobs.production);
+    let late = false;
+    const address = await page(onTestFinished, () => late && existsSync(r.loaded));
+    setTimeout(() => (late = true), 16_000);
+
+    const result = await launcher(['start', '--connections', 'dev', '--address', address], { ...r.env, FAKE_BOOTOUT_ERROR: 'Boot-out failed: 5: Input/output error', FAKE_UNLOAD_AFTER: '3' });
 
     expect(result.stderr).toBe('');
     expect(result.code).toBe(0);
-    expect(await r.recorded()).toEqual([`launchctl print ${SERVICE}`, `launchctl bootout ${SERVICE}`, `launchctl bootstrap gui/${UID} ${jobs.dev}`, `open ${address}`]);
-    expect(await readFile(r.loaded, 'utf8')).toBe(jobs.dev);
+    expect(result.seconds).toBeGreaterThanOrEqual(16);
+  });
+
+  it('exits non-zero with what launchctl said, and leaves the server stopped, when the chosen job does not load after the bootout', async ({ onTestFinished }) => {
+    const r = await fakeRig(onTestFinished, 'launcher');
+    const jobs = (await jobFiles(r.home)).paths;
+    await writeFile(r.loaded, jobs.production);
+    const address = await page(onTestFinished, () => existsSync(r.loaded));
+
+    const result = await launcher(['start', '--connections', 'dev', '--address', address], { ...r.env, FAKE_BOOTSTRAP_ERROR: 'Bootstrap failed: 5: Input/output error' });
+
+    expect(result.code).not.toBe(0);
+    expect(result.stderr).toContain('Bootstrap failed: 5: Input/output error');
+    expect(await r.recorded()).toEqual([`launchctl print ${SERVICE}`, `launchctl bootout ${SERVICE}`, `launchctl bootstrap gui/${UID} ${jobs.dev}`]);
+    expect(existsSync(r.loaded)).toBe(false);
   });
 
   it('exits non-zero with what launchctl said, and leaves the other job running, when its bootout does not finish within the wait', { timeout: 15_000 }, async ({ onTestFinished }) => {
     const r = await fakeRig(onTestFinished, 'launcher');
-    const jobs = await jobFiles(r.home);
+    const jobs = (await jobFiles(r.home)).paths;
     await writeFile(r.loaded, jobs.production);
     const address = await page(onTestFinished, () => true);
 
@@ -147,9 +195,9 @@ describe('the launcher start', () => {
     }
   });
 
-  it('waits for the page without loading the job again when the job is already loaded', async ({ onTestFinished }) => {
+  it('waits for the page without loading the job again when the job is already loaded from the chosen job file', async ({ onTestFinished }) => {
     const r = await fakeRig(onTestFinished, 'launcher');
-    await writeFile(r.loaded, (await jobFiles(r.home)).production);
+    await writeFile(r.loaded, (await jobFiles(r.home)).resolved.production);
     let up = false;
     const address = await page(onTestFinished, () => up);
     setTimeout(() => (up = true), 500);

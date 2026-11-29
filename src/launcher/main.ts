@@ -12,10 +12,10 @@ import { CONNECTIONS_CHOICES, isConnectionsChoice, SERVER_JOB_LABEL, serverError
 const USAGE = `Usage: node src/launcher/main.ts start --connections ${CONNECTIONS_CHOICES.join('|')} [--address <url>]
        node src/launcher/main.ts stop
 
-start  Opens the setup screen. When the page does not answer, it loads the server's launchd job for the chosen
-       connections from ~/Library/Application Support/setlist-controller and waits for the page first, up to 15
-       seconds in all. When the job runs with the other connections, it removes that job first, then loads the chosen
-       one and waits up to 15 seconds from then.
+start  Opens the setup screen. When the server's launchd job runs with the other connections, it removes that job,
+       loads the job for the chosen connections from ~/Library/Application Support/setlist-controller, and waits up to
+       15 seconds from then for the page. Otherwise, when the page does not answer, it loads the chosen job and waits
+       for the page first, up to 15 seconds in all.
 stop   Removes the server's launchd job, whichever connections it runs with, which stops the server until the next start.
 
 --connections  The connections file the server reads, connections-production.json or connections-dev.json in the
@@ -65,7 +65,8 @@ function run(command: string, args: string[]): Promise<{ code: number | null; st
 }
 
 // The job file the loaded job was loaded from, or undefined when no job is loaded. launchctl print names it on the
-// service's own `path =` line, one tab in, with its symlinks resolved, beside `stdout path =` and `stderr path =` lines.
+// service's own `path =` line, one tab in, with its symlinks resolved, beside `stdout path =` and `stderr path =` lines
+// (observed on macOS 26.7, 2026-11-29).
 // A loaded job whose print names no file gets '', which is never the chosen job file, so start restarts it.
 async function loadedJobFile(): Promise<string | undefined> {
   const printed = await run('launchctl', ['print', service]);

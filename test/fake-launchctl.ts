@@ -9,7 +9,7 @@ export const REPO_ROOT = resolve(import.meta.dirname, '..');
 // loaded state in a marker file that holds the job file it was loaded from: bootstrap writes it, bootout removes it, and
 // print answers from it. print shows the job file on a `path =` line after the `stdout path` and `stderr path` lines,
 // as launchctl print does, so a reader that matches any `path =` takes the wrong one. An environment variable makes each
-// fail the way the real one can.
+// fail the way the real one can, and FAKE_PRINT_NO_PATH makes print leave out the `path =` line.
 const FAKES = {
   launchctl: `#!/bin/bash
 echo "launchctl $*" >> "$FAKE_RECORD"
@@ -28,7 +28,9 @@ case "$1" in
     rm -f "$FAKE_LOADED" ;;
   print)
     if [[ ! -e "$FAKE_LOADED" ]]; then echo "Could not find service" >&2; exit 113; fi
-    printf '%s = {\n\tactive count = 1\n\tstdout path = /dev/null\n\tstderr path = /dev/null\n\tpath = %s\n\tstate = running\n}\n' "$2" "$(cat "$FAKE_LOADED")" ;;
+    printf '%s = {\n\tactive count = 1\n\tstdout path = /dev/null\n\tstderr path = /dev/null\n' "$2"
+    if [[ -z "\${FAKE_PRINT_NO_PATH:-}" ]]; then printf '\tpath = %s\n' "$(cat "$FAKE_LOADED")"; fi
+    printf '\tstate = running\n}\n' ;;
 esac
 `,
   open: `#!/bin/bash
