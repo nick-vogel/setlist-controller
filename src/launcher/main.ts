@@ -2,20 +2,24 @@ import { spawn } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { parseArgs } from 'node:util';
-import { SERVER_JOB_LABEL, serverErrorLogPath, serverJobPath } from '../install/server-job.ts';
+import { CONNECTIONS_CHOICES, isConnectionsChoice, SERVER_JOB_LABEL, serverErrorLogPath, serverJobPath, type ConnectionsChoice } from '../install/server-job.ts';
 
-// The command the Setlist Controller app runs: `start` when it opens and `stop` when Nick quits it and picks Stop. It
-// owns the server's life on the stage MacBook through the launchd job, so launchd still restarts a crash while the job
-// is loaded, and nothing starts the server again once `stop` removes the job. The app shows what this prints on
-// stderr in a dialog when it exits non-zero.
+// The command the Setlist Controller app runs: `start` with the connections Nick picks when it opens, and `stop` when he
+// quits it and picks Stop. It owns the server's life on the stage MacBook through the launchd job, so launchd still
+// restarts a crash while the job is loaded, and nothing starts the server again once `stop` removes the job. The app
+// shows what this prints on stderr in a dialog when it exits non-zero.
 
-const USAGE = `Usage: node src/launcher/main.ts start|stop [--address <url>]
+const USAGE = `Usage: node src/launcher/main.ts start --connections ${CONNECTIONS_CHOICES.join('|')} [--address <url>]
+       node src/launcher/main.ts stop
 
-start  Opens the setup screen. When the page does not answer, it loads the server's launchd job from
-       ~/Library/Application Support/setlist-controller and waits for the page first, up to 15 seconds in all.
-stop   Removes the server's launchd job, which stops the server until the next start.
+start  Opens the setup screen. When the page does not answer, it loads the server's launchd job for the chosen
+       connections from ~/Library/Application Support/setlist-controller and waits for the page first, up to 15
+       seconds in all.
+stop   Removes the server's launchd job, whichever connections it runs with, which stops the server until the next start.
 
---address  The page start checks and opens, the setup screen at http://localhost:8080/setup by default.`;
+--connections  The connections file the server reads, connections-production.json or connections-dev.json in the
+               same folder. start needs it.
+--address      The page start checks and opens, the setup screen at http://localhost:8080/setup by default.`;
 
 // The bound #285 sets on a start, from the moment the command runs: a server that has not answered by then is a failed
 // start, a hang like #100 among them.
@@ -31,13 +35,14 @@ const began = Date.now();
 
 let parsed;
 try {
-  parsed = parseArgs({ allowPositionals: true, options: { address: { type: 'string', default: 'http://localhost:8080/setup' } } });
+  parsed = parseArgs({ allowPositionals: true, options: { connections: { type: 'string' }, address: { type: 'string', default: 'http://localhost:8080/setup' } } });
 } catch (error) {
   console.error(`${error instanceof Error ? error.message : String(error)}\n\n${USAGE}`);
   process.exit(2);
 }
 const [subcommand, ...extra] = parsed.positionals;
 const address = parsed.values.address;
+const connections = parsed.values.connections;
 const home = homedir();
 const domain = `gui/${process.getuid?.() ?? 0}`;
 const service = `${domain}/${SERVER_JOB_LABEL}`;
@@ -85,13 +90,14 @@ async function logTail(path: string): Promise<string> {
   }
 }
 
-async function start(): Promise<void> {
+async function start(connections: ConnectionsChoice): Promise<void> {
   const deadline = began + WAIT_MS;
   if (await answers(CHECK_MS)) return open();
   // A loaded job is already starting the server, or restarting it after a crash, so it is only waited for.
   if (!(await loaded())) {
-    const bootstrapped = await run('launchctl', ['bootstrap', domain, serverJobPath(home)]);
-    if (bootstrapped.code !== 0) throw new LauncherError(`Could not load the setlist server's job from ${serverJobPath(home)}: ${bootstrapped.stderr}`);
+    const job = serverJobPath(home, connections);
+    const bootstrapped = await run('launchctl', ['bootstrap', domain, job]);
+    if (bootstrapped.code !== 0) throw new LauncherError(`Could not load the setlist server's job from ${job}: ${bootstrapped.stderr}`);
   }
   while (deadline - Date.now() > 0) {
     if (await answers(Math.min(CHECK_MS, deadline - Date.now()))) return open();
@@ -113,8 +119,14 @@ async function stop(): Promise<void> {
   }
 }
 
-const subcommands = new Map([['start', start], ['stop', stop]]);
-const chosen = extra.length > 0 ? undefined : subcommands.get(subcommand ?? '');
+function chosenCommand(): (() => Promise<void>) | undefined {
+  if (extra.length > 0) return undefined;
+  if (subcommand === 'start') return connections !== undefined && isConnectionsChoice(connections) ? () => start(connections) : undefined;
+  if (subcommand === 'stop') return connections === undefined ? stop : undefined;
+  return undefined;
+}
+
+const chosen = chosenCommand();
 if (chosen === undefined) {
   console.error(USAGE);
   process.exit(2);

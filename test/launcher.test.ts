@@ -5,7 +5,7 @@ import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { dirname, join } from 'node:path';
 import { describe, expect, it, type TestContext } from 'vitest';
-import { SERVER_JOB_LABEL, serverErrorLogPath, serverJobPath } from '../src/install/server-job.ts';
+import { SERVER_JOB_LABEL, serverErrorLogPath } from '../src/install/server-job.ts';
 import { fakeRig, REPO_ROOT } from './fake-launchctl.ts';
 
 const LAUNCHER = join(REPO_ROOT, 'src/launcher/main.ts');
@@ -51,25 +51,26 @@ describe('the launcher start', () => {
     const r = await fakeRig(onTestFinished, 'launcher');
     const address = await page(onTestFinished, () => true);
 
-    const result = await launcher(['start', '--address', address], r.env);
+    const result = await launcher(['start', '--connections', 'production', '--address', address], r.env);
 
     expect(result.stderr).toBe('');
     expect(result.code).toBe(0);
     expect(await r.recorded()).toEqual([`open ${address}`]);
   });
 
-  it('loads the job from the app support folder, waits for the page, opens it, and exits 0', async ({ onTestFinished }) => {
-    const r = await fakeRig(onTestFinished, 'launcher');
-    // The page answers only once the fake launchctl has loaded the job.
-    const address = await page(onTestFinished, () => existsSync(r.loaded));
+  it('loads the job of the chosen connections from the app support folder, waits for the page, opens it, and exits 0', async ({ onTestFinished }) => {
+    for (const connections of ['production', 'dev']) {
+      const r = await fakeRig(onTestFinished, 'launcher');
+      // The page answers only once the fake launchctl has loaded the job.
+      const address = await page(onTestFinished, () => existsSync(r.loaded));
 
-    const result = await launcher(['start', '--address', address], r.env);
+      const result = await launcher(['start', '--connections', connections, '--address', address], r.env);
 
-    expect(result.stderr).toBe('');
-    expect(result.code).toBe(0);
-    const plist = serverJobPath(r.home);
-    expect(plist).toBe(join(r.home, 'Library/Application Support/setlist-controller/com.nlvogel.setlist-controller.plist'));
-    expect(await r.recorded()).toEqual([`launchctl print ${SERVICE}`, `launchctl bootstrap gui/${UID} ${plist}`, `open ${address}`]);
+      expect(result.stderr, connections).toBe('');
+      expect(result.code, connections).toBe(0);
+      const plist = join(r.home, `Library/Application Support/setlist-controller/com.nlvogel.setlist-controller.${connections}.plist`);
+      expect(await r.recorded(), connections).toEqual([`launchctl print ${SERVICE}`, `launchctl bootstrap gui/${UID} ${plist}`, `open ${address}`]);
+    }
   });
 
   it('waits for the page without loading the job again when the job is already loaded', async ({ onTestFinished }) => {
@@ -79,7 +80,7 @@ describe('the launcher start', () => {
     const address = await page(onTestFinished, () => up);
     setTimeout(() => (up = true), 500);
 
-    const result = await launcher(['start', '--address', address], r.env);
+    const result = await launcher(['start', '--connections', 'production', '--address', address], r.env);
 
     expect(result.code).toBe(0);
     expect(await r.recorded()).toEqual([`launchctl print ${SERVICE}`, `open ${address}`]);
@@ -89,7 +90,7 @@ describe('the launcher start', () => {
     const r = await fakeRig(onTestFinished, 'launcher');
     const address = await page(onTestFinished, () => false);
 
-    const result = await launcher(['start', '--address', address], { ...r.env, FAKE_BOOTSTRAP_ERROR: 'Bootstrap failed: 5: Input/output error' });
+    const result = await launcher(['start', '--connections', 'production', '--address', address], { ...r.env, FAKE_BOOTSTRAP_ERROR: 'Bootstrap failed: 5: Input/output error' });
 
     expect(result.code).not.toBe(0);
     expect(result.stderr).toContain('Bootstrap failed: 5: Input/output error');
@@ -100,7 +101,7 @@ describe('the launcher start', () => {
     const r = await fakeRig(onTestFinished, 'launcher');
     const address = await page(onTestFinished, () => true);
 
-    const result = await launcher(['start', '--address', address], { ...r.env, FAKE_OPEN_ERROR: 'LSOpenURLsWithRole() failed' });
+    const result = await launcher(['start', '--connections', 'production', '--address', address], { ...r.env, FAKE_OPEN_ERROR: 'LSOpenURLsWithRole() failed' });
 
     expect(result.code).not.toBe(0);
     expect(result.stderr).toContain('LSOpenURLsWithRole() failed');
@@ -110,7 +111,7 @@ describe('the launcher start', () => {
     const r = await fakeRig(onTestFinished, 'launcher');
     const address = await page(onTestFinished, () => false);
 
-    const result = await launcher(['start', '--address', address], { ...r.env, PATH: r.home });
+    const result = await launcher(['start', '--connections', 'production', '--address', address], { ...r.env, PATH: r.home });
 
     expect(result.code).not.toBe(0);
     expect(result.stderr).toContain('launchctl');
@@ -126,7 +127,7 @@ describe('the launcher start', () => {
     const lines = Array.from({ length: 30 }, (_, i) => `error line ${i + 1}`);
     await writeFile(log, `${lines.join('\n')}\n`);
 
-    const result = await launcher(['start', '--address', address], r.env);
+    const result = await launcher(['start', '--connections', 'production', '--address', address], r.env);
 
     expect(result.code).not.toBe(0);
     // The 15 seconds run from the command's start; the rest is node starting up and exiting.
@@ -141,7 +142,7 @@ describe('the launcher start', () => {
     const r = await fakeRig(onTestFinished, 'launcher');
     const address = await page(onTestFinished, () => false);
 
-    const result = await launcher(['start', '--address', address], r.env);
+    const result = await launcher(['start', '--connections', 'production', '--address', address], r.env);
 
     expect(result.code).not.toBe(0);
     expect(result.stderr).toContain(`No error log at ${serverErrorLogPath(r.home)}.`);
@@ -153,7 +154,7 @@ describe('the launcher start', () => {
     // A folder where the log should be, so reading it fails with something other than a missing file.
     await mkdir(serverErrorLogPath(r.home), { recursive: true });
 
-    const result = await launcher(['start', '--address', address], r.env);
+    const result = await launcher(['start', '--connections', 'production', '--address', address], r.env);
 
     expect(result.code).not.toBe(0);
     expect(result.stderr).toContain(`Could not read ${serverErrorLogPath(r.home)}: EISDIR`);
@@ -161,16 +162,19 @@ describe('the launcher start', () => {
 });
 
 describe('the launcher stop', () => {
-  it('removes the job by its label', async ({ onTestFinished }) => {
-    const r = await fakeRig(onTestFinished, 'launcher');
-    await writeFile(r.loaded, '');
+  it('removes the job by its label, whichever choice of connections loaded it', async ({ onTestFinished }) => {
+    for (const connections of ['production', 'dev']) {
+      const r = await fakeRig(onTestFinished, 'launcher');
+      const address = await page(onTestFinished, () => existsSync(r.loaded));
+      expect((await launcher(['start', '--connections', connections, '--address', address], r.env)).code, connections).toBe(0);
+      await r.clearRecord();
 
-    const result = await launcher(['stop'], r.env);
+      const result = await launcher(['stop'], r.env);
 
-    expect(result.stderr).toBe('');
-    expect(result.code).toBe(0);
-    expect(await r.recorded()).toEqual([`launchctl bootout ${SERVICE}`]);
-    expect(existsSync(r.loaded)).toBe(false);
+      expect(result.code, connections).toBe(0);
+      expect(await r.recorded(), connections).toEqual([`launchctl bootout ${SERVICE}`]);
+      expect(existsSync(r.loaded), connections).toBe(false);
+    }
   });
 
   it('succeeds when the job is not loaded', async ({ onTestFinished }) => {
@@ -217,7 +221,17 @@ describe('the launcher stop', () => {
 describe('the launcher usage', () => {
   it('exits non-zero on a missing or unknown subcommand, or an unknown option, and runs nothing', async ({ onTestFinished }) => {
     const r = await fakeRig(onTestFinished, 'launcher');
-    for (const args of [[], ['restart'], ['constructor'], ['start', '--port', '8080']]) {
+    for (const args of [[], ['restart'], ['constructor'], ['start', '--connections', 'production', '--port', '8080']]) {
+      const result = await launcher(args, r.env);
+      expect(result.code, args.join(' ')).toBe(2);
+      expect(result.stderr, args.join(' ')).toContain('Usage:');
+    }
+    expect(await r.recorded()).toEqual([]);
+  });
+
+  it('exits non-zero on a start with no choice of connections or one it does not know, or a stop with one, and runs nothing', async ({ onTestFinished }) => {
+    const r = await fakeRig(onTestFinished, 'launcher');
+    for (const args of [['start'], ['start', '--connections', 'prod'], ['start', '--connections', 'constructor'], ['stop', '--connections', 'dev']]) {
       const result = await launcher(args, r.env);
       expect(result.code, args.join(' ')).toBe(2);
       expect(result.stderr, args.join(' ')).toContain('Usage:');
