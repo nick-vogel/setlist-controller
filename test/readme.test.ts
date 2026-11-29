@@ -50,6 +50,7 @@ describe('the README', () => {
       '--at',
       '--connections-config',
       '--date',
+      '--dev',
       '--drop',
       '--gap',
       '--library',

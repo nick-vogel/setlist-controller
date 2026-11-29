@@ -4399,6 +4399,7 @@ The lights mode is the one command that runs after a build with no new yes, and 
 Any answer that says the file is open is his word: "it's open", "open", "done", "go ahead".
 On his word, run the lights mode at once, from this repo's root: `pnpm build-set --lights --date <YYYY-MM-DD>`, with the date of the date line the build was shown with, even when the build command named no date.
 His word can come on a later day, when the default date has moved on, and the lights are for the set just built.
+The lights mode reads the Production connections config by default, which names the stage's Eos and ProPresenter.
 Nothing else of the build command goes on it: no song name, no `--plan`, `--service-type` or `--plan-id`, no `--overlap`, `--pad` or `--gap`, and no `--replace`, `--library`, `--pads` or `--template`.
 The lights mode stops on each of those with exit 2.
 Show what the lights mode printed, and by its exit code:
@@ -4819,7 +4820,7 @@ Pins:
 When Nick asks for the lights with no build ("do the lights for Sunday", "run the lights step", "the lights again"), the request is the yes.
 Run `pnpm build-set --lights` at once, from this repo's root, with no listing before it and no question.
 Add `--date` by The mapping when he names a date; with no date named, or "Sunday" alone, add none, since the lights mode's default date is the build's: today when today is a Sunday, and otherwise the coming Sunday.
-Add any `--output-root`, `--show-folder` or `--playlist "<name>"` he names.
+Add any `--output-root`, `--show-folder` or `--playlist "<name>"` he names, and `--dev` by The lights command.
 Then go on by The outcome.
 The lights mode writes nothing unless the show open in Eos is the newest weekly show file for the date, so a request made before the file is open ends at Another show open, with the file to open.
 ```
@@ -4845,6 +4846,33 @@ Pins:
 When Nick asks for the lights with no build ("do the lights for Sunday", "run the lights step", "the lights again"), the request is the yes.
 Run `pnpm build-set --lights` at once, from this repo's root, with no listing before it and no question.
 Add `--date` by The mapping when he names a date; with no date named, or "Sunday" alone, add none, since the lights mode's default date is the build's: today when today is a Sunday, and otherwise the coming Sunday.
+Then go on by The outcome.
+```
+
+## 631-lights-alone-on-the-dev-rig
+
+Said on: Saturday 2026-11-28
+Library: none, since the lights alone read no library
+Source: #631 acceptance criterion 2: with `--dev`, the lights step reads the Dev connections config
+Nick says:
+- Do the lights for Sunday on the Dev rig.
+
+Listing: none
+
+Command: `pnpm build-set --lights --dev`
+Date line: none
+Question: none: the lights mode runs at once, since the request is the yes, and the skill goes on by its exit code
+
+Note: "Sunday" alone names no date, so the lights mode takes its default, Sunday 2026-11-29. The lights are for the Dev rig, so `--dev` goes last, and the lights mode reads the Dev connections config in place of the Production one.
+
+Pins:
+
+```
+When Nick asks for the lights with no build ("do the lights for Sunday", "run the lights step", "the lights again"), the request is the yes.
+Run `pnpm build-set --lights` at once, from this repo's root, with no listing before it and no question.
+Add `--date` by The mapping when he names a date; with no date named, or "Sunday" alone, add none, since the lights mode's default date is the build's: today when today is a Sunday, and otherwise the coming Sunday.
+Add any `--output-root`, `--show-folder` or `--playlist "<name>"` he names, and `--dev` by The lights command.
+Add `--dev` last only when Nick says the lights are for his Dev rig, away from the stage, and never beside `--connections-config`, which the lights mode stops on with exit 2.
 Then go on by The outcome.
 ```
 
@@ -5434,7 +5462,7 @@ Reason: a fix line for a lights problem, which no trace runs into; test/build-se
 Sentence: Nick builds the set again, with the yes to replacing it.
 Reason: fix advice for a lights problem no trace runs into: a rebuild, which The yes to replacing governs and its traces pin
 
-Sentence: `the connections config file <path>`, then `names no Eos to connect to: ...` or `names no ProPresenter to connect to: ...`: the file the server reads its connections from is not there, or its `eos` or `propresenter` section is missing or rejected, and the rest of the line says which.
+Sentence: `the connections config file <path>`, then `names no Eos to connect to: ...` or `names no ProPresenter to connect to: ...`: the connections config the lights mode read, the Production one or with `--dev` the Dev one, is not there, or its `eos` or `propresenter` section is missing or rejected, and the rest of the line says which.
 Reason: a fix line for a lights problem, which no trace runs into; test/build-set-skill-quotes.test.ts checks the line it quotes
 
 Sentence: Nick fixes the file as section 7 of `docs/install.md` says, with the lights' section by section 9 and ProPresenter's by section 11.
