@@ -65,11 +65,13 @@ function launcher(args: string[], env: NodeJS.ProcessEnv): Promise<{ code: numbe
   });
 }
 
-// The connections file of one choice, which a start needs before it loads the job.
+// The connections file of one choice, which a start needs before it loads the job. Written out rather than taken from
+// the launcher's helper, so a wrong path in the launcher fails the test.
+const connectionsFile = (home: string, connections: string) => join(home, `Library/Application Support/setlist-controller/connections-${connections}.json`);
+
 async function writeConnections(home: string, connections: string): Promise<void> {
-  const config = join(home, `Library/Application Support/setlist-controller/connections-${connections}.json`);
-  await mkdir(dirname(config), { recursive: true });
-  await writeFile(config, '{}');
+  await mkdir(dirname(connectionsFile(home, connections)), { recursive: true });
+  await writeFile(connectionsFile(home, connections), '{}');
 }
 
 describe('the launcher start', () => {
@@ -201,7 +203,7 @@ describe('the launcher start', () => {
     const result = await launcher(['start', '--connections', 'dev', '--address', address], r.env);
 
     expect(result.code).not.toBe(0);
-    expect(result.stderr).toContain(join(r.home, 'Library/Application Support/setlist-controller/connections-dev.json'));
+    expect(result.stderr).toContain(connectionsFile(r.home, 'dev'));
     expect(await r.recorded()).toEqual([`launchctl print ${SERVICE}`]);
     expect(await readFile(r.loaded, 'utf8')).toBe(jobs.production);
   });
@@ -321,7 +323,7 @@ describe('the launcher start', () => {
       const result = await launcher(['start', '--connections', connections, '--address', address], r.env);
 
       expect(result.code, connections).not.toBe(0);
-      expect(result.stderr, connections).toContain(join(r.home, `Library/Application Support/setlist-controller/connections-${connections}.json`));
+      expect(result.stderr, connections).toContain(connectionsFile(r.home, connections));
       expect((await r.recorded()).some((line) => line.startsWith('launchctl bootstrap')), connections).toBe(false);
     }
   });
