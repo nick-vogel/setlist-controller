@@ -14,10 +14,9 @@ async function freeUdpPort(): Promise<number> {
   return port;
 }
 
-// Runs a package script as Nick runs it, with HOME inside the worktree's dist and a fake dns-sd first on PATH, so the
-// server never advertises setlist.local or reads the real settings folder. The other ports are ones the OS assigns. It
-// returns that HOME and the connections config path the server's log names, and stops the server.
-async function connectionsConfigOf(onTestFinished: TestContext['onTestFinished'], script: string): Promise<{ home: string; path: string }> {
+// A folder inside the worktree's dist with a HOME and a fake dns-sd first on PATH, so a server started with its
+// environment never advertises setlist.local or reads the real settings folder. The folder goes when the test ends.
+async function sandbox(onTestFinished: TestContext['onTestFinished']): Promise<{ folder: string; home: string; env: NodeJS.ProcessEnv }> {
   await mkdir(join(REPO_ROOT, 'dist'), { recursive: true });
   const folder = await mkdtemp(join(REPO_ROOT, 'dist/server-scripts-'));
   onTestFinished(() => rm(folder, { recursive: true, force: true }));
@@ -27,10 +26,19 @@ async function connectionsConfigOf(onTestFinished: TestContext['onTestFinished']
   await mkdir(bin);
   await writeFile(join(bin, 'dns-sd'), '#!/bin/sh\nexec sleep 600\n');
   await chmod(join(bin, 'dns-sd'), 0o755);
+  return { folder, home, env: { ...process.env, HOME: home, PATH: `${bin}:${process.env.PATH ?? ''}` } };
+}
 
-  const args = ['--http-port', '0', '--osc-send-port', String(await freeUdpPort()), '--osc-receive-port', '0', '--lateness-log', join(folder, 'cue-lateness.log')];
+// Every flag but the connections config: the ports, Live's a UDP port nothing listens on and the OS's for the rest,
+// and the lateness log in the folder.
+const portFlags = async (folder: string) => ['--http-port', '0', '--osc-send-port', String(await freeUdpPort()), '--osc-receive-port', '0', '--lateness-log', join(folder, 'cue-lateness.log')];
+
+// Runs a package script as Nick runs it, in a sandbox. It returns that HOME and the connections config path the
+// server's log names, and stops the server.
+async function connectionsConfigOf(onTestFinished: TestContext['onTestFinished'], script: string): Promise<{ home: string; path: string }> {
+  const { folder, home, env } = await sandbox(onTestFinished);
   // Its own process group, so the stop reaches the server under pnpm and its shell.
-  const child = spawn('pnpm', ['--silent', script, ...args], { cwd: REPO_ROOT, env: { ...process.env, HOME: home, PATH: `${bin}:${process.env.PATH ?? ''}` }, detached: true });
+  const child = spawn('pnpm', ['--silent', script, ...(await portFlags(folder))], { cwd: REPO_ROOT, env, detached: true });
   onTestFinished(() => {
     if (child.exitCode === null) process.kill(-(child.pid ?? 0), 'SIGTERM');
   });
@@ -59,5 +67,25 @@ describe('the server scripts', () => {
     const { home, path } = await connectionsConfigOf(onTestFinished, 'dev:server');
 
     expect(path).toBe(`${home}/Library/Application Support/setlist-controller/connections-dev.json`);
+  });
+});
+
+describe('the server started with no --connections-config', () => {
+  it('exits 2 with one line on stderr that names the flag, and no stack trace', async ({ onTestFinished }) => {
+    const { folder, env } = await sandbox(onTestFinished);
+    const child = spawn(process.execPath, ['src/server/main.ts', ...(await portFlags(folder))], { cwd: REPO_ROOT, env });
+    onTestFinished(() => {
+      if (child.exitCode === null) child.kill('SIGTERM');
+    });
+
+    let stderr = '';
+    child.stderr.on('data', (chunk) => (stderr += chunk));
+    const code = await new Promise<number | null>((done, fail) => {
+      child.on('error', fail);
+      child.on('close', done);
+    });
+
+    expect(code).toBe(2);
+    expect(stderr.trim().split('\n')).toEqual([expect.stringMatching(/--connections-config/)]);
   });
 });

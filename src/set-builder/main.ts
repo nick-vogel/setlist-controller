@@ -878,7 +878,7 @@ function showFolder(): string {
 
 // The connections config the lights mode reads Eos's address and cue list from: --connections-config, resolved against
 // the folder the command runs from as --output-root is, or in the app's support folder the Production one, which names
-// the stage's Eos and ProPresenter, not the server's connections.json.
+// the stage's Eos and ProPresenter.
 function connectionsConfigPath(): string {
   return resolve(from, values['connections-config'] ?? join(APP_SUPPORT, values.dev === true ? DEV_CONNECTIONS_FILE : PRODUCTION_CONNECTIONS_FILE));
 }

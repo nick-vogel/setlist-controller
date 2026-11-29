@@ -259,7 +259,7 @@ The connection targets, such as ProPresenter, follow the set while the producer 
 
 There are two files in `~/Library/Application Support/setlist-controller`, beside `pedal.json`: `connections-production.json` names the stage's targets, and `connections-dev.json` the targets for work away from the stage. The app asks which one to use each time it opens (section 4). `pnpm start` reads the Production file, and `pnpm dev:server` the Dev file. An install from before the two files had one `connections.json`, and the install script renames it to `connections-dev.json` (section 4). To read a file somewhere else, start the server with `--connections-config <path>`. The server's log names the file it read, as `Connections config from <path>`.
 
-With no file, no target starts and the controller runs as it does without one. The producer page's Connections panel says no connections are configured, and the setup screen says "No connections config."
+The server has no default file. Started with no `--connections-config`, it stops at start, prints one line that names the flag, and exits 2. When the file the flag names does not exist, no target starts and the controller runs as it does without one. The producer page's Connections panel says no connections are configured, and the setup screen says "No connections config."
 
 The file is JSON, with one section per target under `targets`, keyed by the target's kind:
 
