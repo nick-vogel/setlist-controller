@@ -32,13 +32,17 @@ async function page(onTestFinished: TestContext['onTestFinished'], answers: () =
   return `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 }
 
+// The folder the launcher reads the job files and the connections files from. Written out rather than taken from
+// src/install/server-job.ts, so a wrong path in the launcher fails a test.
+const supportFolder = (home: string) => join(home, 'Library/Application Support/setlist-controller');
+
 type JobFiles = Record<'production' | 'dev', string>;
 
 // The job files the install script writes for both choices of connections: `paths` at the path the launcher reads them
 // from, and `resolved` as launchctl names them, with their symlinks resolved. With `viaSymlink`, the launcher's folder
 // is a symlink to the folder that holds them, so the two differ.
 async function jobFiles(home: string, { viaSymlink = false } = {}): Promise<{ paths: JobFiles; resolved: JobFiles }> {
-  const folder = join(home, 'Library/Application Support/setlist-controller');
+  const folder = supportFolder(home);
   const real = viaSymlink ? join(home, 'real-support') : folder;
   await mkdir(real, { recursive: true });
   if (viaSymlink) {
@@ -65,9 +69,8 @@ function launcher(args: string[], env: NodeJS.ProcessEnv): Promise<{ code: numbe
   });
 }
 
-// The connections file of one choice, which a start needs before it loads the job. Written out rather than taken from
-// the launcher's helper, so a wrong path in the launcher fails the test.
-const connectionsFile = (home: string, connections: string) => join(home, `Library/Application Support/setlist-controller/connections-${connections}.json`);
+// The connections file of one choice, which a start needs before it loads the job.
+const connectionsFile = (home: string, connections: string) => join(supportFolder(home), `connections-${connections}.json`);
 
 async function writeConnections(home: string, connections: string): Promise<void> {
   await mkdir(dirname(connectionsFile(home, connections)), { recursive: true });
@@ -219,7 +222,7 @@ describe('the launcher start', () => {
 
       expect(result.stderr, connections).toBe('');
       expect(result.code, connections).toBe(0);
-      const plist = join(r.home, `Library/Application Support/setlist-controller/com.nlvogel.setlist-controller.${connections}.plist`);
+      const plist = join(supportFolder(r.home), `com.nlvogel.setlist-controller.${connections}.plist`);
       expect(await r.recorded(), connections).toEqual([`launchctl print ${SERVICE}`, `launchctl bootstrap gui/${UID} ${plist}`, `open ${address}`]);
     }
   });

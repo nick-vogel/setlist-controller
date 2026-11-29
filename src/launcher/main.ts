@@ -16,7 +16,8 @@ const USAGE = `Usage: node src/launcher/main.ts start --connections ${CONNECTION
 start  Opens the setup screen. When the server's launchd job runs with the other connections, it removes that job,
        loads the job for the chosen connections from ~/Library/Application Support/setlist-controller, and waits up to
        15 seconds from then for the page. Otherwise, when the page does not answer, it loads the chosen job and waits
-       for the page first, up to 15 seconds in all.
+       for the page first, up to 15 seconds in all. It loads no job, and leaves a running server as it is, when the
+       chosen connections file does not exist.
 stop   Removes the server's launchd job, whichever connections it runs with, which stops the server until the next start.
 
 --connections  The connections file the server reads, connections-production.json or connections-dev.json in the
