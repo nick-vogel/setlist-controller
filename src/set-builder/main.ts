@@ -5,6 +5,7 @@ import { dirname, join, resolve } from 'node:path';
 import { parseArgs, type ParseArgsOptionsConfig } from 'node:util';
 import { APP_SUPPORT } from '../server/app-support.ts';
 import { SET_MANIFEST_FILE } from '../shared/set-manifest.ts';
+import { DEV_CONNECTIONS_FILE, PRODUCTION_CONNECTIONS_FILE } from '../shared/setup.ts';
 import { valueOf } from './als.ts';
 import { buildSet, setFolder, setName, setProblems, type SongSummary, type StemMap, type SummaryTransition, type Transition } from './build-set.ts';
 import { editSet, EDIT_USAGE, LIGHTS_UNRECORDED, type EditAction } from './edit-set.ts';
@@ -879,7 +880,7 @@ function showFolder(): string {
 // the folder the command runs from as --output-root is, or in the app's support folder the Production one, which names
 // the stage's Eos and ProPresenter, not the server's connections.json.
 function connectionsConfigPath(): string {
-  return resolve(from, values['connections-config'] ?? join(APP_SUPPORT, values.dev === true ? 'connections-dev.json' : 'connections-production.json'));
+  return resolve(from, values['connections-config'] ?? join(APP_SUPPORT, values.dev === true ? DEV_CONNECTIONS_FILE : PRODUCTION_CONNECTIONS_FILE));
 }
 
 // The set manifest a build writes: --set-manifest, resolved against the folder the command runs from as --output-root

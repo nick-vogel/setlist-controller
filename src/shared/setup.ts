@@ -57,6 +57,10 @@ export type PedalStatus = {
   monitor: MidiMonitorEntry[];
 };
 
+// The file names of the Production and the Dev connections configs, in the app's support folder.
+export const PRODUCTION_CONNECTIONS_FILE = 'connections-production.json';
+export const DEV_CONNECTIONS_FILE = 'connections-dev.json';
+
 // What the server made of the connections config file, and every target's row.
 export type ConnectionsStatus = {
   // The config file the server read at start, or null when it was given none.

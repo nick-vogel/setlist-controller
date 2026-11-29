@@ -818,6 +818,26 @@ describe("the setup screen's connections section", () => {
     );
   });
 
+  it.each([
+    {
+      file: 'connections-production.json',
+      config: 'loaded',
+      problems: [],
+      shown: 'Connections Connections config loaded. Production connections No connections are configured.',
+    },
+    { file: 'connections-dev.json', config: 'loaded', problems: [], shown: 'Connections Connections config loaded. Dev connections No connections are configured.' },
+    {
+      file: 'connections-production.json',
+      config: 'invalid',
+      problems: ['The file is not valid JSON.'],
+      shown: 'Connections Connections config rejected. Production connections The file is not valid JSON.',
+    },
+  ] as const)('names the connections in place of the path when the server read $file, $config', ({ file, config, problems, shown }) => {
+    const markup = setupOf({ configPath: `/Users/Shared/setlist-controller/${file}`, config, problems: [...problems], connections: [] });
+
+    expect(text(markup)).toBe(shown);
+  });
+
   it("shows the file's own problem when the config was rejected, in place of the empty list", () => {
     const markup = setupOf({ configPath: '/config/connections.json', config: 'invalid', problems: ['The file is not valid JSON.'], connections: [] });
 

@@ -1,4 +1,4 @@
-import type { ConnectionsStatus } from '../../src/shared/setup.ts';
+import { DEV_CONNECTIONS_FILE, PRODUCTION_CONNECTIONS_FILE, type ConnectionsStatus } from '../../src/shared/setup.ts';
 import { ConnectionProblems } from './ConnectionsPanel.tsx';
 import { CheckResult } from './PreServiceCheck.tsx';
 
@@ -13,17 +13,25 @@ const CONFIG_LABELS: Record<ConnectionsStatus['config'], string> = {
   invalid: 'Connections config rejected.',
 };
 
+const NAMED_CONFIGS: Record<string, string> = {
+  [PRODUCTION_CONNECTIONS_FILE]: 'Production connections',
+  [DEV_CONNECTIONS_FILE]: 'Dev connections',
+};
+
+const fileName = (path: string) => path.slice(path.lastIndexOf('/') + 1);
+
+function ConfigName({ configPath }: { configPath: string }) {
+  const name = NAMED_CONFIGS[fileName(configPath)];
+  return <p className="connections-path">{name ?? <>File: <code>{configPath}</code></>}</p>;
+}
+
 export function ConnectionsSetup({ status }: { status: ConnectionsStatus }) {
   const { configPath, config, problems, connections } = status;
   return (
     <section className="setup-section" aria-labelledby="setup-connections">
       <h2 id="setup-connections">Connections</h2>
       <p className={`connections-config ${config}`}>{CONFIG_LABELS[config]}</p>
-      {configPath && (
-        <p className="connections-path">
-          File: <code>{configPath}</code>
-        </p>
-      )}
+      {configPath && <ConfigName configPath={configPath} />}
       {problems.length > 0 ? (
         <ConnectionProblems problems={problems} />
       ) : connections.length === 0 ? (
