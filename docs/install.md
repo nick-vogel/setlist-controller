@@ -89,7 +89,8 @@ When you open the app, it asks "Which connections?" with three buttons:
 
 Then:
 
-- If the setup screen already answers, the app opens it.
+- If the server runs with the other connections, the app stops it and loads the job for the connections you picked. It waits up to 15 seconds for the setup screen, then opens it. If the old job does not stop within 5 seconds, the app shows a dialog with what launchctl said, and the server keeps running with the other connections. If the old job stops but the new job does not load, the app shows a dialog with what launchctl said, and the server stays stopped until you open the app again.
+- If the setup screen already answers, the app opens it. A server that already runs with the connections you picked keeps running, with no restart.
 - Otherwise the app loads the server's job for the connections you picked, waits up to 15 seconds for the setup screen, then opens it.
 - If the setup screen does not answer in 15 seconds, the app shows a dialog with the last lines of `server.error.log` instead. The job stays loaded, so launchd keeps trying. Quit the app and pick Stop to stop it.
 
