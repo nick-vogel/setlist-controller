@@ -9,7 +9,7 @@
   },
   "scripts": {
     "dev:fake-live": "node src/fake-live/main.ts",
-    "dev:server": "node src/server/main.ts --lateness-log dist/dev-cue-lateness.log",
+    "dev:server": "node src/server/main.ts --connections-config \"$HOME/Library/Application Support/setlist-controller/connections-dev.json\" --lateness-log dist/dev-cue-lateness.log",
     "dev:web": "vite",
     "lint": "eslint .",
     "check:private": "node scripts/check-private-terms.mjs",
@@ -17,7 +17,7 @@
     "test": "vitest run",
     "test:e2e": "pnpm build && playwright test",
     "build": "vite build",
-    "start": "node src/server/main.ts",
+    "start": "node src/server/main.ts --connections-config \"$HOME/Library/Application Support/setlist-controller/connections-production.json\"",
     "build-set": "node src/set-builder/main.ts",
     "lateness": "node src/lateness/main.ts"
   },

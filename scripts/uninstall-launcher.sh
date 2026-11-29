@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Stops the setlist server and removes the Setlist Controller app and the server's launchd job definition. The logs in
+# Stops the setlist server and removes the Setlist Controller app and the server's launchd job definitions. The logs in
 # ~/Library/Logs/setlist-controller stay.
 set -euo pipefail
 
@@ -12,6 +12,6 @@ else
 fi
 
 rm -rf "$APP"
-# The old login agent too, in case the install script never ran over it.
-rm -f "$PLIST" "$OLD_PLIST"
-echo "Removed $APP and $PLIST."
+# The old login agent and the old one definition too, in case the install script never ran over them.
+rm -f "$PRODUCTION_PLIST" "$DEV_PLIST" "$OLD_JOB_PLIST" "$OLD_PLIST"
+echo "Removed $APP, $PRODUCTION_PLIST and $DEV_PLIST."
