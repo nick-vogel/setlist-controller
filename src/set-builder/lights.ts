@@ -40,10 +40,10 @@ import { makeWeeklyShow, newestWeeklyShow, noTemplateLine, weeklyShowLines } fro
 export type LightsRun = { lines: string[]; problem: string } | { lines: string[]; problem?: undefined; labelled: string[] };
 
 // What the mode is run with: the date of the set, the output root the set was built under, the show folder, the
-// connections config file, the one the server reads, whose "eos" section names Eos and whose "propresenter" section
-// names ProPresenter, how long to wait for Eos, how long a request to ProPresenter waits for its answer, how long the
-// mode waits before it asks ProPresenter for a picture again, and, with --playlist, the name of the playlist to take
-// the songs' colours from.
+// connections config file, the Production one unless --dev or --connections-config names another, whose "eos" section
+// names Eos and whose "propresenter" section names ProPresenter, how long to wait for Eos, how long a request to
+// ProPresenter waits for its answer, how long the mode waits before it asks ProPresenter for a picture again, and, with
+// --playlist, the name of the playlist to take the songs' colours from.
 export type LightsOptions = {
   date: string;
   outputRoot: string;

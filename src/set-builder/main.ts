@@ -127,8 +127,9 @@ show file open in Eos with its song's title, gives the colour lights in it the c
 background, and saves the show. It reads the songs, in order, from the set built for the date under the output root, the
 song cue label, the colour channels and the saturation from config/lights.json, and Eos's address and cue list from the
 eos section, and ProPresenter's address from the propresenter section, of the connections config: --connections-config
-<path>, by default the Production one, ~/Library/Application Support/setlist-controller/connections-production.json, or
-with --dev the Dev one, connections-dev.json in the same folder, and a relative one resolves as --output-root does. It writes to Eos only when the show open in Eos is the newest weekly show
+<path>, a relative one resolved as --output-root is, or by default the Production one,
+~/Library/Application Support/setlist-controller/connections-production.json, or with --dev the Dev one,
+connections-dev.json in the same folder. It writes to Eos only when the show open in Eos is the newest weekly show
 file for the date in the show folder, and only while the command line reads LIVE. Song n's cue is the first cue of the
 cue list labelled as the song cue label gives it for n, Song 1 for "Song {n}", trimmed, with each run of spaces as one,
 in any letter case, or, with none, the first cue labelled with the song's title, as a run before this one left it. A
@@ -595,7 +596,7 @@ async function build(): Promise<void> {
     if (values.plan !== true && values[flag] !== undefined) usage(`--${flag} needs --plan.`);
   }
   if (values['connections-config'] !== undefined) usage('--connections-config needs --lights.');
-  if (values.dev !== undefined) usage('--dev needs --lights.');
+  if (values.dev === true) usage('--dev needs --lights.');
   if (values.playlist !== undefined) usage('--playlist needs --lights.');
   checkPlanId();
   if (values.plan === true && named !== undefined) usage(`--plan takes the songs from the plan, not "${named}".`);
@@ -875,8 +876,8 @@ function showFolder(): string {
 }
 
 // The connections config the lights mode reads Eos's address and cue list from: --connections-config, resolved against
-// the folder the command runs from as --output-root is, or in the app's support folder the Production one, the stage's
-// Eos and ProPresenter, or with --dev the Dev one (setlist-controller-archive#631).
+// the folder the command runs from as --output-root is, or in the app's support folder the Production one, which names
+// the stage's Eos and ProPresenter, not the server's connections.json.
 function connectionsConfigPath(): string {
   return resolve(from, values['connections-config'] ?? join(APP_SUPPORT, values.dev === true ? 'connections-dev.json' : 'connections-production.json'));
 }
