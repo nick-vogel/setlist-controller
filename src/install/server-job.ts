@@ -19,7 +19,7 @@ export function serverJobPath(home: string, connections: ConnectionsChoice): str
   return join(settingsFolder(home), `${SERVER_JOB_LABEL}.${connections}.plist`);
 }
 
-function connectionsConfigPath(home: string, connections: ConnectionsChoice): string {
+export function connectionsConfigPath(home: string, connections: ConnectionsChoice): string {
   return join(settingsFolder(home), `connections-${connections}.json`);
 }
 

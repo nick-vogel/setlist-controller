@@ -1,8 +1,9 @@
 import { spawn } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { readFile, realpath } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { parseArgs } from 'node:util';
-import { CONNECTIONS_CHOICES, isConnectionsChoice, SERVER_JOB_LABEL, serverErrorLogPath, serverJobPath, type ConnectionsChoice } from '../install/server-job.ts';
+import { CONNECTIONS_CHOICES, connectionsConfigPath, isConnectionsChoice, SERVER_JOB_LABEL, serverErrorLogPath, serverJobPath, type ConnectionsChoice } from '../install/server-job.ts';
 
 // The command the Setlist Controller app runs: `start` with the connections Nick picks when it opens, and `stop` when he
 // quits it and picks Stop. It owns the server's life on the stage MacBook through the launchd job, so launchd still
@@ -103,7 +104,13 @@ async function logTail(path: string): Promise<string> {
   }
 }
 
-async function bootstrap(job: string): Promise<void> {
+// A job loaded without its connections file starts a server that reads no connections, so the launcher refuses before
+// it changes any job: on a restart, the server that runs stays up.
+async function bootstrap(connections: ConnectionsChoice, { restart }: { restart: boolean }): Promise<void> {
+  const config = connectionsConfigPath(home, connections);
+  if (!existsSync(config)) throw new LauncherError(`The connections file ${config} is not there. Write it, then open the app again.`);
+  if (restart) await bootout('Could not restart the setlist server');
+  const job = serverJobPath(home, connections);
   const bootstrapped = await run('launchctl', ['bootstrap', domain, job]);
   if (bootstrapped.code !== 0) throw new LauncherError(`Could not load the setlist server's job from ${job}: ${bootstrapped.stderr}`);
 }
@@ -146,14 +153,13 @@ async function start(connections: ConnectionsChoice): Promise<void> {
   if (loadedFrom === undefined) {
     // A page that answers with no job loaded is a server started by hand, which is not the app's to restart.
     if (await answers(CHECK_MS)) return open();
-    await bootstrap(job);
+    await bootstrap(connections, { restart: false });
     return openOnceAnswering(began + WAIT_MS);
   }
   // A loaded job with the chosen job file is already starting the server, or restarting it after a crash, so it is only
   // waited for.
   if (loadedFrom === (await resolvedJobFile(job))) return openOnceAnswering(began + WAIT_MS);
-  await bootout('Could not restart the setlist server');
-  await bootstrap(job);
+  await bootstrap(connections, { restart: true });
   // The wait after a restart runs from the bootstrap, since the bootout's unload wait has its own bound.
   return openOnceAnswering(Date.now() + WAIT_MS);
 }
