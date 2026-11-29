@@ -229,7 +229,7 @@ describe('the launcher usage', () => {
     expect(await r.recorded()).toEqual([]);
   });
 
-  it('exits non-zero on a start with no choice of connections, or one it does not know, and runs nothing', async ({ onTestFinished }) => {
+  it('exits non-zero on a start with no choice of connections or one it does not know, or a stop with one, and runs nothing', async ({ onTestFinished }) => {
     const r = await fakeRig(onTestFinished, 'launcher');
     for (const args of [['start'], ['start', '--connections', 'prod'], ['start', '--connections', 'constructor'], ['stop', '--connections', 'dev']]) {
       const result = await launcher(args, r.env);
