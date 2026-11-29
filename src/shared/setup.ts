@@ -57,6 +57,11 @@ export type PedalStatus = {
   monitor: MidiMonitorEntry[];
 };
 
+// The two connections configs in the app's support folder. The set builder's lights mode reads one of them by
+// default, and the setup screen names the one the server read in their place of its path.
+export const PRODUCTION_CONNECTIONS_FILE = 'connections-production.json';
+export const DEV_CONNECTIONS_FILE = 'connections-dev.json';
+
 // What the server made of the connections config file, and every target's row.
 export type ConnectionsStatus = {
   // The config file the server read at start, or null when it was given none.
