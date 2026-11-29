@@ -31,14 +31,14 @@ async function sandbox(onTestFinished: TestContext['onTestFinished']): Promise<{
 
 // Every flag but the connections config: the ports, Live's a UDP port nothing listens on and the OS's for the rest,
 // and the lateness log in the folder.
-const portFlags = async (folder: string) => ['--http-port', '0', '--osc-send-port', String(await freeUdpPort()), '--osc-receive-port', '0', '--lateness-log', join(folder, 'cue-lateness.log')];
+const flagsButConnectionsConfig = async (folder: string) => ['--http-port', '0', '--osc-send-port', String(await freeUdpPort()), '--osc-receive-port', '0', '--lateness-log', join(folder, 'cue-lateness.log')];
 
 // Runs a package script as Nick runs it, in a sandbox. It returns that HOME and the connections config path the
 // server's log names, and stops the server.
 async function connectionsConfigOf(onTestFinished: TestContext['onTestFinished'], script: string): Promise<{ home: string; path: string }> {
   const { folder, home, env } = await sandbox(onTestFinished);
   // Its own process group, so the stop reaches the server under pnpm and its shell.
-  const child = spawn('pnpm', ['--silent', script, ...(await portFlags(folder))], { cwd: REPO_ROOT, env, detached: true });
+  const child = spawn('pnpm', ['--silent', script, ...(await flagsButConnectionsConfig(folder))], { cwd: REPO_ROOT, env, detached: true });
   onTestFinished(() => {
     if (child.exitCode === null) process.kill(-(child.pid ?? 0), 'SIGTERM');
   });
@@ -73,7 +73,7 @@ describe('the server scripts', () => {
 describe('the server started with no --connections-config', () => {
   it('exits 2 with one line on stderr that names the flag, and no stack trace', async ({ onTestFinished }) => {
     const { folder, env } = await sandbox(onTestFinished);
-    const child = spawn(process.execPath, ['src/server/main.ts', ...(await portFlags(folder))], { cwd: REPO_ROOT, env });
+    const child = spawn(process.execPath, ['src/server/main.ts', ...(await flagsButConnectionsConfig(folder))], { cwd: REPO_ROOT, env });
     onTestFinished(() => {
       if (child.exitCode === null) child.kill('SIGTERM');
     });

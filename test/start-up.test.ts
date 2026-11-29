@@ -181,6 +181,18 @@ describe('the connections config the server starts with', () => {
     expect(loadAtemKind).not.toHaveBeenCalled();
     expect(openMidiInput).not.toHaveBeenCalled();
   });
+
+  it('must name a file: an empty --connections-config is the same usage error as none', async () => {
+    await expect(start({}, ['--connections-config='])).rejects.toThrow(/--connections-config/);
+  });
+
+  it('starts with no target when the file the flag names is missing, and the setup screen says the file is missing', async () => {
+    const { server } = await start({}, ['--connections-config', NO_CONNECTIONS]);
+
+    const status = await readSetup<ConnectionsStatus>(server.httpPort, SETUP_CONNECTIONS_API, 'a connections status');
+    expect({ configPath: status.configPath, config: status.config, problems: status.problems }).toEqual({ configPath: NO_CONNECTIONS, config: 'missing', problems: [] });
+    expect(status.connections.map(({ name }) => name)).toEqual(['charts', 'power']);
+  });
 });
 
 describe('the MIDI input the server starts with', () => {
@@ -255,8 +267,6 @@ describe('the start-up log', () => {
     const { server, appSupport } = await start({}, ['--connections-config', NO_CONNECTIONS]);
 
     const status = await readSetup<ConnectionsStatus>(server.httpPort, SETUP_CONNECTIONS_API, 'a connections status');
-    // A connections config the flag names and that is missing starts no target, and the screen says it is missing.
-    expect({ configPath: status.configPath, config: status.config }).toEqual({ configPath: NO_CONNECTIONS, config: 'missing' });
     expect(status.connections.map(({ name }) => name)).toEqual(['charts', 'power']);
     await vi.waitFor(async () => {
       const charts = (await readSetup<ConnectionsStatus>(server.httpPort, SETUP_CONNECTIONS_API, 'a connections status')).connections[0];

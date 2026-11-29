@@ -19,7 +19,8 @@ import { DEFAULTS, startServer, type Server } from './server.ts';
 // writes nothing under ~/Library, and never runs dns-sd or pmset.
 export type Natives = {
   // The pedal config, the set manifest, the leader secret, the producer secret and ProPresenter's
-  // playlist picks live here, and so do the two connections configs that --connections-config names.
+  // playlist picks live here. So do connections-production.json and connections-dev.json, which
+  // pnpm start and pnpm dev:server name with --connections-config.
   appSupport: string;
   loadAtemKind: () => Promise<TargetKind>;
   openMidiInput: () => Promise<MidiInput>;
@@ -50,9 +51,9 @@ export async function startUp(args: string[], natives: Natives): Promise<{ serve
   // No default: a server that guessed between connections-production.json and connections-dev.json could
   // drive the stage from a test at home, or the reverse (setlist-controller-archive#630).
   const connectionsConfigPath = values['connections-config'];
-  if (connectionsConfigPath === undefined) {
+  if (connectionsConfigPath === undefined || connectionsConfigPath === '') {
     throw new StartUpUsageError(
-      `No connections config. Start the server with --connections-config <path>, such as connections-production.json or connections-dev.json in ${appSupport}.`,
+      `The server needs --connections-config <path>, such as connections-production.json or connections-dev.json in ${appSupport}.`,
     );
   }
 
