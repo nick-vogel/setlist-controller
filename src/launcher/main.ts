@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { readFile } from 'node:fs/promises';
+import { readFile, realpath } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { parseArgs } from 'node:util';
 import { CONNECTIONS_CHOICES, isConnectionsChoice, SERVER_JOB_LABEL, serverErrorLogPath, serverJobPath, type ConnectionsChoice } from '../install/server-job.ts';
@@ -14,7 +14,8 @@ const USAGE = `Usage: node src/launcher/main.ts start --connections ${CONNECTION
 
 start  Opens the setup screen. When the page does not answer, it loads the server's launchd job for the chosen
        connections from ~/Library/Application Support/setlist-controller and waits for the page first, up to 15
-       seconds in all.
+       seconds in all. When the job runs with the other connections, it removes that job first, then loads the chosen
+       one and waits up to 15 seconds from then.
 stop   Removes the server's launchd job, whichever connections it runs with, which stops the server until the next start.
 
 --connections  The connections file the server reads, connections-production.json or connections-dev.json in the
@@ -28,7 +29,7 @@ const WAIT_MS = 15_000;
 const CHECK_MS = 1_000;
 const RETRY_MS = 250;
 const LOG_LINES = 10;
-// How long stop waits for a job that bootout failed on to finish unloading, as the install scripts wait.
+// How long a bootout waits for a job that it failed on to finish unloading, as the install scripts wait.
 const UNLOAD_WAIT_MS = 5_000;
 
 const began = Date.now();
@@ -51,17 +52,28 @@ class LauncherError extends Error {}
 
 // launchctl and open are found on PATH: an applet's shell has a PATH that still holds /bin and /usr/bin, where both
 // live. A command that cannot run at all stops the launcher, since its exit code would say nothing.
-function run(command: string, args: string[]): Promise<{ code: number | null; stderr: string }> {
+function run(command: string, args: string[]): Promise<{ code: number | null; stdout: string; stderr: string }> {
   return new Promise((done, fail) => {
-    const child = spawn(command, args, { stdio: ['ignore', 'ignore', 'pipe'] });
+    const child = spawn(command, args, { stdio: ['ignore', 'pipe', 'pipe'] });
+    let stdout = '';
     let stderr = '';
+    child.stdout.on('data', (chunk) => (stdout += chunk));
     child.stderr.on('data', (chunk) => (stderr += chunk));
     child.on('error', (error) => fail(new LauncherError(`Could not run ${command}: ${error.message}`)));
-    child.on('close', (code) => done({ code, stderr: stderr.trim() }));
+    child.on('close', (code) => done({ code, stdout, stderr: stderr.trim() }));
   });
 }
 
-const loaded = async () => (await run('launchctl', ['print', service])).code === 0;
+// The job file the loaded job was loaded from, or undefined when no job is loaded. launchctl print names it on the
+// service's own `path =` line, one tab in, with its symlinks resolved, beside `stdout path =` and `stderr path =` lines.
+// A loaded job whose print names no file gets '', which is never the chosen job file, so start restarts it.
+async function loadedJobFile(): Promise<string | undefined> {
+  const printed = await run('launchctl', ['print', service]);
+  if (printed.code !== 0) return undefined;
+  return /^\tpath = (.*)$/m.exec(printed.stdout)?.[1] ?? '';
+}
+
+const loaded = async () => (await loadedJobFile()) !== undefined;
 const pause = (ms: number) => new Promise((wait) => setTimeout(wait, Math.max(0, ms)));
 
 // Whether the page answers. The server has no health route, so a successful answer from the page is the check.
@@ -90,23 +102,13 @@ async function logTail(path: string): Promise<string> {
   }
 }
 
-async function start(connections: ConnectionsChoice): Promise<void> {
-  const deadline = began + WAIT_MS;
-  if (await answers(CHECK_MS)) return open();
-  // A loaded job is already starting the server, or restarting it after a crash, so it is only waited for.
-  if (!(await loaded())) {
-    const job = serverJobPath(home, connections);
-    const bootstrapped = await run('launchctl', ['bootstrap', domain, job]);
-    if (bootstrapped.code !== 0) throw new LauncherError(`Could not load the setlist server's job from ${job}: ${bootstrapped.stderr}`);
-  }
-  while (deadline - Date.now() > 0) {
-    if (await answers(Math.min(CHECK_MS, deadline - Date.now()))) return open();
-    await pause(Math.min(RETRY_MS, deadline - Date.now()));
-  }
-  throw new LauncherError(`The setlist server did not answer at ${address} within ${WAIT_MS / 1000} seconds.\n${await logTail(serverErrorLogPath(home))}`);
+async function bootstrap(job: string): Promise<void> {
+  const bootstrapped = await run('launchctl', ['bootstrap', domain, job]);
+  if (bootstrapped.code !== 0) throw new LauncherError(`Could not load the setlist server's job from ${job}: ${bootstrapped.stderr}`);
 }
 
-async function stop(): Promise<void> {
+// Removes the job by its label, whichever job file loaded it, and fails with `failure` and what launchctl said.
+async function bootout(failure: string): Promise<void> {
   const removed = await run('launchctl', ['bootout', service]);
   if (removed.code === 0) return;
   // bootout fails for a job that is not loaded, and for one that is still unloading. Either way the server is stopped
@@ -114,10 +116,48 @@ async function stop(): Promise<void> {
   const deadline = Date.now() + UNLOAD_WAIT_MS;
   for (;;) {
     if (!(await loaded())) return;
-    if (Date.now() >= deadline) throw new LauncherError(`Could not stop the setlist server: ${removed.stderr}`);
+    if (Date.now() >= deadline) throw new LauncherError(`${failure}: ${removed.stderr}`);
     await pause(RETRY_MS);
   }
 }
+
+// launchctl names the loaded job file with its symlinks resolved, so the chosen one is resolved before the two are
+// compared. A chosen job file that cannot be resolved fails start before the bootout, so the running server stays up.
+async function resolvedJobFile(job: string): Promise<string> {
+  try {
+    return await realpath(job);
+  } catch (error) {
+    throw new LauncherError(`Could not read the setlist server's job at ${job}: ${error instanceof Error ? error.message : String(error)}`);
+  }
+}
+
+async function openOnceAnswering(deadline: number): Promise<void> {
+  while (deadline - Date.now() > 0) {
+    if (await answers(Math.min(CHECK_MS, deadline - Date.now()))) return open();
+    await pause(Math.min(RETRY_MS, deadline - Date.now()));
+  }
+  throw new LauncherError(`The setlist server did not answer at ${address} within ${WAIT_MS / 1000} seconds.\n${await logTail(serverErrorLogPath(home))}`);
+}
+
+async function start(connections: ConnectionsChoice): Promise<void> {
+  const job = serverJobPath(home, connections);
+  const loadedFrom = await loadedJobFile();
+  if (loadedFrom === undefined) {
+    // A page that answers with no job loaded is a server started by hand, which is not the app's to restart.
+    if (await answers(CHECK_MS)) return open();
+    await bootstrap(job);
+    return openOnceAnswering(began + WAIT_MS);
+  }
+  // A loaded job with the chosen job file is already starting the server, or restarting it after a crash, so it is only
+  // waited for.
+  if (loadedFrom === (await resolvedJobFile(job))) return openOnceAnswering(began + WAIT_MS);
+  await bootout('Could not restart the setlist server');
+  await bootstrap(job);
+  // The wait after a restart runs from the bootstrap, since the bootout's unload wait has its own bound.
+  return openOnceAnswering(Date.now() + WAIT_MS);
+}
+
+const stop = () => bootout('Could not stop the setlist server');
 
 function chosenCommand(): (() => Promise<void>) | undefined {
   if (extra.length > 0) return undefined;
