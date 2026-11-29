@@ -96,6 +96,7 @@ describe.skipIf(process.platform !== 'darwin')('the install and uninstall script
   const settings = (home: string) => join(home, 'Library/Application Support/setlist-controller');
   // The one job file from before the choice of connections, which read the server's default connections.json.
   const oldJob = (home: string) => join(settings(home), 'com.nlvogel.setlist-controller.plist');
+  const jobFile = (home: string, connections: string) => join(settings(home), `com.nlvogel.setlist-controller.${connections}.plist`);
   const applet = (home: string) => join(home, 'Applications/Setlist Controller.app');
   const plistJson = (path: string) => JSON.parse(execFileSync('/usr/bin/plutil', ['-convert', 'json', '-o', '-', path], { encoding: 'utf8' })) as Record<string, unknown>;
 
@@ -116,7 +117,7 @@ describe.skipIf(process.platform !== 'darwin')('the install and uninstall script
   // bytes matter: osacompile stamps the applet's files.
   async function tree(home: string) {
     const files = (await readdir(home, { recursive: true, withFileTypes: true })).filter((entry) => entry.isFile()).map((entry) => relative(home, join(entry.parentPath, entry.name)));
-    return { files: files.sort(), production: await readFile(serverJobPath(home, 'production'), 'utf8'), dev: await readFile(serverJobPath(home, 'dev'), 'utf8') };
+    return { files: files.sort(), production: await readFile(jobFile(home, 'production'), 'utf8'), dev: await readFile(jobFile(home, 'dev'), 'utf8') };
   }
 
   it('removes the old login agent, writes both job files and the applet, never starts the server, and gives the same result twice', async ({ onTestFinished }) => {
@@ -134,7 +135,7 @@ describe.skipIf(process.platform !== 'darwin')('the install and uninstall script
     // The node the script's shell finds on PATH, a symlink kept as is, so a Homebrew upgrade keeps it working.
     const node = execFileSync('/bin/bash', ['-c', 'command -v node'], { env: rig.env, encoding: 'utf8' }).trim();
     for (const connections of ['production', 'dev'] as const) {
-      expect(plistJson(serverJobPath(rig.home, connections)), connections).toStrictEqual(serverJob({ repoRoot: REPO_ROOT, nodePath: node, home: rig.home, connections }));
+      expect(plistJson(jobFile(rig.home, connections)), connections).toStrictEqual(serverJob({ repoRoot: REPO_ROOT, nodePath: node, home: rig.home, connections }));
     }
 
     // osacompile -s: the applet stays open, so its Dock dot shows while the server is up, and its quit handler runs.
@@ -156,8 +157,8 @@ describe.skipIf(process.platform !== 'darwin')('the install and uninstall script
     const rig = await fakeRig(onTestFinished, 'install-launcher');
     await run('scripts/install-launcher.sh', rig);
 
-    const production = plistJson(join(settings(rig.home), 'com.nlvogel.setlist-controller.production.plist'));
-    const dev = plistJson(join(settings(rig.home), 'com.nlvogel.setlist-controller.dev.plist'));
+    const production = plistJson(jobFile(rig.home, 'production'));
+    const dev = plistJson(jobFile(rig.home, 'dev'));
 
     expect((production.ProgramArguments as string[]).slice(-2)).toEqual(['--connections-config', `${rig.home}/Library/Application Support/setlist-controller/connections-production.json`]);
     expect((dev.ProgramArguments as string[]).slice(-2)).toEqual(['--connections-config', `${rig.home}/Library/Application Support/setlist-controller/connections-dev.json`]);
@@ -211,7 +212,7 @@ describe.skipIf(process.platform !== 'darwin')('the install and uninstall script
   it('removes the job, the applet, both job files, the old job file and an old login agent on uninstall, and keeps the logs', async ({ onTestFinished }) => {
     const rig = await fakeRig(onTestFinished, 'install-launcher');
     await run('scripts/install-launcher.sh', rig);
-    const jobs = ['production', 'dev'].map((connections) => join(settings(rig.home), `com.nlvogel.setlist-controller.${connections}.plist`));
+    const jobs = ['production', 'dev'].map((connections) => jobFile(rig.home, connections));
     expect(jobs.filter((job) => existsSync(job))).toEqual(jobs);
     const log = serverErrorLogPath(rig.home);
     await writeFile(log, 'an error\n');
