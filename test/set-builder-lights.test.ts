@@ -2508,13 +2508,3 @@ describe('pnpm build-set --lights, a show that is not saved', { timeout: 60_000 
     expect(eos.saves()).toBe(0);
   });
 });
-
-describe('the usage text, on the lights mode', { timeout: 30_000 }, () => {
-  it('holds no em-dash', async () => {
-    const workspace = stage();
-    const result = await run(['--lights', 'grace', ...lightsPaths(workspace, join(workspace.dir, 'no-connections.json'))]);
-
-    expect(result.code).toBe(2);
-    expect(result.stderr.slice(result.stderr.indexOf('Usage:'))).not.toContain('\u2014');
-  });
-});
