@@ -2,8 +2,7 @@ import { DEV_CONNECTIONS_FILE, PRODUCTION_CONNECTIONS_FILE, type ConnectionsStat
 import { ConnectionProblems } from './ConnectionsPanel.tsx';
 import { CheckResult } from './PreServiceCheck.tsx';
 
-// The setup screen's Connections section: what the server made of the connections config file, which
-// file it read, named Production or Dev for those two and by its path for any other, and
+// The setup screen's Connections section: what the server made of the connections config file, and
 // each target's label, whether it is online, its pre-service check and any problem it reports
 // reaching it, such as a connect that failed, or, for a target the file disabled, why it is not
 // configured. The operator sees on the laptop what to fix before the service.
@@ -19,8 +18,10 @@ const NAMED_CONFIGS: Record<string, string> = {
   [DEV_CONNECTIONS_FILE]: 'Dev connections',
 };
 
+const fileName = (path: string) => path.slice(path.lastIndexOf('/') + 1);
+
 function ConfigName({ configPath }: { configPath: string }) {
-  const name = NAMED_CONFIGS[configPath.slice(configPath.lastIndexOf('/') + 1)];
+  const name = NAMED_CONFIGS[fileName(configPath)];
   return <p className="connections-path">{name ?? <>File: <code>{configPath}</code></>}</p>;
 }
 

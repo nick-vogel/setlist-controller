@@ -818,22 +818,24 @@ describe("the setup screen's connections section", () => {
     );
   });
 
-  it('names the Production connections when the server read connections-production.json', () => {
-    const markup = setupOf({ ...LOADED_CONFIG, configPath: '/Users/Shared/setlist-controller/connections-production.json' });
+  it.each([
+    {
+      file: 'connections-production.json',
+      config: 'loaded',
+      problems: [],
+      shown: 'Connections Connections config loaded. Production connections No connections are configured.',
+    },
+    { file: 'connections-dev.json', config: 'loaded', problems: [], shown: 'Connections Connections config loaded. Dev connections No connections are configured.' },
+    {
+      file: 'connections-production.json',
+      config: 'invalid',
+      problems: ['The file is not valid JSON.'],
+      shown: 'Connections Connections config rejected. Production connections The file is not valid JSON.',
+    },
+  ] as const)('names the connections in place of the path when the server read $file, $config', ({ file, config, problems, shown }) => {
+    const markup = setupOf({ configPath: `/Users/Shared/setlist-controller/${file}`, config, problems: [...problems], connections: [] });
 
-    expect(text(markup)).toBe('Connections Connections config loaded. Production connections No connections are configured.');
-  });
-
-  it('names the Dev connections when the server read connections-dev.json', () => {
-    const markup = setupOf({ ...LOADED_CONFIG, configPath: '/Users/Shared/setlist-controller/connections-dev.json' });
-
-    expect(text(markup)).toBe('Connections Connections config loaded. Dev connections No connections are configured.');
-  });
-
-  it('names the Production connections the server tried to read when that file is missing', () => {
-    const markup = setupOf({ configPath: '/Users/Shared/setlist-controller/connections-production.json', config: 'missing', problems: [], connections: [] });
-
-    expect(text(markup)).toBe('Connections No connections config. Production connections No connections are configured.');
+    expect(text(markup)).toBe(shown);
   });
 
   it("shows the file's own problem when the config was rejected, in place of the empty list", () => {
