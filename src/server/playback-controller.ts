@@ -846,14 +846,14 @@ export function startPlaybackController(
           break;
         }
         case 'play':
-          // Only while Live is stopped. Live resumes where it last stopped, and ignores any jump
-          // made while stopped (setlist-controller#13). A stopped jump still waiting on its report
-          // clears too, since Live plays from the stop point instead. Otherwise Live reports the
-          // start back, and only then does the snapshot change.
-          if (playing) return;
+          // Only while Live is stopped and no count-in waits for its start. Live resumes where it
+          // last stopped, and ignores any jump made while stopped (setlist-controller#13). A stopped
+          // jump still waiting on its report clears too, since Live plays from the stop point
+          // instead. Otherwise Live reports the start back, and only then does the snapshot change.
+          if (playing || countIn) return;
           startedSong = null;
           continuePlaying();
-          if (waitingJump && !countIn) {
+          if (waitingJump) {
             clearJump();
             break;
           }

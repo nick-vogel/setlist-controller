@@ -443,7 +443,7 @@ export function Page({
           <FadeOutButton available={liveReady} playing={playing} fade={fade} send={send} />
           <CountInButton song={playheadSong} now={now} playable={liveReady} playing={playing} send={send} />
           <PlayFromStartButton song={playheadSong} playable={liveReady} send={send} />
-          <PlayButton available={liveReady} playing={playing} send={send} />
+          <PlayButton available={liveReady} playing={playing} countIn={countIn} send={send} />
           <SongStepButton step="previous" set={snapshot.set} now={now} playable={liveReady} playing={playing} countIn={countIn} send={send} />
           <SongStepButton step="next" set={snapshot.set} now={now} playable={liveReady} playing={playing} countIn={countIn} send={send} />
         </section>

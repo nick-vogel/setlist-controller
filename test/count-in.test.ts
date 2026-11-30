@@ -404,6 +404,25 @@ describe('a count-in to the top of the song', () => {
   });
 });
 
+describe('Play during a count-in', () => {
+  it('sends Live nothing while the count-in waits for Live to report its start', async () => {
+    rig = await startRig(SET, { playing: false, position: 40 });
+    const viewer = await rig.connectViewer();
+    const leader = await rig.connectLeader();
+    await leader.snapshot(at(40));
+    rig.live.holdReplies();
+    leader.send(countIn(BRIDGE));
+    await viewer.snapshot(countingIn);
+
+    leader.send({ kind: 'play' });
+    // A jump to song 2's Verse reaches Live after anything the Play sent it.
+    leader.send({ kind: 'jump', song: 2, section: 1 });
+    await vi.waitFor(() => expect(rig?.received(JUMP).at(-1)?.args).toEqual([SONG_2_VERSE_CUE]));
+
+    expect(rig.received(CONTINUE)).toEqual([]);
+  });
+});
+
 describe('the lost-jump timer', () => {
   it('never clears a count-in, before Live reports the start or while it plays', async () => {
     rig = await startRig(SET, { playing: false, position: 40 });
