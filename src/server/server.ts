@@ -53,9 +53,8 @@ export type ServerOptions = {
   // targets from the connections config file. These come first on the panels, then the file's, then
   // the Charts target, which the server builds itself (setManifestPath).
   targets?: Target[];
-  // The connections config file, read once at start. With none, or no file there, no target starts
-  // from it.
-  connectionsConfigPath?: string;
+  // The connections config file, read once at start. With no file there, no target starts from it.
+  connectionsConfigPath: string;
   // The kinds of target the connections config file may name, each with the factory that builds one.
   // None by default, so every section in the file names an unknown kind.
   targetKinds?: TargetKinds;
@@ -117,7 +116,7 @@ export async function startServer(options: ServerOptions): Promise<Server> {
   // Read once at start, so the setup screen's first read of the pedal already says what is wrong with it.
   const pedalConfig = await loadPedalConfig(pedalConfigPath ?? null);
   // Read once at start too. A section the file gets wrong disables its target alone.
-  const connectionsConfig = await loadConnectionsConfig(connectionsConfigPath ?? null, targetKinds);
+  const connectionsConfig = await loadConnectionsConfig(connectionsConfigPath, targetKinds);
   // Read at start, so the first snapshot already carries its revision. A read that finds the file
   // changed publishes, so every page sees the new revision and fetches the charts again. Nothing runs
   // between here and the hub's start, so no change can publish before there is a hub. A change runs

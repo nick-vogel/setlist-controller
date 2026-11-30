@@ -63,8 +63,8 @@ export const DEV_CONNECTIONS_FILE = 'connections-dev.json';
 
 // What the server made of the connections config file, and every target's row.
 export type ConnectionsStatus = {
-  // The config file the server read at start, or null when it was given none.
-  configPath: string | null;
+  // The path the server was given, whether or not a file is there.
+  configPath: string;
   // Missing: no file, so no targets. Invalid: the file itself was rejected, so no targets.
   config: 'loaded' | 'missing' | 'invalid';
   // The file's own problems. A target's problems sit on its row.

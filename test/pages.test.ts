@@ -813,9 +813,6 @@ describe("the setup screen's connections section", () => {
     expect(text(setupOf({ configPath: '/config/connections.json', config: 'missing', problems: [], connections: [] }))).toBe(
       'Connections No connections config. File: /config/connections.json No connections are configured.',
     );
-    expect(text(setupOf({ configPath: null, config: 'missing', problems: [], connections: [] }))).toBe(
-      'Connections No connections config. No connections are configured.',
-    );
   });
 
   it.each([

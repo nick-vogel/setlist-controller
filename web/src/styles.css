@@ -1116,6 +1116,8 @@ main.leader-page {
 
 .connections-path code {
   font-family: ui-monospace, Menlo, monospace;
+  /* A path has no space to break at, so on a phone it would widen the page and shrink the QR codes. */
+  overflow-wrap: anywhere;
 }
 
 .setup-connection-status {

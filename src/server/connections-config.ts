@@ -28,8 +28,8 @@ export type TargetKinds = Record<string, TargetKind>;
 export type ConfiguredTarget = { kind: 'ready'; target: Target } | { kind: 'disabled'; name: string; label: string; problems: string[] };
 
 export type ConnectionsConfig = {
-  // The file the server read at start, or null when it was given none.
-  configPath: string | null;
+  // The path the server was given, whether or not a file is there.
+  configPath: string;
   // Missing: no file, so no targets. Invalid: the file itself was rejected, so no targets.
   config: 'loaded' | 'missing' | 'invalid';
   // The file's own problems. Each one means no target starts. A section's problems sit on its
@@ -42,9 +42,8 @@ export type ConnectionsConfig = {
 const EXAMPLE = '{ "targets": { "propresenter": { ... } } }';
 
 // Never throws: a missing or broken file is a status for the panels, not a reason to stop.
-export async function loadConnectionsConfig(path: string | null, kinds: TargetKinds): Promise<ConnectionsConfig> {
+export async function loadConnectionsConfig(path: string, kinds: TargetKinds): Promise<ConnectionsConfig> {
   const none = (config: 'missing' | 'invalid', problems: string[] = []): ConnectionsConfig => ({ configPath: path, config, problems, targets: [] });
-  if (path === null) return none('missing');
 
   let text: string;
   try {
