@@ -845,6 +845,19 @@ export function startPlaybackController(
           } else startFromTop(command.song, first);
           break;
         }
+        case 'play':
+          // Only while Live is stopped. Live resumes where it last stopped, and ignores any jump
+          // made while stopped (setlist-controller#13). A stopped jump still waiting on its report
+          // clears too, since Live plays from the stop point instead. Otherwise Live reports the
+          // start back, and only then does the snapshot change.
+          if (playing) return;
+          startedSong = null;
+          continuePlaying();
+          if (waitingJump && !countIn) {
+            clearJump();
+            break;
+          }
+          return;
         case 'count-in': {
           // Only from stopped, and a stop sent but not yet reported counts as playing still: the
           // stop's report would end the count-in at once. A song that is not in the set is ignored,

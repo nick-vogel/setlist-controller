@@ -260,6 +260,7 @@ export function startCues(onCue: (cue: Cue) => void, onMove: OnMove = () => {}):
           stopped = true;
           startedSong = null;
           break;
+        case 'play':
         case 'jump':
         case 'next':
         case 'previous':

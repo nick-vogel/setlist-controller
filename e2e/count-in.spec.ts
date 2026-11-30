@@ -107,13 +107,14 @@ test('the Count in beside Fade out counts in to the tapped section, and keeps th
   await page.goto(e2e.leaderUrl);
 
   const transport = page.locator('section.transport button');
-  await expect(transport).toHaveCount(6);
+  await expect(transport).toHaveCount(7);
   await expect(transport.nth(0)).toHaveAccessibleName('Stop Hold to stop');
   await expect(transport.nth(1)).toHaveAccessibleName('Fade out');
   await expect(transport.nth(2)).toHaveAccessibleName('Count in');
   await expect(transport.nth(3)).toHaveAccessibleName('Play from start');
-  await expect(transport.nth(4)).toHaveAccessibleName('Previous song');
-  await expect(transport.nth(5)).toHaveAccessibleName('Next song');
+  await expect(transport.nth(4)).toHaveAccessibleName('Play');
+  await expect(transport.nth(5)).toHaveAccessibleName('Previous song');
+  await expect(transport.nth(6)).toHaveAccessibleName('Next song');
   await expect(countIn(page, 'Build My Life')).toBeVisible();
 
   await page.locator('.jump-targets').getByRole('button', { name: 'Bridge' }).click();
@@ -171,11 +172,11 @@ test('Previous song and Next song move the playhead to the first section of anot
   await watcher.snapshot((snapshot) => loaded(snapshot) && snapshot.position === 24);
   await page.goto(e2e.leaderUrl);
 
-  // The six transport buttons wrap rather than lie over one another, on the phone too. evaluateAll
-  // reads the page as it is, so wait until it draws all six.
-  await expect(page.locator('section.transport button')).toHaveCount(6);
+  // The seven transport buttons wrap rather than lie over one another, on the phone too. evaluateAll
+  // reads the page as it is, so wait until it draws all seven.
+  await expect(page.locator('section.transport button')).toHaveCount(7);
   const boxes = await page.locator('section.transport button').evaluateAll((buttons) => buttons.map((button) => button.getBoundingClientRect().toJSON() as DOMRect));
-  expect(boxes).toHaveLength(6);
+  expect(boxes).toHaveLength(7);
   for (const [i, a] of boxes.entries()) {
     for (const b of boxes.slice(i + 1)) {
       const overlap = a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
