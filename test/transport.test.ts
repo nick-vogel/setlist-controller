@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { CuePoint } from '../src/fake-live/fake-live.ts';
-import { SILENT_BEFORE_LOST_MS } from '../src/server/live-bridge.ts';
+import { PROBE_INTERVAL_MS, SILENT_BEFORE_LOST_MS } from '../src/server/live-bridge.ts';
 import { LOOP_REPORT_MS } from '../src/server/playback-controller.ts';
+import { PROBE } from '../src/shared/abletonosc.ts';
 import type { Snapshot } from '../src/shared/snapshot.ts';
 import { loaded, startRig, type Client, type Rig } from './harness.ts';
 
@@ -626,12 +627,19 @@ describe('play', () => {
     const leader = await rig.connectLeader();
     await leader.snapshot((snapshot) => at(20)(snapshot) && stopped(snapshot));
 
-    await rig.stopLive();
+    // Live goes silent but keeps its socket open, so it still records anything the server sends it.
+    rig.live.holdReplies();
     rig.clock.advance(SILENT_BEFORE_LOST_MS);
     await leader.snapshot((snapshot) => snapshot.live === 'not-connected');
 
     leader.send({ kind: 'play' });
-    await leader.flush();
+    // The server handles one connection's commands in order, so once Safe Mode is off it has handled
+    // the Play, and the next probe reaches Live after anything the Play sent it.
+    leader.send({ kind: 'set-safe-mode', enabled: false });
+    await leader.snapshot((snapshot) => !snapshot.safeMode);
+    const probes = rig.received(PROBE).length;
+    rig.clock.advance(PROBE_INTERVAL_MS);
+    await vi.waitFor(() => expect(rig?.received(PROBE).length).toBeGreaterThan(probes));
 
     expect(rig.received(CONTINUE)).toEqual([]);
     expect(rig.received(START)).toEqual([]);
