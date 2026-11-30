@@ -18,14 +18,19 @@ import { DEFAULTS, startServer, type Server } from './server.ts';
 // main.ts hands over the real ones; a test hands over stand-ins, so it loads neither native package,
 // writes nothing under ~/Library, and never runs dns-sd or pmset.
 export type Natives = {
-  // The pedal config, the connections config, the set manifest, the leader secret, the producer secret
-  // and ProPresenter's playlist picks live here.
+  // The pedal config, the set manifest, the leader secret, the producer secret and ProPresenter's
+  // playlist picks live here. So do connections-production.json and connections-dev.json, which
+  // pnpm start and pnpm dev:server name with --connections-config.
   appSupport: string;
   loadAtemKind: () => Promise<TargetKind>;
   openMidiInput: () => Promise<MidiInput>;
   register: Register;
   openPowerSource: () => PowerSource;
 };
+
+// A command line the server cannot start from. main.ts prints its message alone and exits 2, as a
+// usage error, before it loads a native package.
+export class StartUpUsageError extends Error {}
 
 // Starts the server as main.ts does, from the command line's arguments, and logs where it is. The
 // caller closes what it returns.
@@ -38,11 +43,19 @@ export async function startUp(args: string[], natives: Natives): Promise<{ serve
       'osc-send-port': { type: 'string', default: String(DEFAULTS.oscSendPort) },
       'osc-receive-port': { type: 'string', default: String(DEFAULTS.oscReceivePort) },
       'pedal-config': { type: 'string', default: join(appSupport, 'pedal.json') },
-      'connections-config': { type: 'string', default: join(appSupport, 'connections.json') },
+      'connections-config': { type: 'string' },
       'set-manifest': { type: 'string', default: join(appSupport, SET_MANIFEST_FILE) },
       'lateness-log': { type: 'string', default: DEFAULT_LATENESS_LOG },
     },
   });
+  // No default: a server that guessed between connections-production.json and connections-dev.json could
+  // drive the stage from a test at home, or the reverse (setlist-controller-archive#630).
+  const connectionsConfigPath = values['connections-config'];
+  if (connectionsConfigPath === undefined || connectionsConfigPath === '') {
+    throw new StartUpUsageError(
+      `The server needs --connections-config <path>, such as connections-production.json or connections-dev.json in ${appSupport}.`,
+    );
+  }
 
   // The kinds of connection target the connections config file may name, by their key in the file.
   // Each target's epic registers its kind here. The lights need no native package, so their kind is
@@ -63,7 +76,7 @@ export async function startUp(args: string[], natives: Natives): Promise<{ serve
     oscReceivePort: Number(values['osc-receive-port']),
     midiInput: await natives.openMidiInput(),
     pedalConfigPath: values['pedal-config'],
-    connectionsConfigPath: values['connections-config'],
+    connectionsConfigPath,
     targetKinds: TARGET_KINDS,
     setManifestPath: values['set-manifest'],
     latenessLog: { path: values['lateness-log'] },
@@ -82,7 +95,7 @@ export async function startUp(args: string[], natives: Natives): Promise<{ serve
   console.log(`Producer page on http://localhost:${server.httpPort}${producerPagePath(producerSecret)}`);
   console.log(`Talking to Live on OSC port ${values['osc-send-port']}, replies on ${values['osc-receive-port']}`);
   console.log(`Pedal config from ${values['pedal-config']}`);
-  console.log(`Connections config from ${values['connections-config']}`);
+  console.log(`Connections config from ${connectionsConfigPath}`);
   console.log(`Set manifest from ${values['set-manifest']}`);
   console.log(`Lateness log at ${values['lateness-log']}`);
 

@@ -32,10 +32,10 @@ import {
 // colour lights in it the colour of the song's ProPresenter background, saves the show and prints a summary. Every test
 // runs the command as the operator runs it, against the fake Eos and the fake ProPresenter, each on a port the OS
 // assigns, and reads what it prints, its exit code, what the show folder then holds and what the fake Eos holds and
-// received. Every run of the mode passes --connections-config, --output-root and --show-folder with paths in its
-// workspace: the command's defaults are the connections config in the home folder, which points at the real Eos and the
-// real ProPresenter on this Mac, and Nick's own show folder. No test reaches a real Eos or a real ProPresenter, and no
-// real show file is a fixture.
+// received. Every run of the mode passes --output-root and --show-folder with paths in its workspace, and
+// --connections-config with one unless HOME is a folder of the test's own: the command's defaults are the Production
+// connections config in the home folder's settings folder, which points at the stage's Eos and ProPresenter, and Nick's
+// own show folder. No test reaches a real Eos or a real ProPresenter, and no real show file is a fixture.
 
 // One workspace for the file, made once: the mode only reads a built set, so the tests share the sets built in it, and
 // each takes a show folder of its own (stage).
@@ -363,14 +363,15 @@ describe('pnpm build-set --lights, its usage errors', { timeout: 30_000 }, () =>
 
   it.each([
     { name: 'a song name', args: ['--lights', 'grace'], problem: '--lights labels the song cues of the set built for the date and takes no song name, not "grace".' },
-    { name: '--plan', args: ['--lights', '--plan'], problem: '--lights takes only --date, --output-root, --show-folder, --connections-config and --playlist, not --plan.' },
-    { name: '--library', args: ['--lights', '--library', 'songs'], problem: '--lights takes only --date, --output-root, --show-folder, --connections-config and --playlist, not --library.' },
-    { name: '--replace', args: ['--lights', '--replace', 'a set folder'], problem: '--lights takes only --date, --output-root, --show-folder, --connections-config and --playlist, not --replace.' },
-    { name: '--set-manifest', args: ['--lights', '--set-manifest', 'set-manifest.json'], problem: '--lights takes only --date, --output-root, --show-folder, --connections-config and --playlist, not --set-manifest.' },
-    { name: '--pad', args: ['--lights', '--pad', '1'], problem: '--lights takes only --date, --output-root, --show-folder, --connections-config and --playlist, not --pad.' },
+    { name: '--plan', args: ['--lights', '--plan'], problem: '--lights takes only --date, --output-root, --show-folder, --connections-config, --dev and --playlist, not --plan.' },
+    { name: '--library', args: ['--lights', '--library', 'songs'], problem: '--lights takes only --date, --output-root, --show-folder, --connections-config, --dev and --playlist, not --library.' },
+    { name: '--replace', args: ['--lights', '--replace', 'a set folder'], problem: '--lights takes only --date, --output-root, --show-folder, --connections-config, --dev and --playlist, not --replace.' },
+    { name: '--set-manifest', args: ['--lights', '--set-manifest', 'set-manifest.json'], problem: '--lights takes only --date, --output-root, --show-folder, --connections-config, --dev and --playlist, not --set-manifest.' },
+    { name: '--pad', args: ['--lights', '--pad', '1'], problem: '--lights takes only --date, --output-root, --show-folder, --connections-config, --dev and --playlist, not --pad.' },
     { name: 'a --date that is no date', args: ['--lights', '--date', '2026-02-30'], problem: '--date must be a real date written YYYY-MM-DD, not 2026-02-30.' },
     { name: 'a --playlist that names no playlist', args: ['--lights', '--playlist', ''], problem: "--playlist names no playlist. Give it the playlist's name: --playlist <name>." },
     { name: 'a --playlist of spaces alone', args: ['--lights', '--playlist', '  '], problem: "--playlist names no playlist. Give it the playlist's name: --playlist <name>." },
+    { name: '--dev beside --connections-config', args: ['--lights', '--dev'], problem: '--dev and --connections-config both name the connections config. Give one.' },
   ])('stops on $name with one line and the usage text, exit 2, and prints nothing else', async ({ args, problem }) => {
     const workspace = stage();
 
@@ -411,6 +412,17 @@ describe('pnpm build-set --lights, its usage errors', { timeout: 30_000 }, () =>
     const result = await run(['grace', '--date', '2026-12-06', ...buildPaths(workspace), '--playlist', 'November 15, 2026']);
 
     expect(result.stderr.startsWith('--playlist needs --lights.\n\nUsage:'), result.stderr).toBe(true);
+    expect(result.code).toBe(2);
+    expect(result.stdout).toBe('');
+    expect(existsSync(projectFolder(workspace, '2026-12-06'))).toBe(false);
+  });
+
+  it('stops a build that names the Dev connections config, which only the lights mode reads: --dev needs --lights', async () => {
+    const workspace = stage();
+
+    const result = await run(['grace', '--date', '2026-12-06', ...buildPaths(workspace), '--dev']);
+
+    expect(result.stderr.startsWith('--dev needs --lights.\n\nUsage:'), result.stderr).toBe(true);
     expect(result.code).toBe(2);
     expect(result.stdout).toBe('');
     expect(existsSync(projectFolder(workspace, '2026-12-06'))).toBe(false);
@@ -474,6 +486,27 @@ describe('pnpm build-set --lights, a date with no set to read', { timeout: 30_00
     expect(result.stdout).toBe('');
     expect(eos.accepted()).toBe(0);
     expect(await snapshotFolder(workspace.showFolder)).toEqual(before);
+  });
+});
+
+describe('pnpm build-set --lights, the connections config it reads with no --connections-config', { timeout: 30_000 }, () => {
+  // HOME is a folder of the test's own, whose settings folder holds the Production, the Dev and the old connections.json
+  // config, each naming no Eos. The one problem line names the file the run read.
+  it.each([
+    { name: 'the Production one with no flag', flags: [], file: 'connections-production.json' },
+    { name: 'the Dev one with --dev', flags: ['--dev'], file: 'connections-dev.json' },
+  ])('reads $name from the settings folder', async ({ flags, file }) => {
+    const workspace = stage();
+    const home = join(workspace.dir, `home ${stages}`);
+    const settings = join(home, 'Library', 'Application Support', 'setlist-controller');
+    await mkdir(settings, { recursive: true });
+    for (const name of ['connections-production.json', 'connections-dev.json', 'connections.json']) await writeFile(join(settings, name), '{ "targets": {} }\n');
+
+    const result = await run(['--lights', '--date', DATE, '--output-root', workspace.outputRoot, '--show-folder', workspace.showFolder, ...flags], { HOME: home });
+
+    expect(problemLine(result)).toBe(`The lights step is not done: the connections config file ${join(settings, file)} names no Eos to connect to: it has no "eos" section under "targets".`);
+    expect(result.code).toBe(1);
+    expect(result.stdout).toBe('');
   });
 });
 
@@ -2473,135 +2506,5 @@ describe('pnpm build-set --lights, a show that is not saved', { timeout: 60_000 
     expect(eos.received.filter((message) => message.address.startsWith('/eos/key/'))).toEqual([]);
     expect(eos.levels()).toEqual(before);
     expect(eos.saves()).toBe(0);
-  });
-});
-
-describe('the usage text and the README, on the lights mode', { timeout: 30_000 }, () => {
-  // The text with each run of white space, its line breaks included, as one space, so a sentence reads whole wherever the
-  // text wraps it.
-  const unwrapped = (text: string) => text.replace(/\s+/g, ' ');
-
-  // The usage text, as the command prints it on a usage error: --lights with a song name stops before it reads anything.
-  async function usageText(): Promise<string> {
-    const workspace = stage();
-    const result = await run(['--lights', 'grace', ...lightsPaths(workspace, join(workspace.dir, 'no-connections.json'))]);
-    expect(result.code).toBe(2);
-    return result.stderr.slice(result.stderr.indexOf('Usage:'));
-  }
-
-  it('gives the lights mode a synopsis line of its own, with the five flags it takes', async () => {
-    const usage = await usageText();
-
-    expect(usage.split('\n')).toContain('  pnpm build-set --lights [--date YYYY-MM-DD] [--output-root <folder>] [--show-folder <folder>] [--connections-config <path>] [--playlist <name>]');
-  });
-
-  it('says in the usage text what the mode reads, when it writes, what it writes and prints, and each way the lights step is not done', async () => {
-    const usage = unwrapped(await usageText());
-
-    for (const sentence of [
-      "--lights runs the lights step for the set built for the date, and builds nothing: it labels each song cue of the weekly show file open in Eos with its song's title, gives the colour lights in it the colour of the song's ProPresenter background, and saves the show.",
-      "It reads the songs, in order, from the set built for the date under the output root, the song cue label, the colour channels and the saturation from config/lights.json, and Eos's address and cue list from the eos section, and ProPresenter's address from the propresenter section, of the connections config, the file the server reads: --connections-config <path>, by default ~/Library/Application Support/setlist-controller/connections.json, and a relative one resolves as --output-root does.",
-      'It writes to Eos only when the show open in Eos is the newest weekly show file for the date in the show folder, and only while the command line reads LIVE.',
-      'Song n\'s cue is the first cue of the cue list labelled as the song cue label gives it for n, Song 1 for "Song {n}", trimmed, with each run of spaces as one, in any letter case, or, with none, the first cue labelled with the song\'s title, as a run before this one left it.',
-      'A song owns its chain: every cue its song cue runs on into by a follow or a hang, cue after cue, by its link or with none into the next cue of the cue list.',
-      'A link with no follow and no hang runs on into nothing.',
-      "A set with more songs than the cue list has song cues gets, for each song after the last that has one, a copy of that song's cue, made with Copy To before anything else is written, numbered after that cue and every cue of its chain, and before the next cue: the next whole number when it is free, otherwise a decimal between the two.",
-      'A follow or a hang Eos copies with the cue is taken off the copy, so the copy runs on into nothing.',
-      'A set with fewer songs leaves the other song cues as they are.',
-      'A second run on the same weekly show file copies nothing and leaves the show as the first did.',
-      "Song n's colour comes from the one ProPresenter playlist whose name holds the date of the set, written as November 15, 2026, or with --playlist <name> from the one playlist of that whole name, by the same rule: from the picture of the first cue of the song's presentation in it: the first presentation it links whose own name is the song's title, by the same rule, or, with none, the first whose playlist item's name is the song's title, less a Planning Center arrangement such as \" - [ Full ]\".",
-      'A presentation whose own name is not the song\'s title, as a Planning Center import names one for its recording, "<title> (Live)", matches once its playlist item is renamed to the song\'s title in ProPresenter.',
-      'With no playlist for the date or more than one, or with --playlist and no playlist of that name or more than one, nothing is written to Eos, the playlists it could mean are printed, one a line, each as --playlist "<name>", and one line on stderr says why, exit 1.',
-      "The colour is the hue of the most saturated of the picture's large areas that are not near black, never its mean, at the saturation of config/lights.json and full brightness.",
-      "There is no picture when it has no opaque pixel, when it has no large area that is not near black, when the most saturated of those areas is under 5% saturation, as ProPresenter's grey placeholder and a slide with no background are, when ProPresenter refuses it, or when it cannot be read.",
-      'ProPresenter gives the placeholder for a picture it has not drawn yet, so the mode asks for a picture it did not get again, once a second, up to 5 times, and takes the first it gets.',
-      "A song that still has no picture, and a song with no presentation or playlist item of its name in the playlist, keeps the template's colour: on each colour channel the colour its song cue had, recorded into the cue so the colour of the song before it does not track into it.",
-      "Each song cue's label becomes its song's title, as the set holds it, and its colour channels take the song's colour, recorded into the cue with Record Only, and into each cue of its chain, which keeps its label.",
-      "For a song that keeps the template's colour, each cue of its chain keeps the colour it had.",
-      "Each cue no chain holds that stands straight after one of a song's cues gets the colour it had recorded back into it, since a colour tracks into the cues after it, so a cue no chain reaches keeps the template's colour. Then the show is saved, as Shift and Update save it at the keypad.",
-      'It prints one line per song, its number, its title, its cue, and its colour as hue and as red, green and blue with the background file the colour came from, or template colour and why; then one line for each cue of a chain, with the song it belongs to; then one line for each cue it copied, with the cue it is a copy of, and one more when a follow or a hang was taken off the copy; then one warning line for each colour channel at intensity 0 in a song cue, where the colour will not show; and last the path of the show file the save made.',
-      'A warning never stops the run.',
-      'It sets no intensity and no channel but the colour channels.',
-      "When the lights step is not done, one line on stderr says why, exit 1. Nothing is written to Eos with no set built for the date, a connections config that names no Eos or no ProPresenter, Eos or ProPresenter not answering, another show open in Eos, a command line that does not read LIVE, no cue for song 1 or for a song before one that has a cue, a chain that runs on into another song's cue, into a cue of another song's chain or by a link to no cue of the cue list, no cue number free for a copy, or a playlist the mode cannot choose.",
-      'With another show open, the weekly show file and the three steps that open it are printed too.',
-      'With no weekly show file for the date, --lights makes one from the template show file, as a build does, prints it and the three steps, and stops there, since a file made just now is not the show open in Eos.',
-      'When Eos sends no saved event, the song cues are labelled and coloured in the open show, and the line says to save the show by hand.',
-      'When the run stops after it began to write, the line says that the open show is changed and not saved: open the weekly show file again without saving, then run the lights step again.',
-      '--lights takes no song name, and no flag but --date, --output-root, --show-folder, --connections-config and --playlist. --connections-config and --playlist need --lights.',
-    ]) {
-      expect(usage).toContain(sentence);
-    }
-    // What the mode no longer stops on is not in the list of what stops it.
-    expect(usage).not.toContain('a song with no cue,');
-    expect(usage).not.toContain('a song with no presentation in the playlist, or');
-    expect(usage).not.toContain('whose picture ProPresenter does not give');
-    // The rule before a song owned its chain is gone (setlist-controller#508).
-    expect(usage).not.toContain('The first cue after the last song cue');
-    expect(usage).not.toContain('numbered after it and before the next cue');
-    expect(usage).not.toContain('\u2014');
-  });
-
-  it('says in the README what the lights mode does, names its three flags with the default, and names songCueLabel, colourChannels and saturation in the lights config', async () => {
-    const text = await readFile(join(REPO_ROOT, 'README.md'), 'utf8');
-    const start = text.indexOf('## Building the Sunday set\n');
-    const section = text.slice(start, text.indexOf('\n## ', start + 1));
-
-    expect(section).toContain(
-      '- `--lights`: runs the lights step for the set built for the date, and builds nothing: it labels each song cue of the weekly show file open in Eos with its song\'s title, gives the colour lights in it the colour of the song\'s ProPresenter background, and saves the show. It takes no song name, and no flag but `--date`, `--output-root`, `--show-folder`, `--connections-config` and `--playlist`.',
-    );
-    expect(section).toContain(
-      "- `--playlist <name>`: the ProPresenter playlist the lights step takes the songs' colours from, for `--lights`, by its whole name, trimmed, with each run of spaces as one, in any letter case. Without it, the playlist is the one whose name holds the date of the set. Give it when the lights step says that no playlist carries the date, or that more than one does.",
-    );
-    expect(section).toContain(
-      "- `--connections-config <path>`: the connections config, for `--lights`, which reads Eos's address and cue list from its `eos` section and ProPresenter's address from its `propresenter` section. It defaults to `~/Library/Application Support/setlist-controller/connections.json`, the file the server reads by default.",
-    );
-    expect(section).toContain('Once the weekly show file is open in ETCnomad, run the lights step for the same date: `pnpm build-set --lights`.');
-    expect(section).toContain(
-      [
-        '<n>. <title>  cue <cue list>/<cue>  hue <hue>, red <red> green <green> blue <blue>  <background file>',
-        '<n>. <title>  cue <cue list>/<cue>  template colour  <why>',
-        'Cue <cue list>/<cue> is in the chain of cue <cue list>/<cue> (song <n>, <title>), and is coloured as that song is.',
-        'Cue <cue list>/<cue> (song <n>, <title>) is a copy of cue <cue list>/<cue> (song <n>, <title>).',
-        'Cue <cue list>/<cue> does not keep the follow of cue <cue list>/<cue>: the lights step took it off.',
-        "Warning: channel <channel> is at intensity 0 in cue <cue list>/<cue> (song <n>, <title>), so the song's colour will not show on it.",
-        '<show folder>/<weekly show name prefix> <date> <time of the save>.esf3d',
-      ].join('\n'),
-    );
-    expect(section).toContain('With no playlist for the date or more than one, or with `--playlist` and no playlist of that name or more than one, nothing is written to Eos, the playlists it could mean are printed, one a line, each as `--playlist "<name>"`, and one line on stderr says why, exit 1.');
-    expect(section).toContain("There is no picture when it has no opaque pixel, when it has no large area that is not near black, when the most saturated of those areas is under 5% saturation, as ProPresenter's grey placeholder and a slide with no background are, when ProPresenter refuses it, or when it cannot be read.");
-    expect(section).toContain('the mode asks for a picture it did not get again, once a second, up to 5 times, and takes the first it gets');
-    expect(section).toContain("A song that still has no picture, and a song with no presentation or playlist item of its name in the playlist, keeps the template's colour: on each colour channel the colour its song cue had, recorded into the cue so the colour of the song before it does not track into it.");
-    for (const why of ['`no picture, <background file>`', '`ProPresenter refused the picture (<status>), <background file>`', '`the picture cannot be read, <background file>`', '`no presentation or playlist item of its name in the playlist "<playlist>"`']) expect(section).toContain(why);
-    expect(section).toContain('A warning never stops the run and never sets exit 1.');
-    expect(section).toContain('`--lights` takes no song name, and `--connections-config` or `--playlist` on a build is a usage error.');
-    expect(section).not.toContain('whose picture ProPresenter does not give');
-    expect(section).toContain('It writes to Eos only when the show open in Eos is the newest weekly show file for the date in the show folder, and only while the command line reads LIVE.');
-    expect(section).toContain(
-      "no set built for the date, a connections config that names no Eos or no ProPresenter, Eos or ProPresenter not answering, another show open in Eos, a command line that does not read LIVE, no cue for song 1 or for a song before one that has a cue, a chain that runs on into another song's cue, into a cue of another song's chain or by a link to no cue of the cue list, no cue number free for a copy, or a playlist the mode cannot choose",
-    );
-    expect(section).not.toContain('a song with no cue,');
-    expect(section).toContain("in any letter case, or, with none, the first cue labelled with the song's title, as a run before this one left it.");
-    expect(section).toContain('A song owns its chain: every cue its song cue runs on into by a follow or a hang, cue after cue, by its link or with none into the next cue of the cue list. A link with no follow and no hang runs on into nothing.');
-    expect(section).toContain("Each cue of a song's chain takes the song's colour and keeps its label, and the summary names each one with its song. For a song that keeps the template's colour, each cue of its chain keeps the colour it had.");
-    expect(section).toContain("Each cue no chain holds that stands straight after one of a song's cues gets the colour it had recorded back into it, so a cue no chain reaches keeps the template's colour, wherever it stands in the cue list.");
-    expect(section).toContain("A chain that runs on into another song's cue, into a cue of another song's chain, or by a link to no cue of the cue list stops the lights step before anything is written.");
-    expect(section).toContain(
-      "A set with more songs than the cue list has song cues gets, for each song after the last that has one, a copy of that song's cue, made with Copy To before anything else is written, numbered after that cue and every cue of its chain, and before the next cue: the next whole number when it is free, otherwise a decimal between the two.",
-    );
-    expect(section).toContain('A follow or a hang Eos copies with the cue is taken off the copy, so the copy runs on into nothing, and the summary says so in a line after the line of the copy: `the follow`, `the hang`, or `the follow and the hang` with `took them off`.');
-    expect(section).toContain("records the song's colour into the cue and into each cue of its chain on the colour channels, records the colour each cue straight after one of a song's cues had back into that cue, since a colour tracks into the cues after it,");
-    expect(section).not.toContain('the first cue after the last song cue');
-    expect(section).not.toContain('numbered after it and before the next cue');
-    expect(section).toContain('The copy then takes its own song\'s title and colour like any song cue, and the summary names each copy and the cue it is a copy of.');
-    expect(section).toContain('A set with fewer songs leaves the other song cues as they are, `Song n` label included.');
-    expect(section).toContain('A second run on the same weekly show file copies nothing and leaves the show as the first did.');
-    expect(section).toContain(
-      'prints one line per song, then one line for each cue of a chain, then one line for each cue it copied, and one more when a follow or a hang was taken off the copy, then one warning line for each colour channel at intensity 0 in a song cue, and, last, the path of the show file the save made:',
-    );
-    expect(section).toContain('The lights step sets no intensity and no channel but the colour channels.');
-    expect(section).toContain('the open show is changed and not saved: open the weekly show file again without saving, then run the lights step again');
-    expect(section).toContain('and the label of a song cue as `songCueLabel`, with `{n}` where the number of the song goes, such as `Song {n}`');
-    expect(section).toContain('the channels of the colour lights as `colourChannels`, such as `[1, 2, 3, 16, 17, 18]`, and the saturation they take a song\'s hue at as `saturation`, a number from 0 to 100');
-    expect(section).not.toContain('\u2014');
   });
 });

@@ -65,7 +65,7 @@ Every old producer bookmark then stops working, and the leader URL stays as it i
 
 ## 4. The Setlist Controller app: it starts and stops the server
 
-The Setlist Controller app owns the server's life. Open it when you need the controller: it starts the server and opens the setup screen at `http://localhost:8080/setup`. While the app is open, the dot under it in the Dock says the server is running, and launchd starts the server again about a second after it crashes. Live keeps playing while the server is down. Quit the app to stop the server. Nothing starts the server at login, so it runs only while the app is open.
+The Setlist Controller app owns the server's life. Open it when you need the controller: it asks which connections to use, starts the server with them, and opens the setup screen at `http://localhost:8080/setup`. While the app is open, the dot under it in the Dock says the server is running, and launchd starts the server again about a second after it crashes. Live keeps playing while the server is down. Quit the app to stop the server. Nothing starts the server at login, so it runs only while the app is open.
 
 To install it, from the repository folder:
 
@@ -73,16 +73,26 @@ To install it, from the repository folder:
 scripts/install-launcher.sh
 ```
 
-The script installs the dependencies, builds the web app (the server serves it from `dist/web`), writes the server's launchd job to `~/Library/Application Support/setlist-controller/com.nlvogel.setlist-controller.plist`, and builds the app at `~/Applications/Setlist Controller.app`. It never starts the server. If a login agent from before the app is installed, the script stops it and deletes `~/Library/LaunchAgents/com.nlvogel.setlist-controller.plist`, so the server no longer starts at login. Drag the app from `~/Applications` to the Dock once.
+The script installs the dependencies, builds the web app (the server serves it from `dist/web`), writes the server's two launchd jobs to `~/Library/Application Support/setlist-controller`, and builds the app at `~/Applications/Setlist Controller.app`. It never starts the server. The Production job, `com.nlvogel.setlist-controller.production.plist`, starts the server with `connections-production.json`, and the Dev job, `com.nlvogel.setlist-controller.dev.plist`, with `connections-dev.json`, both from the same folder (section 7). If a login agent from before the app is installed, the script stops it and deletes `~/Library/LaunchAgents/com.nlvogel.setlist-controller.plist`, so the server no longer starts at login. Drag the app from `~/Applications` to the Dock once.
+
+The script also moves an install from before the app asked which connections to use. It deletes the old job, `com.nlvogel.setlist-controller.plist`, in the same folder. It renames the old `connections.json` to `connections-dev.json` when no `connections-dev.json` exists. When both files exist, the script stops before it changes anything and names both paths: keep the Dev targets in `connections-dev.json`, delete `connections.json`, and run the script again. With neither file, it changes nothing. It never writes `connections-production.json`: write that file yourself with the stage's targets.
 
 The job and the app hold two absolute paths: the repository folder and the `node` your shell finds when you run the install script (`command -v node`), such as Homebrew's `/opt/homebrew/bin/node`. That path stays put through a `brew upgrade`. Run the install script again after you switch Node installs (for example from Homebrew to nvm), or after you move the repository, or the app keeps pointing at the old ones and the server does not start.
 
 To update: quit the app and pick Stop, pull the new code, run the install script again, then open the app.
 
-When you open the app:
+When you open the app, it asks "Which connections?" with three buttons:
 
-- If the setup screen already answers, the app opens it.
-- Otherwise the app loads the server's job, waits up to 15 seconds for the setup screen, then opens it.
+- Production: the server reads `connections-production.json`, the stage's targets. It is the default button, so Return at the stage picks it.
+- Dev: the server reads `connections-dev.json`.
+- Cancel: the app quits and starts nothing.
+
+Then:
+
+- If the server runs with the other connections, the app stops it and loads the job for the connections you picked. It waits up to 15 seconds for the setup screen, then opens it. If the old job does not stop within 5 seconds, the app shows a dialog with what launchctl said, and the server keeps running with the other connections. If the old job stops but the new job does not load, the app shows a dialog with what launchctl said, and the server stays stopped until you open the app again.
+- If the setup screen already answers, the app opens it. A server that already runs with the connections you picked keeps running, with no restart.
+- Otherwise the app loads the server's job for the connections you picked, waits up to 15 seconds for the setup screen, then opens it.
+- When the app needs to load the job, and the connections file you picked does not exist, the app shows a dialog with the file's path instead, and loads no job. A server that runs with the other connections keeps running. Write the file (section 7), then open the app again.
 - If the setup screen does not answer in 15 seconds, the app shows a dialog with the last lines of `server.error.log` instead. The job stays loaded, so launchd keeps trying. Quit the app and pick Stop to stop it.
 
 When you quit the app (Cmd-Q, or Quit in its Dock menu), it asks "Stop the setlist server?":
@@ -90,7 +100,7 @@ When you quit the app (Cmd-Q, or Quit in its Dock menu), it asks "Stop the setli
 - Stop: the app stops the server and quits. Nothing starts the server again until you open the app.
 - Keep running: the app stays open and the server keeps running. It is the default button, so Cmd-Q and then Return by accident during a service leaves the band its controller.
 
-When you log out, restart or shut down, the app stops the server and quits with no dialog, so it never holds up the logout. If macOS opens the app again when you log back in, the app starts the server. To keep the server stopped after a login, turn off "Reopen windows when logging back in" in the log out dialog.
+When you log out, restart or shut down, the app stops the server and quits with no dialog, so it never holds up the logout. If macOS opens the app again when you log back in, the app asks which connections to use, as on any open. To keep the server stopped after a login, turn off "Reopen windows when logging back in" in the log out dialog.
 
 A force quit skips the dialog, so the server keeps running with no app open. To stop it, open the app, then quit it and pick Stop.
 
@@ -118,7 +128,7 @@ To remove it:
 scripts/uninstall-launcher.sh
 ```
 
-That stops the server, and removes the app and the server's job. The logs stay.
+That stops the server, and removes the app and both of the server's jobs. The logs stay.
 
 The app runs in the operator's login session, so the Mac must be logged in, not sitting at the login window, for the server to run.
 
@@ -249,9 +259,9 @@ An observation reads `unobserved` when Live sent no report the step could read, 
 
 The connection targets, such as ProPresenter, follow the set while the producer has them armed. Each target's address and settings live in one connections config file on the laptop. The server reads it once at start, as it reads the pedal config.
 
-The file lives at `~/Library/Application Support/setlist-controller/connections.json`, beside `pedal.json`. The server the app starts uses that path, so it needs no change. To read a file somewhere else, start the server with `--connections-config <path>`. The server's log names the file it read, as `Connections config from <path>`.
+There are two files in `~/Library/Application Support/setlist-controller`, beside `pedal.json`: `connections-production.json` names the stage's targets, and `connections-dev.json` the targets for work away from the stage. The app asks which one to use each time it opens (section 4). `pnpm start` reads the Production file, and `pnpm dev:server` the Dev file. An install from before the two files had one `connections.json`, and the install script renames it to `connections-dev.json` (section 4). To read a file somewhere else, start the server with `--connections-config <path>`. The server's log names the file it read, as `Connections config from <path>`.
 
-With no file, no target starts and the controller runs as it does without one. The producer page's Connections panel says no connections are configured, and the setup screen says "No connections config."
+The server has no default file. Started with no `--connections-config`, it stops at start, prints one line that names the flag, and exits 2. When the file the flag names does not exist, no target starts and the controller runs as it does without one. The producer page's Connections panel says no connections are configured, and the setup screen says "No connections config."
 
 The file is JSON, with one section per target under `targets`, keyed by the target's kind:
 

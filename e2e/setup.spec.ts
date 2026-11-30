@@ -35,6 +35,17 @@ test("the setup screen lists each connection target's label and what it cannot m
   await expect(row.locator('.check-unmatched li')).toHaveText(['Verse']);
 });
 
+test('a connections config path wider than the screen wraps, so the setup screen keeps the screen width', async ({ page }) => {
+  // Not a file: the setup screen names the path it was given whether or not a file is there. No
+  // hyphen or space, so the browser finds no place of its own to break the path.
+  const connectionsConfig = `/${'afolderwithalongname/'.repeat(6)}connections.json`;
+  e2e = await startE2eRig({}, undefined, { connectionsConfig });
+  await page.goto(e2e.setupUrl);
+  await expect(page.getByRole('region', { name: 'Connections' }).locator('code')).toHaveText(connectionsConfig);
+
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(page.viewportSize()?.width);
+});
+
 test('the setup screen draws a QR code for the leader page, one for the producer page and one for the view-only page', async ({ page }) => {
   e2e = await startE2eRig();
   await page.goto(e2e.setupUrl);

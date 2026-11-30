@@ -1,5 +1,5 @@
 # Sourced by install-launcher.sh and uninstall-launcher.sh: the server job's label and paths, and the stop both run.
-# The launcher finds the same definition through serverJobPath in src/install/server-job.ts.
+# The launcher finds the same definitions through serverJobPath in src/install/server-job.ts.
 
 if [[ "$(uname -s)" != "Darwin" ]]; then
   echo "The launcher runs on macOS only." >&2
@@ -8,7 +8,10 @@ fi
 
 LABEL="com.nlvogel.setlist-controller"
 SUPPORT="$HOME/Library/Application Support/setlist-controller"
-PLIST="$SUPPORT/$LABEL.plist"
+PRODUCTION_PLIST="$SUPPORT/$LABEL.production.plist"
+DEV_PLIST="$SUPPORT/$LABEL.dev.plist"
+# The one definition from before the app asked which connections to use. The scripts only delete it.
+OLD_JOB_PLIST="$SUPPORT/$LABEL.plist"
 APP="$HOME/Applications/Setlist Controller.app"
 # Where the login agent from before the launcher lived. The scripts only delete it.
 OLD_PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"

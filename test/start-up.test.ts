@@ -17,7 +17,7 @@ import { SET_MANIFEST_FILE, type SetCharts } from '../src/shared/set-manifest.ts
 import type { ConnectionsStatus, PedalStatus } from '../src/shared/setup.ts';
 import type { ProducerSnapshot } from '../src/shared/snapshot.ts';
 import { startFakeProPresenter, writeProPresenterConfig, type FakeProPresenter } from './fake-propresenter.ts';
-import { connect, readSetup, type Client } from './harness.ts';
+import { connect, NO_CONNECTIONS, readSetup, type Client } from './harness.ts';
 
 // The wiring main.ts runs at start-up, called with stand-ins for the native loaders and for dns-sd,
 // on ports the OS assigns, with the settings folder inside the worktree's dist. Nothing here binds
@@ -170,10 +170,33 @@ describe('ProPresenter', () => {
   });
 });
 
+describe('the connections config the server starts with', () => {
+  it('must be named by --connections-config: with no flag, start-up stops with an error that names it and loads no native package', async () => {
+    const loadAtemKind = vi.fn(async (): Promise<TargetKind> => ({ label: 'ATEM', create: () => ({ problems: [ATEM_REASON] }) }));
+    const openMidiInput = vi.fn(async () => noMidiInput);
+
+    await expect(start({ loadAtemKind, openMidiInput })).rejects.toThrow(/--connections-config/);
+    expect(loadAtemKind).not.toHaveBeenCalled();
+    expect(openMidiInput).not.toHaveBeenCalled();
+  });
+
+  it('must name a file: an empty --connections-config is the same usage error as none', async () => {
+    await expect(start({}, ['--connections-config='])).rejects.toThrow(/--connections-config/);
+  });
+
+  it('starts with no target when the file the flag names is missing, and the setup screen says the file is missing', async () => {
+    const { server } = await start({}, ['--connections-config', NO_CONNECTIONS]);
+
+    const status = await readSetup<ConnectionsStatus>(server.httpPort, SETUP_CONNECTIONS_API, 'a connections status');
+    expect({ configPath: status.configPath, config: status.config, problems: status.problems }).toEqual({ configPath: NO_CONNECTIONS, config: 'missing', problems: [] });
+    expect(status.connections.map(({ name }) => name)).toEqual(['charts', 'power']);
+  });
+});
+
 describe('the MIDI input the server starts with', () => {
   it('is the one the loader opened, so the setup screen shows it ready and its messages reach the pedal', async () => {
     const midi = manualMidiInput();
-    const { server } = await start({ openMidiInput: async () => midi });
+    const { server } = await start({ openMidiInput: async () => midi }, ['--connections-config', NO_CONNECTIONS]);
 
     midi.send([0xb0, 0x50, 0x7f]);
     const status = await readSetup<PedalStatus>(server.httpPort, SETUP_PEDAL_API, 'a pedal status');
@@ -216,17 +239,16 @@ describe('the start-up log', () => {
     expect((await readSetup<SetCharts>(port, CHARTS_API, 'the charts')).songs.map(({ title }) => title)).toEqual(['Made Up Song', 'Short Song']);
   });
 
-  it('reads the pedal config and the connections config from the settings folder when no flag names them', async () => {
-    const { server, appSupport } = await start();
+  it('reads the pedal config from the settings folder when no flag names it', async () => {
+    const { server, appSupport } = await start({}, ['--connections-config', NO_CONNECTIONS]);
 
     const lines = vi.mocked(console.log).mock.calls.map(([line]) => String(line));
     expect(lines).toContain(`Pedal config from ${appSupport}/pedal.json`);
-    expect(lines).toContain(`Connections config from ${appSupport}/connections.json`);
     expect((await readSetup<PedalStatus>(server.httpPort, SETUP_PEDAL_API, 'a pedal status')).configPath).toBe(join(appSupport, 'pedal.json'));
   });
 
   it('reads the set manifest from the settings folder, beside the leader secret, when no flag names it', async () => {
-    const { server, appSupport } = await start();
+    const { server, appSupport } = await start({}, ['--connections-config', NO_CONNECTIONS]);
     const lines = vi.mocked(console.log).mock.calls.map(([line]) => String(line));
     expect(lines).toContain(`Set manifest from ${join(appSupport, SET_MANIFEST_FILE)}`);
     expect((await readSetup<SetCharts>(server.httpPort, CHARTS_API, 'the charts')).songs).toEqual([]);
@@ -240,7 +262,7 @@ describe('the start-up log', () => {
   });
 
   it('adds the Charts row, whose check names the set manifest missing from the settings folder', async () => {
-    const { server, appSupport } = await start();
+    const { server, appSupport } = await start({}, ['--connections-config', NO_CONNECTIONS]);
 
     const status = await readSetup<ConnectionsStatus>(server.httpPort, SETUP_CONNECTIONS_API, 'a connections status');
     expect(status.connections.map(({ name }) => name)).toEqual(['charts', 'power']);
@@ -252,7 +274,7 @@ describe('the start-up log', () => {
 
   it('reads the power from the source it is handed, so every page and the Playback Mac row follow it', async () => {
     const power = manualPowerSource({ source: 'ac', percent: 100 });
-    const { server, appSupport } = await start({ openPowerSource: () => power }, [], { cuePoints: [{ name: '1 - Intro', time: 0 }, { name: '1 - End', time: 16 }] });
+    const { server, appSupport } = await start({ openPowerSource: () => power }, ['--connections-config', NO_CONNECTIONS], { cuePoints: [{ name: '1 - Intro', time: 0 }, { name: '1 - End', time: 16 }] });
     const secret = (await readFile(join(appSupport, 'producer-secret'), 'utf8')).trim();
     producer = await connect<ProducerSnapshot>(`ws://127.0.0.1:${server.httpPort}${producerSocketPath(secret)}`);
 
@@ -269,15 +291,15 @@ describe('the start-up log', () => {
     // A stand-in for the one log the server opens, so nothing can be written under ~/Library. No cue is
     // played in any case: the fake Live has no cue points.
     vi.mocked(openLatenessLog).mockImplementationOnce(() => ({ write: () => {}, close: async () => {} }));
-    await start({}, [], { latenessLog: false });
+    await start({}, ['--connections-config', NO_CONNECTIONS], { latenessLog: false });
 
     const lines = vi.mocked(console.log).mock.calls.map(([line]) => String(line));
     expect(vi.mocked(openLatenessLog)).toHaveBeenCalledExactlyOnceWith({ path: DEFAULT_LATENESS_LOG });
     expect(lines).toContain(`Lateness log at ${DEFAULT_LATENESS_LOG}`);
-    // The server the launchd job starts passes no flag, and pnpm lateness with no --log reads the same
+    // The server the launchd job starts passes no --lateness-log, and pnpm lateness with no --log reads the same
     // constant, so the constant must name cue-lateness.log beside the job's server.log, where
     // docs/install.md tells Nick to find it. Only the path is computed; nothing reads or writes there.
-    const job = serverJob({ repoRoot: REPO_ROOT, nodePath: process.execPath, home: homedir() });
+    const job = serverJob({ repoRoot: REPO_ROOT, nodePath: process.execPath, home: homedir(), connections: 'production' });
     expect(DEFAULT_LATENESS_LOG).toBe(join(dirname(job.StandardOutPath), 'cue-lateness.log'));
   });
 });

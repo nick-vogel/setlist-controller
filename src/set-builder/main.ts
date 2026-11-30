@@ -5,6 +5,7 @@ import { dirname, join, resolve } from 'node:path';
 import { parseArgs, type ParseArgsOptionsConfig } from 'node:util';
 import { APP_SUPPORT } from '../server/app-support.ts';
 import { SET_MANIFEST_FILE } from '../shared/set-manifest.ts';
+import { DEV_CONNECTIONS_FILE, PRODUCTION_CONNECTIONS_FILE } from '../shared/setup.ts';
 import { valueOf } from './als.ts';
 import { buildSet, setFolder, setName, setProblems, type SongSummary, type StemMap, type SummaryTransition, type Transition } from './build-set.ts';
 import { editSet, EDIT_USAGE, LIGHTS_UNRECORDED, type EditAction } from './edit-set.ts';
@@ -40,7 +41,7 @@ const USAGE = `Usage:
   pnpm build-set --plan --list [--service-type <name or id>] [--plan-id <id>] [--skip <n> ...] [--overlap <n> ...] [--gap <n> ...] [--pad <n>[=<key>] ...] [--pads <folder>] [--date YYYY-MM-DD] [--replace <set folder>] [--library <folder>] [--template <set.als>] [--output-root <folder>]
   pnpm build-set --skeleton <song> [<song> ...] [--library <folder>] [--pads <folder>]
   pnpm build-set --plan --skeleton [--service-type <name or id>] [--plan-id <id>] [--skip <n> ...] [--date YYYY-MM-DD] [--library <folder>] [--pads <folder>]
-  pnpm build-set --lights [--date YYYY-MM-DD] [--output-root <folder>] [--show-folder <folder>] [--connections-config <path>] [--playlist <name>]
+  pnpm build-set --lights [--date YYYY-MM-DD] [--output-root <folder>] [--show-folder <folder>] [--connections-config <path> | --dev] [--playlist <name>]
   pnpm build-set edit [<set folder>] [--date YYYY-MM-DD] [--output-root <folder>] (--swap <song> <replacement> | --add <song> [--at <pos>] | --drop <song>)
 
 Name the songs in service order. A song is any part of its folder name in the library, in any letter case, that
@@ -126,9 +127,10 @@ show file and leaves the older one. A build with a problem makes no weekly show 
 show file open in Eos with its song's title, gives the colour lights in it the colour of the song's ProPresenter
 background, and saves the show. It reads the songs, in order, from the set built for the date under the output root, the
 song cue label, the colour channels and the saturation from config/lights.json, and Eos's address and cue list from the
-eos section, and ProPresenter's address from the propresenter section, of the connections config, the file the server
-reads: --connections-config <path>, by default ~/Library/Application Support/setlist-controller/connections.json, and a
-relative one resolves as --output-root does. It writes to Eos only when the show open in Eos is the newest weekly show
+eos section, and ProPresenter's address from the propresenter section, of the connections config: --connections-config
+<path>, a relative one resolved as --output-root is, or by default the Production one,
+~/Library/Application Support/setlist-controller/connections-production.json, or with --dev the Dev one,
+connections-dev.json in the same folder. It writes to Eos only when the show open in Eos is the newest weekly show
 file for the date in the show folder, and only while the command line reads LIVE. Song n's cue is the first cue of the
 cue list labelled as the song cue label gives it for n, Song 1 for "Song {n}", trimmed, with each run of spaces as one,
 in any letter case, or, with none, the first cue labelled with the song's title, as a run before this one left it. A
@@ -175,8 +177,9 @@ file, as a build does, prints it and the three steps, and stops there, since a f
 in Eos. When Eos sends no saved event, the song cues are labelled and coloured in the open show, and the line says to
 save the show by hand. When the run stops after it began to write, the line says that the open show is changed and not
 saved: open the weekly show file again without saving, then run the lights step again. --lights takes no song name, and
-no flag but --date, --output-root, --show-folder, --connections-config and --playlist. --connections-config and
---playlist need --lights.
+no flag but --date, --output-root, --show-folder, --connections-config, --dev and --playlist. --dev and
+--connections-config both name the connections config, so --lights takes one of the two. --connections-config, --dev
+and --playlist need --lights.
 --list prints each song folder in the library on its own line, in the order the build matches them: a short name that
 names that one folder, in quotes when it holds anything but lowercase letters and digits, the song's key as its folder
 name writes it (Em stays Em), or "no key" when the name has no key that is a note name, and the folder name. "no key"
@@ -216,7 +219,7 @@ function usage(problem: string): never {
 // PLAN_LIST_OPTIONS; every other one is a build's alone. Both take --date, --output-root and --replace, so they look for
 // the set folder the build would write and say whether --replace, which names that set folder, replaces it.
 // --show-folder is a build's and the lights mode's, and comes after every flag before it, as --lights,
-// --connections-config and --playlist come last, so each mode's "takes only" line still names the same flag for every
+// --connections-config, --playlist and --dev come last, so each mode's "takes only" line still names the same flag for every
 // command it stopped before (the first in this order). --lights takes only those of LIGHTS_OPTIONS beside it.
 const OPTIONS = {
   overlap: { type: 'string', multiple: true },
@@ -239,6 +242,7 @@ const OPTIONS = {
   lights: { type: 'boolean' },
   'connections-config': { type: 'string' },
   playlist: { type: 'string' },
+  dev: { type: 'boolean' },
 } satisfies ParseArgsOptionsConfig;
 const LIST_OPTIONS: string[] = ['list', 'library', 'pads', 'date', 'replace', 'output-root'];
 // The flags --plan --list takes: --list's, the plan's own, the transition flags, whose plan it lists, --template,
@@ -250,9 +254,9 @@ const PLAN_LIST_OPTIONS: string[] = ['list', 'plan', 'library', 'pads', 'templat
 const SKELETON_OPTIONS: string[] = ['skeleton', 'library', 'pads'];
 const PLAN_SKELETON_OPTIONS: string[] = ['skeleton', 'plan', 'library', 'pads', 'date', 'service-type', 'plan-id', 'skip'];
 // The flags --lights takes: it reads the set built for the date under the output root and builds none, so it takes the
-// two that find that set, the show folder, the connections config that names Eos and ProPresenter, and the playlist to
-// take the songs' colours from when the date does not name one.
-const LIGHTS_OPTIONS: string[] = ['lights', 'date', 'output-root', 'show-folder', 'connections-config', 'playlist'];
+// two that find that set, the show folder, the connections config that names Eos and ProPresenter or --dev for the Dev
+// one, and the playlist to take the songs' colours from when the date does not name one.
+const LIGHTS_OPTIONS: string[] = ['lights', 'date', 'output-root', 'show-folder', 'connections-config', 'dev', 'playlist'];
 
 function editUsage(problem: string): never {
   console.error(`${problem}\n\n${EDIT_USAGE}`);
@@ -394,14 +398,15 @@ async function parseEditArgs(args: string[]): Promise<{ folder: string; action: 
 }
 
 // The lights mode: for the set built for the date, the song cues of the weekly show file open in Eos labelled and given
-// their songs' colours, and the show saved. A song name, a flag the mode does not take (the first in parseArgs option order), then a date that is not
-// one, then a --playlist that names no playlist, `--playlist ""` or spaces alone, is a usage problem, before anything is
-// read.
+// their songs' colours, and the show saved. A song name, a flag the mode does not take (the first in parseArgs option order), then --dev beside
+// --connections-config, then a date that is not one, then a --playlist that names no playlist, `--playlist ""` or spaces
+// alone, is a usage problem, before anything is read.
 async function lights(): Promise<void> {
   const [name] = positionals;
   if (name !== undefined) usage(`--lights labels the song cues of the set built for the date and takes no song name, not "${name}".`);
   const flag = (Object.keys(OPTIONS) as (keyof typeof OPTIONS)[]).find((option) => !LIGHTS_OPTIONS.includes(option) && values[option] !== undefined);
-  if (flag !== undefined) usage(`--lights takes only --date, --output-root, --show-folder, --connections-config and --playlist, not --${flag}.`);
+  if (flag !== undefined) usage(`--lights takes only --date, --output-root, --show-folder, --connections-config, --dev and --playlist, not --${flag}.`);
+  if (values.dev === true && values['connections-config'] !== undefined) usage('--dev and --connections-config both name the connections config. Give one.');
   if (values.date !== undefined && !isDate(values.date)) usage(`--date must be a real date written YYYY-MM-DD, not ${values.date}.`);
   if (values.playlist?.trim() === '') usage("--playlist names no playlist. Give it the playlist's name: --playlist <name>.");
   const date = values.date ?? defaultSetDate(new Date());
@@ -592,6 +597,7 @@ async function build(): Promise<void> {
     if (values.plan !== true && values[flag] !== undefined) usage(`--${flag} needs --plan.`);
   }
   if (values['connections-config'] !== undefined) usage('--connections-config needs --lights.');
+  if (values.dev === true) usage('--dev needs --lights.');
   if (values.playlist !== undefined) usage('--playlist needs --lights.');
   checkPlanId();
   if (values.plan === true && named !== undefined) usage(`--plan takes the songs from the plan, not "${named}".`);
@@ -871,10 +877,10 @@ function showFolder(): string {
 }
 
 // The connections config the lights mode reads Eos's address and cue list from: --connections-config, resolved against
-// the folder the command runs from as --output-root is, or the server's own default, connections.json in the app's
-// support folder.
+// the folder the command runs from as --output-root is, or in the app's support folder the Production one, which names
+// the stage's Eos and ProPresenter, or the Dev one under --dev.
 function connectionsConfigPath(): string {
-  return resolve(from, values['connections-config'] ?? join(APP_SUPPORT, 'connections.json'));
+  return resolve(from, values['connections-config'] ?? join(APP_SUPPORT, values.dev === true ? DEV_CONNECTIONS_FILE : PRODUCTION_CONNECTIONS_FILE));
 }
 
 // The set manifest a build writes: --set-manifest, resolved against the folder the command runs from as --output-root

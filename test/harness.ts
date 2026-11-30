@@ -22,6 +22,9 @@ import type { Device } from '../src/shared/devices.ts';
 import type { ConnectionsStatus, PedalStatus } from '../src/shared/setup.ts';
 import type { ProducerSnapshot, Snapshot } from '../src/shared/snapshot.ts';
 
+// A connections config that does not exist, for a test about something else: the server starts no target.
+export const NO_CONNECTIONS = resolve(import.meta.dirname, 'fixtures/connections/missing.json');
+
 // Seam 1: the real server against the fake Live, on ports the OS assigns.
 export type Rig = {
   // The fake Live running now, or the last one stopped.
@@ -101,7 +104,8 @@ export type RigOptions = {
   // The connection targets the server starts with, such as a fake target (fake-target.ts). None by
   // default.
   targets?: Target[];
-  // The connections config file the server reads at start. With none, no target starts from a file.
+  // The connections config file the server reads at start. Defaults to NO_CONNECTIONS, so no target
+  // starts from a file.
   connectionsConfig?: string;
   // The target kinds that file may name, such as a fake kind (fake-target.ts). None by default.
   targetKinds?: TargetKinds;
@@ -122,7 +126,7 @@ export type RigOptions = {
 export async function startRig(
   cuePoints: CuePoint[],
   setup: LiveSetup = {},
-  { liveRunning = true, pedalConfig, targets, connectionsConfig, targetKinds, latenessLog, setManifest, hubClock, power }: RigOptions = {},
+  { liveRunning = true, pedalConfig, targets, connectionsConfig = NO_CONNECTIONS, targetKinds, latenessLog, setManifest, hubClock, power }: RigOptions = {},
 ): Promise<Rig> {
   let live = await startFakeLive({ cuePoints, ...setup });
   let running = true;

@@ -813,9 +813,26 @@ describe("the setup screen's connections section", () => {
     expect(text(setupOf({ configPath: '/config/connections.json', config: 'missing', problems: [], connections: [] }))).toBe(
       'Connections No connections config. File: /config/connections.json No connections are configured.',
     );
-    expect(text(setupOf({ configPath: null, config: 'missing', problems: [], connections: [] }))).toBe(
-      'Connections No connections config. No connections are configured.',
-    );
+  });
+
+  it.each([
+    {
+      file: 'connections-production.json',
+      config: 'loaded',
+      problems: [],
+      shown: 'Connections Connections config loaded. Production connections No connections are configured.',
+    },
+    { file: 'connections-dev.json', config: 'loaded', problems: [], shown: 'Connections Connections config loaded. Dev connections No connections are configured.' },
+    {
+      file: 'connections-production.json',
+      config: 'invalid',
+      problems: ['The file is not valid JSON.'],
+      shown: 'Connections Connections config rejected. Production connections The file is not valid JSON.',
+    },
+  ] as const)('names the connections in place of the path when the server read $file, $config', ({ file, config, problems, shown }) => {
+    const markup = setupOf({ configPath: `/Users/Shared/setlist-controller/${file}`, config, problems: [...problems], connections: [] });
+
+    expect(text(markup)).toBe(shown);
   });
 
   it("shows the file's own problem when the config was rejected, in place of the empty list", () => {

@@ -1,10 +1,14 @@
 import { isAbsolute, join } from 'node:path';
 
 // The Setlist Controller app on the stage MacBook: a stay-open AppleScript applet, compiled by the install script with
-// `osacompile -s`. It holds no logic beyond the quit dialog. It runs the launcher's start when it opens and, on Stop,
-// the launcher's stop when it quits. Picking Keep running returns from the quit handler without `continue quit`, which
-// keeps the applet open, and the server with it.
+// `osacompile -s`. It holds no logic beyond its two dialogs. When it opens, it asks which connections to use and runs
+// the launcher's start with the choice. On Stop, it runs the launcher's stop when it quits. Picking Keep running returns
+// from the quit handler without `continue quit`, which keeps the applet open, and the server with it.
 const APPLET_NAME = 'Setlist Controller';
+export const CANCEL_BUTTON = 'Cancel';
+export const DEV_BUTTON = 'Dev';
+// The default, so Return at the stage starts the server with the stage's own connections.
+export const PRODUCTION_BUTTON = 'Production';
 export const STOP_BUTTON = 'Stop';
 // The default, so an accidental Cmd-Q and Return during a service leaves the band its controller (#285).
 export const KEEP_RUNNING_BUTTON = 'Keep running';
@@ -56,31 +60,59 @@ on endsSession(quitEvent)
 	end try
 end endsSession
 
+-- The launcher's --connections value for a button of the dialog run shows.
+on connectionsFor(choice)
+	if choice is ${literal(PRODUCTION_BUTTON)} then return "production"
+	if choice is ${literal(DEV_BUTTON)} then return "dev"
+	error "No connections for the button " & choice
+end connectionsFor
+
+-- Whether Nick cancelled the dialog run shows, so the quit that follows has no server to ask about. An applet saves its
+-- properties into itself when it quits, so run sets this before anything reads it.
+property cancelled : false
+
 on run
+	set cancelled to false
 	try
-		launcher("start")
+		set choice to button returned of (display dialog "Which connections?" with title ${literal(APPLET_NAME)} buttons {${literal(CANCEL_BUTTON)}, ${literal(DEV_BUTTON)}, ${literal(PRODUCTION_BUTTON)}} default button ${literal(PRODUCTION_BUTTON)} cancel button ${literal(CANCEL_BUTTON)})
+	on error number -128
+		set cancelled to true
+		quit
+		return
+	end try
+	try
+		launcher("start --connections " & connectionsFor(choice))
 	on error message
 		showError(message)
 	end try
 end run
 
+-- What a quit does: "quit" with nothing to stop after a Cancel, "stop" with no dialog at the session's end, or "ask".
+on quitPlan(quitEvent)
+	if cancelled then return "quit"
+	if endsSession(quitEvent) then return "stop"
+	return "ask"
+end quitPlan
+
+-- continue quit returns, and the handler goes on after it, so it is the handler's last line and each branch that keeps
+-- the applet open returns before it.
 on quit
-	if endsSession(current application's NSAppleEventManager's sharedAppleEventManager()'s currentAppleEvent()) then
+	set plan to quitPlan(current application's NSAppleEventManager's sharedAppleEventManager()'s currentAppleEvent())
+	if plan is "stop" then
 		try
 			launcher("stop")
 		end try
-		continue quit
-	end if
-	set choice to button returned of (display dialog "Stop the setlist server?" with title ${literal(APPLET_NAME)} buttons {${literal(STOP_BUTTON)}, ${literal(KEEP_RUNNING_BUTTON)}} default button ${literal(KEEP_RUNNING_BUTTON)})
-	if choice is ${literal(STOP_BUTTON)} then
+	else if plan is "ask" then
+		set choice to button returned of (display dialog "Stop the setlist server?" with title ${literal(APPLET_NAME)} buttons {${literal(STOP_BUTTON)}, ${literal(KEEP_RUNNING_BUTTON)}} default button ${literal(KEEP_RUNNING_BUTTON)})
+		if choice is not ${literal(STOP_BUTTON)} then return
 		try
 			launcher("stop")
 		on error message
 			showError(message)
 			return
 		end try
-		continue quit
 	end if
+	continue quit
 end quit
 `;
 }

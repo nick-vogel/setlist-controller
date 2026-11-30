@@ -6,15 +6,17 @@ export const REPO_ROOT = resolve(import.meta.dirname, '..');
 
 // A fake launchctl, open and pnpm, first on a command's PATH, so no test loads, starts or unloads a real launchd job,
 // opens a browser, or installs and builds. Each appends its arguments to the record. The fake launchctl keeps the job's
-// loaded state in a marker file: bootstrap creates it, bootout removes it, and print answers from it, as launchctl print
-// does for a service that is not loaded. An environment variable makes each fail the way the real one can.
+// loaded state in a marker file that holds the job file it was loaded from: bootstrap writes it, bootout removes it, and
+// print answers from it. print shows the job file on a `path =` line after the `stdout path` and `stderr path` lines,
+// as launchctl print does, so a reader that matches any `path =` takes the wrong one. An environment variable makes each
+// fail the way the real one can, and FAKE_PRINT_NO_PATH makes print leave out the `path =` line.
 const FAKES = {
   launchctl: `#!/bin/bash
 echo "launchctl $*" >> "$FAKE_RECORD"
 case "$1" in
   bootstrap)
     if [[ -n "\${FAKE_BOOTSTRAP_ERROR:-}" ]]; then echo "$FAKE_BOOTSTRAP_ERROR" >&2; exit 5; fi
-    touch "$FAKE_LOADED" ;;
+    printf '%s' "$3" > "$FAKE_LOADED" ;;
   bootout)
     if [[ ! -e "$FAKE_LOADED" ]]; then echo "Boot-out failed: 3: No such process" >&2; exit 3; fi
     if [[ -n "\${FAKE_BOOTOUT_ERROR:-}" ]]; then
@@ -25,7 +27,10 @@ case "$1" in
     fi
     rm -f "$FAKE_LOADED" ;;
   print)
-    if [[ ! -e "$FAKE_LOADED" ]]; then echo "Could not find service" >&2; exit 113; fi ;;
+    if [[ ! -e "$FAKE_LOADED" ]]; then echo "Could not find service" >&2; exit 113; fi
+    printf '%s = {\n\tactive count = 1\n\tstdout path = /dev/null\n\tstderr path = /dev/null\n' "$2"
+    if [[ -z "\${FAKE_PRINT_NO_PATH:-}" ]]; then printf '\tpath = %s\n' "$(cat "$FAKE_LOADED")"; fi
+    printf '\tstate = running\n}\n' ;;
 esac
 `,
   open: `#!/bin/bash
@@ -40,7 +45,7 @@ echo "pnpm $*" >> "$FAKE_RECORD"
 export type FakeRig = {
   // A home folder for the command, so it finds its job definition, its logs and its applet there, never in ~/Library.
   home: string;
-  // The marker file whose presence is the job loaded.
+  // The marker file whose presence is the job loaded, holding the job file it was loaded from.
   loaded: string;
   env: NodeJS.ProcessEnv;
   // The commands the fakes ran, one line each, in order.

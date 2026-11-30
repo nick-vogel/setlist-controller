@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Installs the Setlist Controller app on the stage MacBook: the server's launchd job definition in the app support
-# folder, and the applet in ~/Applications that loads the job when it opens and removes it when it quits. It never starts
-# the server, and login never loads the job. Run it from anywhere in the checkout, with the app quit. Run it again after
-# a git pull, after switching Node installs, or after moving the repository, since the definition and the applet hold
-# both paths.
+# Installs the Setlist Controller app on the stage MacBook: the server's two launchd job definitions in the app support
+# folder, one for each choice of connections, and the applet in ~/Applications that asks which connections to use when
+# it opens, loads the matching job, and removes it when it quits. It never starts the server, and login never loads
+# either job. Run it from anywhere in the checkout, with the app quit. Run it again after a git pull, after switching
+# Node installs, or after moving the repository, since the definitions and the applet hold both paths.
 set -euo pipefail
 
 source "$(dirname "${BASH_SOURCE[0]}")/launcher-common.sh"
@@ -11,20 +11,34 @@ source "$(dirname "${BASH_SOURCE[0]}")/launcher-common.sh"
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$REPO_ROOT"
 
+# The server's default connections file from before the choice, which the Dev file replaces. When both exist, only Nick
+# can tell which one holds the Dev targets, so the script stops before it changes anything.
+OLD_CONNECTIONS="$SUPPORT/connections.json"
+DEV_CONNECTIONS="$SUPPORT/connections-dev.json"
+if [[ -e "$OLD_CONNECTIONS" && -e "$DEV_CONNECTIONS" ]]; then
+  echo "Both $OLD_CONNECTIONS and $DEV_CONNECTIONS exist. Keep the Dev targets in $DEV_CONNECTIONS, delete $OLD_CONNECTIONS, and run this again." >&2
+  exit 1
+fi
+
 # The server serves the built web app from dist/web, which git does not hold.
 pnpm install --frozen-lockfile
 pnpm build
 
-# The next open of the app loads the new definition.
+# The next open of the app loads a new definition.
 stop_job || true
-rm -f "$OLD_PLIST"
+rm -f "$OLD_PLIST" "$OLD_JOB_PLIST"
+# After the stop, so no running server reads or writes the file while it moves.
+if [[ -e "$OLD_CONNECTIONS" ]]; then
+  mv "$OLD_CONNECTIONS" "$DEV_CONNECTIONS"
+fi
 
 mkdir -p "$SUPPORT" "$LOGS" "$HOME/Applications"
 
 # The node that runs these lines is the node the job and the applet run, by its absolute path.
 NODE="$(command -v node)"
-SETLIST_NODE="$NODE" node src/install/print-server-job.ts | plutil -convert xml1 -o "$PLIST" -
-plutil -lint "$PLIST" >/dev/null
+SETLIST_NODE="$NODE" node src/install/print-server-job.ts production | plutil -convert xml1 -o "$PRODUCTION_PLIST" -
+SETLIST_NODE="$NODE" node src/install/print-server-job.ts dev | plutil -convert xml1 -o "$DEV_PLIST" -
+plutil -lint "$PRODUCTION_PLIST" "$DEV_PLIST" >/dev/null
 
 # osacompile keeps parts of an applet that already exists, so the applet is built beside it and then replaces it.
 BUILD="$(mktemp -d "$SUPPORT/applet.XXXXXX")"

@@ -117,9 +117,9 @@ export function addWeeklyShow(workspace: Workspace, date: string, timestamp: str
 
 // A connections config file in the workspace whose "eos" section points at 127.0.0.1 on `eos`, a fake Eos's port, with
 // cue list 1, whose "propresenter" section points at 127.0.0.1 on `proPresenter`, a fake ProPresenter's port, and
-// whatever other sections `others` gives. Returns its path. The lights mode's default is the connections config in the
-// home folder, which points at the real Eos and the real ProPresenter on this Mac, so every run of the mode in a test
-// names this file.
+// whatever other sections `others` gives. Returns its path. The lights mode's default is the Production connections
+// config in the home folder's settings folder, which points at the stage's Eos and ProPresenter, so a run of the mode in
+// a test names this file.
 export async function writeConnectionsConfig(workspace: Workspace, eos: number, proPresenter: number, others: Record<string, unknown> = {}): Promise<string> {
   const path = join(workspace.dir, `connections-${eos}.json`);
   await writeFile(path, `${JSON.stringify({ targets: { eos: { host: '127.0.0.1', port: eos, cueList: 1 }, propresenter: { host: '127.0.0.1', port: proPresenter }, ...others } }, null, 2)}\n`);
