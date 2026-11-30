@@ -260,7 +260,12 @@ export function startCues(onCue: (cue: Cue) => void, onMove: OnMove = () => {}):
           stopped = true;
           startedSong = null;
           break;
+        // As the controller judges it: only while Live is connected and stopped, with no count-in
+        // waiting for its start.
         case 'play':
+          if (!last || last.live !== 'connected' || last.playing || last.countIn) break;
+          startedSong = null;
+          break;
         case 'jump':
         case 'next':
         case 'previous':
