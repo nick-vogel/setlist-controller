@@ -8,7 +8,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { startFakeLive } from '../src/fake-live/fake-live.ts';
 import { startServer } from '../src/server/server.ts';
 import { SOCKET_PATHS } from '../src/shared/routes.ts';
-import { connect } from './harness.ts';
+import { connect, NO_CONNECTIONS } from './harness.ts';
 
 // Things a test opened, closed after it whether it passed or not.
 const cleanups: (() => Promise<unknown>)[] = [];
@@ -37,6 +37,7 @@ async function startOnFreePorts() {
     oscSendPort: live.port,
     oscReceivePort: 0,
     webRoot: await webRoot(),
+    connectionsConfigPath: NO_CONNECTIONS,
     leaderSecret: LEADER_SECRET,
     producerSecret: PRODUCER_SECRET,
   });
@@ -127,7 +128,7 @@ describe('the server', () => {
     const oscReceivePort = await freeUdpPort();
 
     await expect(
-      startServer({ httpHost: '127.0.0.1', httpPort, oscSendPort: live.port, oscReceivePort, webRoot: await webRoot(), leaderSecret: LEADER_SECRET, producerSecret: PRODUCER_SECRET }),
+      startServer({ httpHost: '127.0.0.1', httpPort, oscSendPort: live.port, oscReceivePort, webRoot: await webRoot(), connectionsConfigPath: NO_CONNECTIONS, leaderSecret: LEADER_SECRET, producerSecret: PRODUCER_SECRET }),
     ).rejects.toThrow(/EADDRINUSE/);
     await expect(bindUdp(oscReceivePort)).resolves.toBeUndefined();
   });

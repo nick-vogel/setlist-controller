@@ -17,7 +17,7 @@ import { SET_MANIFEST_FILE, type SetCharts } from '../src/shared/set-manifest.ts
 import type { ConnectionsStatus, PedalStatus } from '../src/shared/setup.ts';
 import type { ProducerSnapshot } from '../src/shared/snapshot.ts';
 import { startFakeProPresenter, writeProPresenterConfig, type FakeProPresenter } from './fake-propresenter.ts';
-import { connect, readSetup, type Client } from './harness.ts';
+import { connect, NO_CONNECTIONS, readSetup, type Client } from './harness.ts';
 
 // The wiring main.ts runs at start-up, called with stand-ins for the native loaders and for dns-sd,
 // on ports the OS assigns, with the settings folder inside the worktree's dist. Nothing here binds
@@ -36,8 +36,6 @@ const ATEM = resolve(import.meta.dirname, 'fixtures/connections/atem.json');
 const ATEM_REASON = 'The stand-in ATEM kind takes no section.';
 // The fake kind's section good, and the lights' with no host and cue list 0.
 const EOS_BAD_SECTION = resolve(import.meta.dirname, 'fixtures/connections/eos-bad-section.json');
-// A connections config that does not exist, for a test about something else: the server starts no target.
-const NO_CONNECTIONS = resolve(import.meta.dirname, 'fixtures/connections/missing.json');
 // Made Up Song, with a chart, and Short Song, with none.
 const SET_MANIFEST = resolve(import.meta.dirname, 'fixtures/set-manifest/set-manifest.json');
 

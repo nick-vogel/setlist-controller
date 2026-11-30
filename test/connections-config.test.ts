@@ -81,12 +81,6 @@ describe('with no connections config file', () => {
     leader.send({ kind: 'jump', song: 1, section: 1 });
     await expect.poll(() => rig?.received(JUMP).length).toBe(1);
   });
-
-  it('says missing with no path when the server was given none', async () => {
-    rig = await startRig(SET);
-
-    expect(await rig.connectionsStatus()).toEqual({ configPath: null, config: 'missing', problems: [], connections: [] });
-  });
 });
 
 describe('a good connections config file', () => {

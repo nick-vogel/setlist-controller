@@ -31,7 +31,7 @@ export function ConnectionsSetup({ status }: { status: ConnectionsStatus }) {
     <section className="setup-section" aria-labelledby="setup-connections">
       <h2 id="setup-connections">Connections</h2>
       <p className={`connections-config ${config}`}>{CONFIG_LABELS[config]}</p>
-      {configPath && <ConfigName configPath={configPath} />}
+      <ConfigName configPath={configPath} />
       {problems.length > 0 ? (
         <ConnectionProblems problems={problems} />
       ) : connections.length === 0 ? (
