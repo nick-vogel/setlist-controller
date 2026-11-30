@@ -28,7 +28,7 @@ export type TargetKinds = Record<string, TargetKind>;
 export type ConfiguredTarget = { kind: 'ready'; target: Target } | { kind: 'disabled'; name: string; label: string; problems: string[] };
 
 export type ConnectionsConfig = {
-  // The file the server read at start.
+  // The path the server was given, whether or not a file is there.
   configPath: string;
   // Missing: no file, so no targets. Invalid: the file itself was rejected, so no targets.
   config: 'loaded' | 'missing' | 'invalid';
