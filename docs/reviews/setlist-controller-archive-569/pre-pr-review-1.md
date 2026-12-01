@@ -289,3 +289,17 @@ Finding 3 departs from the brief's fence. The brief's `leader.flush()` then a pr
 ## Approach decisions
 - Play is judged by one rule in three places: the controller ignores it unless Live is connected and stopped with no count-in held, the cue tracker skips it on the same state (mirrors `case 'count-in'` in `src/server/cues.ts`), and the button is disabled on the same state (mirrors `web/src/SongStepButton.tsx`).
 - A test that asserts the server sent Live nothing fences on a command on the same leader connection that changes the snapshot (Safe Mode while Live is not connected, a jump to song 2 while it is), never on `leader.flush()` alone.
+
+### Open item closed — 2026-11-30
+| Item | Commit | Proof | Comments added | Verify verdict |
+| --- | --- | --- | --- | --- |
+| Play after a stopped start Live has not reported (Nick: "Fix") | `937fcd3` pre-PR review 1 open item: Play waits for a start Live has not reported | red→green: `pnpm exec vitest run test/transport.test.ts test/pages.test.ts test/cue-causes.test.ts -t "start sent from stopped\|never reached Live has had time\|start Live has not reported\|start waits for its report\|before Live reports a start from stopped"` (4 tests); then `pnpm test` (3659 passed), `pnpm exec playwright test` (236 passed) | 3 (why the start is recorded; why its timer publishes; the snapshot field) | fixed (pr-review-finder) |
+
+The fallback is the timer that forgets a lost start: `resumes again once a start that never reached Live has had time to be reported` loses the start, shows Live still stopped, and proves Play is taken once the timer has run.
+
+### Known regressions, deferred
+- LOW, introduced by `937fcd3`, reasoned and not run: "Play from start sent while a Stop is pending … `starting` stays true while Live plays. A Stop within `LOOP_REPORT_MS` then leaves Play disabled … for up to a second after Live reports stopped." Bounded by the timer; not fixed because it needs a Live that never reports the stop it was sent.
+- LOW, present before `937fcd3`, outside its claim: "Count in … and Play from start, both pressed after a Play that Live hasn't reported, still send `start_playing` behind `continue_playing`." Each is the leader's explicit choice of a new start, which Live takes in order.
+
+## Approach decisions (added)
+- A start sent from stopped is recorded as `starting` in the snapshot until Live reports playing, with a `LOOP_REPORT_MS` timer for a lost start. It mirrors the stop wait (`askStop`/`forgetStop`). Play is judged on it in the controller, the cue tracker and the button.
