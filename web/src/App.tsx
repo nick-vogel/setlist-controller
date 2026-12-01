@@ -74,6 +74,7 @@ import { SongHeading } from './SongHeading.tsx';
 import { SongStepButton } from './SongStepButton.tsx';
 import { StageStatusLine } from './StageStatusLine.tsx';
 import { StopButton } from './StopButton.tsx';
+import { TimelineBoundary } from './TimelineBoundary.tsx';
 import { TimelineView } from './TimelineView.tsx';
 import { ViewPicker } from './ViewPicker.tsx';
 
@@ -412,14 +413,16 @@ export function Page({
     return (
       <main className="timeline-page leader-page">
         {pageTop}
-        <TimelineView
-          set={snapshot.set}
-          snapshot={snapshot}
-          connected={connected}
-          leaderView={leaderView}
-          onLeaderView={onLeaderView}
-          send={send}
-        />
+        <TimelineBoundary leaderView={leaderView} onLeaderView={onLeaderView}>
+          <TimelineView
+            set={snapshot.set}
+            snapshot={snapshot}
+            connected={connected}
+            leaderView={leaderView}
+            onLeaderView={onLeaderView}
+            send={send}
+          />
+        </TimelineBoundary>
       </main>
     );
   }

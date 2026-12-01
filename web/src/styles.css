@@ -1591,6 +1591,29 @@ main.leader-page {
   margin-bottom: 0;
 }
 
+/* The Timeline view that failed to draw: its error in the Live not connected panel's colours, with
+   the view switcher beside it, as in the view's own header. */
+.timeline-failed-view {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem 1rem;
+}
+
+.timeline-failed-view .timeline-failed {
+  flex: 1 1 18rem;
+  margin-bottom: 0;
+}
+
+.timeline-failed-error {
+  margin: 0.5rem 0 0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.875rem;
+  color: #ccc;
+  overflow-wrap: anywhere;
+}
+
 .timeline-readout {
   flex: 1 1 18rem;
   min-width: 0;

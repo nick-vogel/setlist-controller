@@ -361,3 +361,39 @@ test('MD transport bar: single-tap Pause stops Live (while Setlist Stop still ho
   await page.waitForTimeout(1100);
   expect(rig.received(STOP).length).toBe(stopsBefore);
 });
+
+// A browser API the Timeline view needs fails, as on an iPad whose Safari lacks one: the view
+// cannot draw. The leader page shows the error in place of the view, with the switcher, so the
+// leader can go back to Setlist, before and after a reload.
+test('a Timeline view that fails shows its error and keeps the way back to Setlist, across a reload', async ({ page }) => {
+  await page.addInitScript(() => {
+    window.ResizeObserver = class {
+      observe(): void {
+        throw new Error('ResizeObserver fails in this test');
+      }
+      unobserve(): void {}
+      disconnect(): void {}
+    };
+  });
+  e2e = await startE2eRig({ playing: false, position: 8 }, MIXED_SET);
+  await page.goto(e2e.leaderUrl);
+  const switcher = page.getByRole('group', { name: 'Leader view' });
+
+  await switcher.getByRole('button', { name: 'Timeline' }).click();
+  await expect(page.locator('.timeline-failed[role="alert"]')).toBeVisible();
+  await expect(page.locator('.timeline-failed')).not.toBeEmpty();
+  await expect(switcher.getByRole('button', { name: 'Timeline' })).toHaveAttribute('aria-pressed', 'true');
+
+  await switcher.getByRole('button', { name: 'Setlist' }).click();
+  await expect(switcher.getByRole('button', { name: 'Setlist' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('.timeline-failed')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Stop Hold to stop' })).toBeVisible();
+
+  // Timeline is kept on the device, so a reload opens on the failed view, still with the way back.
+  await switcher.getByRole('button', { name: 'Timeline' }).click();
+  await page.reload();
+  await expect(page.locator('.timeline-failed[role="alert"]')).toBeVisible();
+  await switcher.getByRole('button', { name: 'Setlist' }).click();
+  await expect(page.locator('.timeline-failed')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Stop Hold to stop' })).toBeVisible();
+});
