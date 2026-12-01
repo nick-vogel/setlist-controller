@@ -27,6 +27,8 @@ const LOOP = '/live/song/set/loop';
 const TRACK_DATA = '/live/song/get/track_data';
 const GET_VOLUME = '/live/track/get/volume';
 const SET_VOLUME = '/live/track/set/volume';
+const GET_METRONOME = '/live/song/get/metronome';
+const SET_METRONOME = '/live/song/set/metronome';
 
 // The contract run against the in-process fake Live, as `main.ts run --target fake` starts it, and
 // interrupted once the fake Live has received a message that matches, by default once the run has
@@ -148,6 +150,34 @@ describe('the contract check', () => {
     expect(record.warnings).toEqual([
       "The tracks are Drums (not grouped), Kick (grouped), not the test set's Group (not grouped), Grouped (grouped), Single (not grouped).",
     ]);
+  }, 10_000);
+
+  it('covers the metronome message, and leaves the metronome as it found it', async () => {
+    const { running, interrupt } = await interruptedRun();
+
+    interrupt();
+    const record = await running;
+
+    const metronomeMessages = live?.received
+      .filter((message) => message.address === GET_METRONOME || message.address === SET_METRONOME)
+      .map((message) => [message.address, ...message.args]);
+    expect(metronomeMessages).toEqual([[GET_METRONOME], [SET_METRONOME, 1], [GET_METRONOME], [SET_METRONOME, 0], [GET_METRONOME]]);
+    expect(live?.metronome()).toBe(false);
+    expect(record.steps.find((step) => step.name === 'metronome')?.observations).toEqual({
+      'reply types': 'T',
+      'reads back on': 'yes',
+      'set back as it was': 'yes',
+    });
+  }, 10_000);
+
+  it('turns the metronome back off when it is interrupted after it turned it on', async () => {
+    const { running, interrupt } = await interruptedRun((message) => message.address === SET_METRONOME);
+
+    interrupt();
+
+    expect((await running).aborted).toBe(INTERRUPTED);
+    expect(live?.received.some((message) => message.address === START)).toBe(false);
+    await vi.waitFor(() => expect(live?.metronome()).toBe(false));
   }, 10_000);
 
   it('sets every volume back when it is interrupted after it changed one', async () => {
