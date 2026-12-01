@@ -78,6 +78,8 @@ export type ControllerOutput = {
   // Asks Live to loop from start for length beats.
   loopOn(start: number, length: number): void;
   loopOff(): void;
+  // Turns Live's metronome on.
+  metronomeOn(): void;
   // Asks Live for its cue points, which come back as a cue-points event.
   requestCuePoints(): void;
   // Fades the music out to silence. Live plays on.
@@ -120,7 +122,7 @@ export const METER_SETTLE_MS = 50;
 // The clock times a jump tapped while stopped, which no report of the playhead may ever clear, and a
 // loop asked for, which no report of the loop may ever answer.
 export function startPlaybackController(
-  { onChange, jump, continuePlaying, startPlaying, stopPlaying, loopOn: sendLoopOn, loopOff: sendLoopOff, requestCuePoints, fadeOut, fadeIn, countOff }: ControllerOutput,
+  { onChange, jump, continuePlaying, startPlaying, stopPlaying, loopOn: sendLoopOn, loopOff: sendLoopOff, metronomeOn, requestCuePoints, fadeOut, fadeIn, countOff }: ControllerOutput,
   clock: Clock,
 ): PlaybackController {
   let live: PlaybackState['live'] = 'not-connected';
@@ -188,6 +190,11 @@ export function startPlaybackController(
   // reported it. Until that report the snapshot still says stopped, so Play would send Live a second
   // start behind the first. A lost start gets no report, hence the timer, as for a stop.
   let startSent: (() => void) | null = null;
+  // Whether the next start from stopped turns Live's metronome on first. A set opens with the
+  // metronome off, since the .als holds no metronome state, so the first start after a set loads
+  // (AbletonOSC's startup) or after Live comes back turns it on. Later starts leave it as the leader
+  // set it in Live, so a click turned off mid-song stays off (setlist-controller-archive#605).
+  let metronomeDue = true;
   // The count-in the leader pressed while Live was stopped, while it is held: the Count Off Live plays
   // through, and whether the jump to the target, which waitingJump holds, has been sent. The jump goes
   // to Live in the Count Off's last bar, so Live's 1-bar launch quantization lands it where the Count
@@ -389,6 +396,15 @@ export function startPlaybackController(
   const forgetStart = () => {
     startSent?.();
     startSent = null;
+  };
+
+  const startFromStopped = (start: () => void) => {
+    if (metronomeDue) {
+      metronomeOn();
+      metronomeDue = false;
+    }
+    start();
+    askStart();
   };
 
   // Whether the playhead is on a song's End: on it, or less than a bar past it, as a late report of the
@@ -673,8 +689,7 @@ export function startPlaybackController(
     leaveLoopFor({ song, section: 0 });
     jump(first.cue);
     clearJump();
-    startPlaying();
-    askStart();
+    startFromStopped(startPlaying);
     forgetStop();
     // Live starts the song from its top, so the music comes back, the song playing included, and the
     // playhead already on its first locator, which no report then moves it into.
@@ -702,6 +717,7 @@ export function startPlaybackController(
       switch (event.kind) {
         case 'connection':
           live = event.connected ? 'connected' : 'not-connected';
+          metronomeDue = true;
           // Only Live can say where the playhead is, so a lost Live leaves none of it known. The
           // listeners Live registers on reconnect report the current values at once.
           if (!event.connected) {
@@ -802,6 +818,7 @@ export function startPlaybackController(
         // nothing on any page.
         case 'startup':
           tempoReported = false;
+          metronomeDue = true;
           return unchanged();
         case 'signature-numerator':
           if (!(event.numerator > 0)) return;
@@ -876,8 +893,7 @@ export function startPlaybackController(
           // since Live plays from the stop point instead.
           if (playing || countIn || startSent) return;
           startedSong = null;
-          continuePlaying();
-          askStart();
+          startFromStopped(continuePlaying);
           if (waitingJump) clearJump();
           break;
         case 'count-in': {
@@ -902,8 +918,7 @@ export function startPlaybackController(
           leaveLoopFor({ song: song.number, section: command.section });
           jump(countOff.cue);
           clearJump();
-          startPlaying();
-          askStart();
+          startFromStopped(startPlaying);
           forgetStop();
           // The music comes back over the whole Count Off, as on Play from start while stopped. The
           // report that moves the playhead into it stays inside the song, and says nothing again.

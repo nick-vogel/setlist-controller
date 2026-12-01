@@ -33,6 +33,9 @@ export type FakeLiveOptions = {
   // The tracks in the set, in Live's order, which is the index every track address takes. Defaults
   // to none.
   tracks?: Track[];
+  // Whether Live's metronome is on. Defaults to off, as a set opens with it off: the .als holds no
+  // metronome state (setlist-controller-archive#605, Live 12.4, 2026-11-30).
+  metronome?: boolean;
   // Announces itself once bound, as AbletonOSC does on load: /live/startup to 127.0.0.1 on the reply
   // port, which it then needs. Defaults to false, so a server learns of the fake Live from its probe.
   startup?: boolean;
@@ -64,6 +67,10 @@ export type FakeLive = {
   setSignature(numerator: number, denominator: number): void;
   // Changes the arrangement loop, as the operator does at the laptop.
   setLoop(loop: Partial<Loop>): void;
+  // Turns the metronome on or off, as the operator does at the laptop.
+  setMetronome(on: boolean): void;
+  // Whether the metronome is on now.
+  metronome(): boolean;
   // Replaces the locators, as the operator does at the laptop. Sends nothing: AbletonOSC has no cue
   // point listener, so the server learns of it only when it reads them again.
   setCuePoints(cuePoints: CuePoint[]): void;
@@ -95,6 +102,7 @@ type Transport = {
   loop: boolean;
   loopStart: number;
   loopLength: number;
+  metronome: boolean;
 };
 const PROPERTIES: Record<string, (transport: Transport) => OscOutArgument> = {
   current_song_time: (transport) => transport.position,
@@ -105,6 +113,7 @@ const PROPERTIES: Record<string, (transport: Transport) => OscOutArgument> = {
   loop: (transport) => transport.loop,
   loop_start: (transport) => transport.loopStart,
   loop_length: (transport) => transport.loopLength,
+  metronome: (transport) => transport.metronome,
 };
 
 // The track properties the fake Live answers in track_data, as AbletonOSC sends them: python-osc
@@ -129,6 +138,7 @@ export function startFakeLive({
   loopAt,
   loop = { on: false, start: 0, length: 16 },
   tracks: initialTracks = [],
+  metronome = false,
   startup = false,
 }: FakeLiveOptions): Promise<FakeLive> {
   if (startup && replyPort === undefined) {
@@ -149,6 +159,7 @@ export function startFakeLive({
     loop: loop.on,
     loopStart: loop.start,
     loopLength: loop.length,
+    metronome,
   };
   // Live keeps two positions besides the playhead (setlist-controller#13, Live Lite 12.4.6). The start
   // marker is where start_playing plays from: a jump or a set current_song_time while stopped moves it,
@@ -287,6 +298,12 @@ export function startFakeLive({
       // a Python int or bool, so an int32 or a T or F sets it, and a float does nothing.
       const [on] = message.args;
       if (message.types[0] === 'i' || message.types[0] === 'T' || message.types[0] === 'F') change({ loop: !!on });
+    } else if (message.address === '/live/song/get/metronome') {
+      reply(from, message.address, [transport.metronome]);
+    } else if (message.address === '/live/song/set/metronome') {
+      // A bool, as the loop is.
+      const [on] = message.args;
+      if (message.types[0] === 'i' || message.types[0] === 'T' || message.types[0] === 'F') change({ metronome: !!on });
     } else if (message.address === '/live/song/set/loop_start') {
       const [beats] = message.args;
       if (typeof beats === 'number') change({ loopStart: beats });
@@ -379,6 +396,8 @@ export function startFakeLive({
         setCuePoints: (update) => {
           cuePoints = [...update];
         },
+        setMetronome: (on) => change({ metronome: on }),
+        metronome: () => transport.metronome,
         advance,
         volumes: () => tracks.map((track) => track.volume),
         holdReplies: () => {
