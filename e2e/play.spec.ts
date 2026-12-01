@@ -17,7 +17,7 @@ const JUMP = '/live/song/cue_point/jump';
 
 const playButton = (page: Page) => page.locator('section.transport button.play');
 
-test('Play sits beside Play from start, resumes Live where it stopped, and is disabled while playing or disconnected', async ({ page }) => {
+test('Play resumes Live where it stopped, and is disabled while playing or disconnected', async ({ page }) => {
   e2e = await startE2eRig({ playing: true, position: 20 });
   const watcher = await e2e.rig.connectViewer();
   await watcher.snapshot((snapshot) => loaded(snapshot) && snapshot.playing && snapshot.position === 20);

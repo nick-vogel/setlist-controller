@@ -551,7 +551,7 @@ describe('play', () => {
   });
 
   // Live resumes continue_playing from where it last stopped and ignores a jump made while stopped
-  // (setlist-controller#13, #569): rehearsal stop mid-song, talk, carry on.
+  // (setlist-controller#13, setlist-controller-archive#569): rehearsal stop mid-song, talk, carry on.
   it('resumes at the stop point even after a jump while stopped, and clears a waiting stopped jump', async () => {
     rig = await startRig(SET, { playing: true, position: 20 });
     const viewer = await rig.connectViewer();
