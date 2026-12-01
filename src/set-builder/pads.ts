@@ -129,6 +129,7 @@ function padKey(position: number, transition: PadTransition, service: (Song | un
   // The song after the pad, at index `position` since positions count from 1; after the last song, the song itself.
   const song = position === service.length ? service[position - 1] : service[position];
   if (!song) return undefined;
+  if (song.shift !== undefined) return { ok: true, key: song.shift.key, from: `${song.folder} shifted to ${song.shift.key}` };
   const reading = songNoteKey(song.folder);
   if (reading.ok) return { ok: true, key: reading.key, from: song.folder };
   if (reading.written === undefined) return { ok: false, problem: `${song.folder}: the folder name has no key before its BPM, which the pad after song ${number} is played in.` };

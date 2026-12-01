@@ -1,13 +1,15 @@
 import { existsSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { readAls } from './als.ts';
-import { buildSet, setFolder, setName, type SongSummary, type StemMap, type Transition } from './build-set.ts';
+import { buildSet, setFolder, setName, type SongSummary, type Transition, type Transposition } from './build-set.ts';
 import { EOS_LIMITS, type EosLimits } from './eos.ts';
-import { matchSongs } from './library.ts';
+import { listed, matchSongs, songFolders, unreadableLibrary } from './library.ts';
 import { lightsStep } from './lights.ts';
 import { extractLiveEdits } from './live-edits.ts';
 import { PROPRESENTER_AGAIN_MS, PROPRESENTER_TIMEOUT_MS } from './propresenter.ts';
-import { readRecipe, readStemMapFile, updateRecipe, type RecipeSong, type RecipeSongChart, type SetRecipe } from './recipe.ts';
+import { isKey, KEY_GRAMMAR, sameKey, songNoteKey } from './pads.ts';
+import { readRecipe, readStemMapParts, updateRecipe, type RecipeSong, type RecipeSongChart, type SetRecipe, type StemMapParts } from './recipe.ts';
+import { readKey } from '../shared/transpose.ts';
 import { buildManifest, writeSetManifest } from './set-manifest.ts';
 import { songTitle } from './song.ts';
 import { padAfterLast } from './timeline.ts';
@@ -16,19 +18,24 @@ import { padAfterLast } from './timeline.ts';
 // its saved `set-recipe.json`, carrying every untouched song's locators, track mixer volumes and
 // clip gains from the existing `.als` into the new one, and regenerating every target
 // recorded in the recipe (`.als` + APFS-cloned audio/pads, `set-manifest.json`, and Eos lighting
-// cues when `--lights` was used). Any validation error leaves all existing files untouched.
+// cues when `--lights` was used). It also moves one song to another key (--key): to the library's own folder of the song
+// in that key when it has one, and otherwise by a pitch shift of the song's pitched stems. Any validation error leaves
+// all existing files untouched.
 
 export const LIGHTS_UNRECORDED = "The lights are done, but the set's recipe cannot record them, so build-set edit will not relabel the cues:";
 
 export const EDIT_USAGE = `Usage:
   pnpm build-set edit [<set folder>] [--date YYYY-MM-DD] [--output-root <folder>] --swap <song> <replacement>
   pnpm build-set edit [<set folder>] [--date YYYY-MM-DD] [--output-root <folder>] --add <song> [--at <pos>]
-  pnpm build-set edit [<set folder>] [--date YYYY-MM-DD] [--output-root <folder>] --drop <song>`;
+  pnpm build-set edit [<set folder>] [--date YYYY-MM-DD] [--output-root <folder>] --drop <song>
+  pnpm build-set edit [<set folder>] [--date YYYY-MM-DD] [--output-root <folder>] --key <song> <new key> [--up | --down]`;
 
 export type EditAction =
   | { kind: 'swap'; song: string; replacement: string }
   | { kind: 'add'; song: string; at?: number }
-  | { kind: 'drop'; song: string };
+  | { kind: 'drop'; song: string }
+  // `direction` forces a pitch shift up or down; the shortest shift, from 6 down to 5 up, by default.
+  | { kind: 'key'; song: string; key: string; direction?: 'up' | 'down' };
 
 export type EditOptions = {
   folder: string;
@@ -103,9 +110,12 @@ export async function editSet(options: EditOptions): Promise<EditResult> {
   const planned = await planEdit(recipe, options.action);
   if (!planned.ok) return { ok: false, problems: planned.problems };
 
-  let stemMap: StemMap;
+  let stemMap: StemMapParts;
   try {
-    stemMap = recipe.stemMapPath !== undefined ? await readStemMapFile(recipe.stemMapPath) : recipe.stemMap!;
+    stemMap =
+      recipe.stemMapPath !== undefined
+        ? await readStemMapParts(recipe.stemMapPath)
+        : { groups: recipe.stemMap!, ...(recipe.unpitched === undefined ? {} : { unpitched: recipe.unpitched }) };
   } catch (error) {
     return { ok: false, problems: [oneLine(error)] };
   }
@@ -118,8 +128,10 @@ export async function editSet(options: EditOptions): Promise<EditResult> {
   const built = await buildSet({
     library: recipe.library,
     template: recipe.template,
-    stemMap,
+    stemMap: stemMap.groups,
+    ...(stemMap.unpitched === undefined ? {} : { unpitched: stemMap.unpitched }),
     songs: planned.songs.map((song) => song.folder),
+    transpositions: planned.songs.map((song) => song.shift),
     date: recipe.date,
     outputRoot,
     replace: true,
@@ -245,6 +257,8 @@ async function planEdit(recipe: SetRecipe, action: EditAction): Promise<{ ok: tr
     return { ok: true, songs: nextSongs, transitions: nextTransitions, untouched, boundary: boundaryBefore(at, { transitions, count: songs.length }, { transitions: nextTransitions, count: nextSongs.length }), warnings: padKeyWarnings(nextTransitions, nextSongs, at) };
   }
 
+  if (action.kind === 'key') return planKey(recipe, action);
+
   const target = resolveRecipeSong(songs, action.song);
   if (!target.ok) return { ok: false, problems: [target.problem] };
   if (songs.length <= 1) {
@@ -274,6 +288,105 @@ async function planEdit(recipe: SetRecipe, action: EditAction): Promise<{ ok: tr
     boundary: boundaryBefore(target.position, { transitions, count: songs.length }, { transitions: nextTransitions, count: nextSongs.length }),
     warnings: padKeyWarnings(nextTransitions, nextSongs, target.position),
   };
+}
+
+// --key: the song moves to the library's own folder of it in the new key when there is one, as a swap that keeps the
+// song's chart; back to its own folder's key, it loses its pitch shift; otherwise it keeps its folder and plays with a
+// pitch shift from its folder's key. A pitch-shifted song plays the same audio at the same places, so it keeps its own
+// Live edits too.
+async function planKey(recipe: SetRecipe, action: Extract<EditAction, { kind: 'key' }>): Promise<({ ok: true } & PlannedEdit) | { ok: false; problems: string[] }> {
+  const { songs, transitions } = recipe;
+  const target = resolveRecipeSong(songs, action.song);
+  if (!target.ok) return { ok: false, problems: [target.problem] };
+  const { position } = target;
+  const song = songs[position - 1]!;
+  const wanted = action.key;
+  if (!isKey(wanted)) return { ok: false, problems: [`"${wanted}" is not a key. ${KEY_GRAMMAR}`] };
+  const own = songNoteKey(song.folder);
+  if (!own.ok) return { ok: false, problems: [`${song.folder}: the folder name has no key before its BPM, so ${song.title} cannot change key.`] };
+  const minor = (key: string) => key.endsWith('m');
+  if (minor(own.key) !== minor(wanted)) {
+    const kind = (key: string) => (minor(key) ? 'minor' : 'major');
+    return { ok: false, problems: [`${song.title} is in ${own.key}, a ${kind(own.key)} key, and ${wanted} is ${kind(wanted)}. --key moves a song to a key of the same kind.`] };
+  }
+  const native = await nativeFolder(recipe, song.folder, wanted);
+  if (!native.ok) return { ok: false, problems: [native.problem] };
+  // The song as the plan keeps it: its chart, without its start, which the build places again, or its old shift.
+  const kept: Omit<RecipeSong, 'start'> = { folder: song.folder, title: song.title, ...(song.chartText === undefined ? {} : { ...(song.chartKey === undefined ? {} : { chartKey: song.chartKey }), chartText: song.chartText }) };
+  const everyOther = (except?: number) => new Map(songs.flatMap((_, index) => (index + 1 === except ? [] : [[index + 1, index + 1] as const])));
+  const padWarnings = keptPadKeys(transitions, songs.length, position, `${song.title} is now in ${wanted}`);
+
+  if (native.folder !== undefined && native.folder !== song.folder) {
+    const nextSongs = songs.map((entry, index) => (index + 1 === position ? { ...kept, folder: native.folder!, title: songTitle(native.folder!) } : entry));
+    const placed = { transitions, count: songs.length };
+    return {
+      ok: true,
+      songs: nextSongs,
+      transitions: { ...transitions },
+      untouched: everyOther(position),
+      boundary: boundaryBefore(position, placed, placed),
+      warnings: [`Song ${position} is now ${native.folder}, the library's own ${wanted}.`, ...padWarnings],
+    };
+  }
+
+  const semitones = native.folder === song.folder ? 0 : shiftBetween(own.key, wanted, action.direction);
+  const shift: Transposition | undefined = semitones === 0 ? undefined : { key: wanted, semitones };
+  const nextSongs = songs.map((entry, index) => (index + 1 === position ? { ...kept, ...(shift === undefined ? {} : { shift }) } : entry));
+  const warnings =
+    shift === undefined
+      ? [`Song ${position} is back in ${own.key}, its folder's own key.`]
+      : [
+          `Song ${position} is shifted ${semitones > 0 ? 'up' : 'down'} ${Math.abs(semitones)} ${Math.abs(semitones) === 1 ? 'semitone' : 'semitones'}, from ${own.key} to ${wanted}, on its pitched stems: the library has no ${song.title} in ${wanted}.`,
+          ...(Math.abs(semitones) > MAX_NATURAL_SHIFT
+            ? [`Song ${position} is shifted ${Math.abs(semitones)} semitones, which can sound unnatural. Check it in Live before the service.`]
+            : []),
+        ];
+  return { ok: true, songs: nextSongs, transitions: { ...transitions }, untouched: everyOther(), boundary: new Set(), warnings: [...warnings, ...padWarnings] };
+}
+
+// The most semitones a pitch shift takes before the edit warns that it can sound unnatural.
+const MAX_NATURAL_SHIFT = 3;
+
+// The semitones from `from` to `to`, two keys of the same kind: the shortest, from 6 down to 5 up; or, with a
+// direction, up 1 to 11 or down 1 to 11. Two names of one key are 0.
+function shiftBetween(from: string, to: string, direction: 'up' | 'down' | undefined): number {
+  const [a, b] = [readKey(from), readKey(to)];
+  if (a === undefined || b === undefined) throw new Error(`${from} or ${to} is not a key.`);
+  const up = (((b.tonic - a.tonic) % 12) + 12) % 12;
+  if (up === 0) return 0;
+  if (direction === 'up') return up;
+  if (direction === 'down') return up - 12;
+  return up > 5 ? up - 12 : up;
+}
+
+// The library's own folder of the song in `key`: a folder whose name is the song's folder name with only its key token
+// changed, `<title>-<artist>-<key>-<bpm>bpm`, in a key that is `key` (sameKey). The song's own folder when it is in that
+// key; none when the library has no such folder; a problem when the library cannot be listed or holds two.
+async function nativeFolder(recipe: SetRecipe, folder: string, key: string): Promise<{ ok: true; folder?: string } | { ok: false; problem: string }> {
+  const name = SONG_FOLDER.exec(folder);
+  if (name === null) return { ok: true };
+  if (sameKey(name[2], key)) return { ok: true, folder };
+  const folders = await songFolders({ library: recipe.library, pads: recipe.pads });
+  if (folders === undefined) return { ok: false, problem: unreadableLibrary(recipe.library) };
+  const found = folders.filter((candidate) => {
+    const other = SONG_FOLDER.exec(candidate);
+    return other !== null && other[1]!.toLowerCase() === name[1]!.toLowerCase() && sameKey(other[2], key);
+  });
+  if (found.length > 1) return { ok: false, problem: `The library holds ${found.length} folders of ${songTitle(folder)} in ${key}; keep one:${listed(found)}` };
+  return { ok: true, ...(found[0] === undefined ? {} : { folder: found[0] }) };
+}
+
+// A song folder's name, `<title>-<artist>-<key>-<bpm>bpm`, split into what comes before its key, its key, and its BPM.
+const SONG_FOLDER = /^(.*)-([^-]+)-(\d+(?:\.\d+)?bpm)$/i;
+
+// What a --key edit says about each pad with a key of its own next to the song: the pad before it, and after the last
+// song its own pad, keep their keys.
+function keptPadKeys(transitions: Partial<Record<number, Transition>>, count: number, position: number, now: string): string[] {
+  const pads = [position - 1, ...(position === count ? [position] : [])].flatMap((at) => {
+    const pad = transitions[at];
+    return pad?.type === 'pad' && pad.key !== undefined ? [`The pad after song ${at} keeps its own key, ${pad.key}, and ${now}.`] : [];
+  });
+  return pads;
 }
 
 function padKeyWarnings(transitions: Partial<Record<number, Transition>>, songs: { title: string }[], position: number, swap = false): string[] {

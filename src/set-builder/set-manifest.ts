@@ -9,14 +9,14 @@ import type { PlanSong } from './plan-reader.ts';
 
 // The manifest of the songs built, in set order: each song's title, the one its folder name gives, which the build also
 // puts on the song's Count Off locator, where the server matches a chart by it; its stems key, the note-name key its
-// folder name writes, or null; its starting meter, as the build's summary reports it; and, for a --plan build, the chart
+// folder name writes, or the key a pitch shift moved it to, or null; its starting meter, as the build's summary reports it; and, for a --plan build, the chart
 // key and chart text of the plan song at the same position, when it has chart text. A build by song names, with no plan
 // songs, writes no chart key and no chart text. Each song also carries its durations at the same position, when the build
 // gives them (setDurations).
 export function buildManifest(songs: SongSummary[], planSongs?: readonly (Pick<PlanSong, 'chartKey' | 'chartText'> | undefined)[], durations?: SongDurations[]): SetManifest {
   return {
-    songs: songs.map(({ folder, title, meter }, index): ManifestSong => {
-      const stems = songNoteKey(folder);
+    songs: songs.map(({ folder, title, meter, shift }, index): ManifestSong => {
+      const stems = shift === undefined ? songNoteKey(folder) : { ok: true as const, key: shift.key };
       const plan = planSongs?.[index];
       const timed = durations?.[index];
       return {

@@ -34,6 +34,10 @@ export type StemMap = Record<string, string[]>;
 // ends after a fade at its end.
 export type Transition = { type: 'gap' } | { type: 'overlap' } | { type: 'pad'; key?: string };
 
+// A song moved to another key by a pitch shift of its pitched stems: the key it now plays in, a note name (isKey) of
+// the same kind, major or minor, as its folder's, and the semitones from its folder's key, from -11 to 11 and never 0.
+export type Transposition = { key: string; semitones: number };
+
 // The transition after a song as the summary shows it: a pad with the key it is asked to play in, its own or its song's.
 export type SummaryTransition = Exclude<Transition, { type: 'pad' }> | { type: 'pad'; key: string };
 
@@ -53,6 +57,11 @@ export type CheckOptions = {
   // The folder of pad files, one WAV per key named by its key (`A.wav`); `<library>/_pads` by default. A build with no
   // pad never reads it.
   pads?: string;
+  // The pitch shift of the song at each position, counted from 0, where it has one (build-set edit --key). A song with
+  // one plays its pitched stems warped in Complex Pro and transposed, and its pad and stems key follow its new key.
+  transpositions?: (Transposition | undefined)[];
+  // The stem map's groups and single stems a pitch shift never touches (StemMapParts). A set with a pitch shift needs it.
+  unpitched?: string[];
   // The number a problem calls each song by, in service order: a plan build's plan numbers, which keep the number of a
   // song --skip leaves out, so a problem names a song as the flags do (setlist-controller#31). Each song's position by
   // default.
@@ -86,6 +95,8 @@ export type SongSummary = {
   meter: string;
   // The transition after the song, on every song but the last, and on the last song when a pad follows it.
   transition?: SummaryTransition;
+  // The song's pitch shift, when it has one.
+  shift?: Transposition;
 };
 
 // A built set's songs as the summary shows them, and how long each plays, in set order, for the set manifest.
@@ -124,7 +135,7 @@ export async function buildSet(options: BuildOptions): Promise<BuildResult> {
   const { pads: padsRead } = padReading;
   const padFiles = Object.fromEntries(Object.entries(padsRead).map(([position, pad]) => [position, pad.file]));
   const placed = placeSongs(songs, transitions);
-  writeSet(set, targets, placed, options.stemMap, { projectFolder: folder }, padFiles);
+  writeSet(set, targets, placed, options.stemMap, { projectFolder: folder }, padFiles, options.unpitched ?? []);
   if (options.liveEdits !== undefined) {
     const { edits, untouched, boundary, oldStarts } = options.liveEdits;
     applyLiveEdits(set, edits, { untouched, boundary, oldStarts, placed });
@@ -136,8 +147,9 @@ export async function buildSet(options: BuildOptions): Promise<BuildResult> {
     template: options.template,
     outputRoot: options.outputRoot,
     stemMap: options.stemMap,
+    ...(options.unpitched === undefined ? {} : { unpitched: options.unpitched }),
     pads: options.pads,
-    songs: placed.map(({ song, offset }) => ({ folder: song.folder, title: song.title, start: offset })),
+    songs: placed.map(({ song, offset }) => ({ folder: song.folder, title: song.title, start: offset, ...(song.shift === undefined ? {} : { shift: song.shift }) })),
     transitions,
     extras: options.recipe,
   });
@@ -211,8 +223,13 @@ async function readInputs(options: CheckOptions): Promise<{ problems: string[]; 
   const readings = new Map(
     await Promise.all([...toRead].map(async ([key, match]) => [key, await readMatch(options.library, match)] as const)),
   );
-  // The song at each position, or undefined where the name matched no song or its song could not be read.
-  const service = matches.map((match) => readings.get(readingKey(match))?.song);
+  // The song at each position, or undefined where the name matched no song or its song could not be read. A song with a
+  // pitch shift is its own copy, so the same folder named twice can play in two keys.
+  const service = matches.map((match, index) => {
+    const song = readings.get(readingKey(match))?.song;
+    const shift = options.transpositions?.[index];
+    return song === undefined || shift === undefined ? song : { ...song, shift };
+  });
   const songs = service.filter((song) => song !== undefined);
   const transitions = options.transitions ?? {};
   const numberOf = (position: number) => options.numbers?.[position - 1] ?? position;
@@ -226,8 +243,17 @@ async function readInputs(options: CheckOptions): Promise<{ problems: string[]; 
     ...padReading.problems,
     ...padProblems(service, transitions, padReading.pads, numberOf),
     ...audioProblems(songs),
+    ...shiftProblems(songs, options.unpitched),
   ];
   return { problems, inputs: { set, targets, songs, padReading } };
+}
+
+// A pitch shift needs the stem map's unpitched list: without it, every stem would shift, the click and the guide too.
+function shiftProblems(songs: Song[], unpitched: string[] | undefined): string[] {
+  if (unpitched !== undefined) return [];
+  return [...new Set(songs.filter((song) => song.shift !== undefined).map((song) => song.title))].map(
+    (title) => `The stem map marks no unpitched stems with "_unpitched", so a pitch shift of ${title} would shift its click and guide too.`,
+  );
 }
 
 // A transition belongs to a song position that has a song after it, from 1 to the second-to-last song, but a pad, which
@@ -280,7 +306,7 @@ async function readableTemplateProblems({ template, stemMap, transitions = {} }:
 // play in.
 function summary({ song, number, bar, meter, transition }: PlacedSong, pads: Record<number, Pad>): SongSummary {
   const tempo = Number(valueOf(mainEvents(song, 'Tempo').start));
-  const started = { folder: song.folder, title: song.title, startBar: bar, tempo, meter: timeSignature(meter.start) };
+  const started = { folder: song.folder, title: song.title, startBar: bar, tempo, meter: timeSignature(meter.start), ...(song.shift === undefined ? {} : { shift: song.shift }) };
   if (!transition) return started;
   if (transition.type !== 'pad') return { ...started, transition };
   const pad = pads[number];

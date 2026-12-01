@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
-import { setName, type StemMap, type Transition } from './build-set.ts';
+import { setName, type StemMap, type Transition, type Transposition } from './build-set.ts';
 import { isKey } from './pads.ts';
 import { writeJsonAtomic } from './set-manifest.ts';
 
@@ -20,6 +20,9 @@ export type RecipeSong = {
   start: number;
   chartKey?: string;
   chartText?: string;
+  // The key `build-set edit --key` moved the song to by a pitch shift of its pitched stems, when the library has no
+  // folder of the song in that key. A song in its folder's own key, or in a native folder, has none.
+  shift?: Transposition;
 };
 
 export type RecipePlan = {
@@ -59,6 +62,8 @@ export type SetRecipe = {
   outputRoot: string;
   stemMapPath?: string;
   stemMap?: StemMap;
+  // With an inline stemMap, the groups and stems it marks unpitched (StemMapParts).
+  unpitched?: string[];
   pads?: string;
   setManifest?: string;
   showFolder?: string;
@@ -81,6 +86,7 @@ export function buildRecipe({
   template,
   outputRoot,
   stemMap,
+  unpitched,
   pads,
   songs,
   transitions = {},
@@ -91,8 +97,9 @@ export function buildRecipe({
   template: string;
   outputRoot: string;
   stemMap: StemMap;
+  unpitched?: string[];
   pads?: string;
-  songs: { folder: string; title: string; start: number }[];
+  songs: { folder: string; title: string; start: number; shift?: Transposition }[];
   transitions?: Partial<Record<number, Transition>>;
   extras?: RecipeExtras;
 }): SetRecipe {
@@ -101,13 +108,14 @@ export function buildRecipe({
     if (transition === undefined || transition.type === 'gap') continue;
     normalizedTransitions[Number(key)] = transition.type === 'pad' && transition.key !== undefined ? { type: 'pad', key: transition.key } : { type: transition.type };
   }
-  const recipeSongs: RecipeSong[] = songs.map(({ folder, title, start }, index) => {
+  const recipeSongs: RecipeSong[] = songs.map(({ folder, title, start, shift }, index) => {
     const chart = extras?.charts?.[index];
     return {
       folder,
       title,
       start,
       ...(chart?.chartText === undefined ? {} : { ...(chart.chartKey === undefined ? {} : { chartKey: chart.chartKey }), chartText: chart.chartText }),
+      ...(shift === undefined ? {} : { shift }),
     };
   });
   return {
@@ -116,7 +124,7 @@ export function buildRecipe({
     library: resolve(library),
     template: resolve(template),
     outputRoot: resolve(outputRoot),
-    ...(extras?.stemMapPath === undefined ? { stemMap } : { stemMapPath: resolve(extras.stemMapPath) }),
+    ...(extras?.stemMapPath === undefined ? { stemMap, ...(unpitched === undefined ? {} : { unpitched }) } : { stemMapPath: resolve(extras.stemMapPath) }),
     ...(pads === undefined ? {} : { pads: resolve(pads) }),
     ...(extras?.setManifest === undefined ? {} : { setManifest: resolve(extras.setManifest) }),
     ...(extras?.showFolder === undefined ? {} : { showFolder: resolve(extras.showFolder) }),
@@ -185,6 +193,9 @@ export function parseRecipe(text: string, path: string): { ok: true; recipe: Set
       return { ok: false, problem: oneLine(error) };
     }
   }
+  if (raw.unpitched !== undefined && (!Array.isArray(raw.unpitched) || !raw.unpitched.every(isNonEmptyString))) {
+    return { ok: false, problem: `${path} has an invalid "unpitched" list.` };
+  }
   if (raw.stemMapPath === undefined && stemMap === undefined) {
     return { ok: false, problem: `${path} must record either "stemMapPath" or "stemMap".` };
   }
@@ -207,12 +218,20 @@ export function parseRecipe(text: string, path: string): { ok: true; recipe: Set
     if (entry.chartText !== undefined && typeof entry.chartText !== 'string') {
       return { ok: false, problem: `${path} has an invalid "chartText" in "songs".` };
     }
+    const { shift } = entry;
+    if (
+      shift !== undefined &&
+      !(isObject(shift) && typeof shift.key === 'string' && isKey(shift.key) && Number.isInteger(shift.semitones) && shift.semitones !== 0 && Math.abs(shift.semitones as number) < 12)
+    ) {
+      return { ok: false, problem: `${path} has an invalid "shift" in "songs".` };
+    }
     songs.push({
       folder: entry.folder,
       title: entry.title,
       start: entry.start,
       ...(entry.chartKey === undefined ? {} : { chartKey: entry.chartKey }),
       ...(entry.chartText === undefined ? {} : { chartText: entry.chartText }),
+      ...(shift === undefined ? {} : { shift: { key: shift.key as string, semitones: shift.semitones as number } }),
     });
   }
   if (!isObject(raw.transitions)) {
@@ -270,6 +289,7 @@ export function parseRecipe(text: string, path: string): { ok: true; recipe: Set
       outputRoot: raw.outputRoot as string,
       ...(raw.stemMapPath === undefined ? {} : { stemMapPath: raw.stemMapPath as string }),
       ...(stemMap === undefined ? {} : { stemMap }),
+      ...(raw.unpitched === undefined ? {} : { unpitched: raw.unpitched as string[] }),
       ...(raw.pads === undefined ? {} : { pads: raw.pads as string }),
       ...(raw.setManifest === undefined ? {} : { setManifest: raw.setManifest as string }),
       ...(raw.showFolder === undefined ? {} : { showFolder: raw.showFolder as string }),
@@ -281,9 +301,14 @@ export function parseRecipe(text: string, path: string): { ok: true; recipe: Set
   };
 }
 
-// Reads and validates a stem-map JSON file (default: config/stem-map.json).
+// Reads and validates a stem-map JSON file (default: config/stem-map.json): its groups (stemMapShape).
 // Default-path messages keep literal "config/stem-map.json" prefixes so skill quote checks match.
 export async function readStemMapFile(path = DEFAULT_STEM_MAP_PATH): Promise<StemMap> {
+  return (await readStemMapParts(path)).groups;
+}
+
+// Reads and validates a stem-map JSON file, as readStemMapFile does, and gives its unpitched list too (stemMapParts).
+export async function readStemMapParts(path = DEFAULT_STEM_MAP_PATH): Promise<StemMapParts> {
   const isDefault = resolve(path) === DEFAULT_STEM_MAP_PATH;
   let text: string;
   try {
@@ -303,13 +328,28 @@ export async function readStemMapFile(path = DEFAULT_STEM_MAP_PATH): Promise<Ste
       { cause: error },
     );
   }
-  return stemMapShape(value, isDefault ? undefined : path);
+  return stemMapParts(value, isDefault ? undefined : path);
+}
+
+// The stem map's own key for the groups and stems a pitch shift never touches: the drums, the click, the guide. It is no
+// group, so the build never looks for a template track by it.
+export const UNPITCHED = '_unpitched';
+
+// A stem map as read: its groups, each mapped to its stem names, and, when the map has `_unpitched`, the names it lists
+// there, each a group or a single stem of the map.
+export type StemMapParts = { groups: StemMap; unpitched?: string[] };
+
+// The parsed stem map's groups (stemMapParts), without its unpitched list.
+export function stemMapShape(value: unknown, displayName?: string): StemMap {
+  return stemMapParts(value, displayName).groups;
 }
 
 // The parsed stem map, once its top level is a plain object and each group's value is a list of stem names. A top level
 // that is anything else throws one line that names the file and says what the top level is instead; then a group whose
-// value is not a list of strings throws one line that names the file and every such group, in map order.
-export function stemMapShape(value: unknown, displayName?: string): StemMap {
+// value is not a list of strings throws one line that names the file and every such group, in map order; then an
+// `_unpitched` that is not a list of strings, or that lists a name that is no group and no stem of the map, throws one
+// line that names the file.
+export function stemMapParts(value: unknown, displayName?: string): StemMapParts {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
     throw new Error(
       displayName === undefined
@@ -319,7 +359,8 @@ export function stemMapShape(value: unknown, displayName?: string): StemMap {
   }
   const entries: [string, string[]][] = [];
   const groups: string[] = [];
-  for (const [group, stems] of Object.entries(value as Record<string, unknown>)) {
+  const { [UNPITCHED]: unpitched, ...rest } = value as Record<string, unknown>;
+  for (const [group, stems] of Object.entries(rest)) {
     if (Array.isArray(stems) && stems.every((stem): stem is string => typeof stem === 'string')) entries.push([group, stems]);
     else groups.push(group);
   }
@@ -331,7 +372,16 @@ export function stemMapShape(value: unknown, displayName?: string): StemMap {
         : `${displayName} lists the stems of ${names} as something other than a list of stem names. Put each group's stems in brackets: "${groups[0]}": ["<stem>"].`,
     );
   }
-  return Object.fromEntries(entries);
+  const map = Object.fromEntries(entries);
+  if (unpitched === undefined) return { groups: map };
+  const named = displayName ?? 'config/stem-map.json';
+  if (!Array.isArray(unpitched) || !unpitched.every((name): name is string => typeof name === 'string')) {
+    throw new Error(`${named} lists ${UNPITCHED} as something other than a list of names. Put the groups and stems in brackets: "${UNPITCHED}": ["DRUMS"].`);
+  }
+  const known = new Set([...Object.keys(map), ...Object.values(map).flat()]);
+  const unknown = unpitched.find((name) => !known.has(name));
+  if (unknown !== undefined) throw new Error(`${named} lists "${unknown}" under ${UNPITCHED}, which is no group and no stem of the map.`);
+  return { groups: map, unpitched };
 }
 
 function jsonKind(value: unknown): string {

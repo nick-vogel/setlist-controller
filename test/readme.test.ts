@@ -51,8 +51,10 @@ describe('the README', () => {
       '--connections-config',
       '--date',
       '--dev',
+      '--down',
       '--drop',
       '--gap',
+      '--key',
       '--library',
       '--lights',
       '--list',
@@ -71,6 +73,7 @@ describe('the README', () => {
       '--skip',
       '--swap',
       '--template',
+      '--up',
     ]);
     expect(flags(section)).toEqual(flags(usage.stderr.slice(usage.stderr.indexOf('Usage:'))));
   });

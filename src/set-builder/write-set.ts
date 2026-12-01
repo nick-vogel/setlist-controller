@@ -4,7 +4,7 @@ import { projectFile } from './audio.ts';
 import type { StemMap } from './build-set.ts';
 import { padProjectFile, type PadFile } from './pads.ts';
 import { arrangerAutomation, mainEnvelope, mainEvents, type MainParameter, type Song } from './song.ts';
-import { secondsBetween } from './tempo.ts';
+import { secondsBetween, secondsThrough, tempoPoints, type TempoPoint } from './tempo.ts';
 import { padTrack, stemTargets, type Target } from './template.ts';
 import { introOf, isEndMarker, padAudio, ringingBeat, silenceAfter, type PadSection, type PlacedSong } from './timeline.ts';
 
@@ -18,7 +18,7 @@ export type SetPlace = {
 
 // `targets` are the set's own, from templateTargets; buildSet has checked them, and every stem, against the map. `pads`
 // holds the pad file each pad plays, by the song position it follows; buildSet has checked that the template has a PAD
-// track when there is one.
+// track when there is one. `unpitched` names the stem map's groups and single stems a song's pitch shift never touches.
 export function writeSet(
   set: AlsDocument,
   targets: Map<string, Target>,
@@ -26,12 +26,15 @@ export function writeSet(
   stemMap: StemMap,
   place: SetPlace,
   pads: Record<number, PadFile>,
+  unpitched: readonly string[] = [],
 ): void {
   const liveSet = child(set.root, 'LiveSet');
-  placeClips(targets, placed, stemMap, place);
+  const tempo = stitch(placed, 'Tempo');
+  placeClips(targets, placed, stemMap, place, { tempo: tempoPoints(tempo), unpitched });
   placePads(liveSet, placed, pads, place);
   const mainTrack = child(liveSet, 'MainTrack');
-  for (const parameter of ['Tempo', 'TimeSignature'] as const) replaceEnvelope(mainTrack, parameter, stitch(placed, parameter));
+  replaceEnvelope(mainTrack, 'Tempo', tempo);
+  replaceEnvelope(mainTrack, 'TimeSignature', stitch(placed, 'TimeSignature'));
   const locators = placed.flatMap(locatorsFor);
   replaceListItems(child(liveSet, 'Locators'), 'Locators', numbered(byTime(locators, (locator) => valueOf(locator, 'Time'))));
   // The set opens with the arrangement loop off and the playhead at the start.
@@ -41,8 +44,15 @@ export function writeSet(
 
 // Each stem's clips go onto the next free track of the target the map names, in the song's track order. A track is
 // free for a song when it holds no clip still sounding where the song starts, as a clip an overlap rings on, so a
-// song after a gap fills a group from its first track again. A track's clips are written once, after every song.
-function placeClips(targets: Map<string, Target>, placed: PlacedSong[], stemMap: StemMap, place: SetPlace): void {
+// song after a gap fills a group from its first track again. A track's clips are written once, after every song. A song
+// with a pitch shift plays the clips of each stem the shift touches (pitched) warped (warpForPitch).
+function placeClips(
+  targets: Map<string, Target>,
+  placed: PlacedSong[],
+  stemMap: StemMap,
+  place: SetPlace,
+  { tempo, unpitched }: { tempo: TempoPoint[]; unpitched: readonly string[] },
+): void {
   const targetOf = stemTargets(stemMap);
   const clipsFor = new Map<Element, Element[]>();
   // The set beat each track's clips sound until.
@@ -62,9 +72,12 @@ function placeClips(targets: Map<string, Target>, placed: PlacedSong[], stemMap:
       const [track, ...rest] = free.get(target) ?? destination?.tracks.filter(silent) ?? [];
       if (!destination || !track) throw new Error(`${target} has no free track for the stem "${stem.name}" in ${song.folder}.`);
       free.set(target, rest);
+      const shift = song.shift !== undefined && !unpitched.includes(target) && !unpitched.includes(stem.name) ? song.shift.semitones : 0;
       const clips = stem.clips.flatMap((clip) => {
         const played = overlap ? cutOrRing(clip, song, destination.kind, overlap) : clip;
-        return played ? [copyClip(played, song, offset, place)] : [];
+        if (!played) return [];
+        const copy = copyClip(played, song, offset, place);
+        return [shift === 0 ? copy : warpForPitch(copy, tempo, shift)];
       });
       clipsFor.set(track, [...(clipsFor.get(track) ?? []), ...clips]);
       const ends = clips.map((clip) => Number(valueOf(clip, 'CurrentEnd')));
@@ -74,6 +87,51 @@ function placeClips(targets: Map<string, Target>, placed: PlacedSong[], stemMap:
   for (const [track, clips] of clipsFor) {
     replaceListItems(arrangerAutomation(track), 'Events', numbered(byTime(clips)));
   }
+}
+
+// Live's warp mode number for Complex Pro, the mode that keeps a voice's or an instrument's formants as it transposes.
+export const COMPLEX_PRO = '6';
+
+// The clip, placed in the set and unwarped, warped in Complex Pro and transposed by `semitones`, playing the audio it
+// played unwarped, from the same second to the same second, beat for beat. An unwarped clip plays its file in real time
+// whatever the set's tempo, so its warp markers follow the set's own tempo map (`tempo`, its main-track events): one at
+// the clip's start, on the second it started on (its LoopStart, in seconds while it is unwarped), one at each tempo event
+// inside it, one on each beat of a tempo ramp inside it, since Live plays a straight line between two markers at one
+// tempo, and one at its end. A warped clip counts its loop in its own beats, here the set's beats, so its loop runs from
+// its start to its end. Its fades, in arrangement beats either way, stay as they are.
+export function warpForPitch(clip: Element, tempo: readonly TempoPoint[], semitones: number): Element {
+  const start = Number(valueOf(clip, 'CurrentStart'));
+  const end = Number(valueOf(clip, 'CurrentEnd'));
+  const from = Number(valueOf(clip, 'Loop', 'LoopStart'));
+  const markers = warpBeats(tempo, start, end).map((beat, id): Element => ({
+    name: 'WarpMarker',
+    attributes: { Id: String(id), SecTime: String(from + secondsThrough(tempo, start, beat)), BeatTime: String(beat) },
+    children: [],
+  }));
+  replaceListItems(clip, 'WarpMarkers', markers);
+  for (const name of ['LoopStart', 'HiddenLoopStart']) setValue(clip, ['Loop', name], String(start));
+  for (const name of ['LoopEnd', 'OutMarker', 'HiddenLoopEnd']) setValue(clip, ['Loop', name], String(end));
+  setValue(clip, ['Loop', 'StartRelative'], '0');
+  setValue(clip, ['IsWarped'], 'true');
+  setValue(clip, ['WarpMode'], COMPLEX_PRO);
+  setValue(clip, ['PitchCoarse'], String(semitones));
+  return clip;
+}
+
+// The set beats a warped clip from `start` to `end` takes a warp marker on (warpForPitch), in order: its start, each
+// tempo event after it and before its end, each whole beat inside a ramp between two events at different tempos, and its
+// end.
+function warpBeats(tempo: readonly TempoPoint[], start: number, end: number): number[] {
+  const beats = new Set([start, end]);
+  tempo.forEach((point, index) => {
+    if (point.time > start && point.time < end) beats.add(point.time);
+    const next = tempo[index + 1];
+    if (!next || next.time === point.time || next.bpm === point.bpm) return;
+    for (let beat = Math.max(Math.ceil(start), Math.ceil(point.time)); beat < Math.min(end, next.time); beat++) {
+      if (beat > start) beats.add(beat);
+    }
+  });
+  return [...beats].toSorted((a, b) => a - b);
 }
 
 // The pad clips on the template's PAD track, written once, after every song: one for each pad. A set with no pad leaves
