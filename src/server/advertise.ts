@@ -72,8 +72,11 @@ const TETHER = [
 export const dnsSdRegister: Register = (advert, ended) => {
   let stopped = false;
   const child = spawn('/bin/sh', ['-c', TETHER, 'sh', 'dns-sd', ...dnsSdArguments(advert)], {
-    stdio: ['pipe', 'ignore', 'inherit'],
+    stdio: ['pipe', 'ignore', 'pipe'],
   });
+  // Through the server's own stderr, not straight to the file, so each of its lines in the log opens with the time
+  // (setlist-controller#46). The server's stderr stays open when dns-sd ends.
+  child.stderr.pipe(process.stderr, { end: false });
   const end = (why: string) => {
     if (stopped) return;
     stopped = true;

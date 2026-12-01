@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process';
+import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { createSocket } from 'node:dgram';
 import { createServer } from 'node:net';
 import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
@@ -16,8 +16,9 @@ async function freeUdpPort(): Promise<number> {
 }
 
 // A folder inside the worktree's dist with a HOME and a fake dns-sd first on PATH, so a server started with its
-// environment never advertises setlist.local or reads the real settings folder. The folder goes when the test ends.
-async function sandbox(onTestFinished: TestContext['onTestFinished']): Promise<{ folder: string; home: string; env: NodeJS.ProcessEnv }> {
+// environment never advertises setlist.local or reads the real settings folder. The fake dns-sd runs the given shell
+// lines, and by default waits. The folder goes when the test ends.
+async function sandbox(onTestFinished: TestContext['onTestFinished'], dnsSd = 'exec sleep 600'): Promise<{ folder: string; home: string; env: NodeJS.ProcessEnv }> {
   await mkdir(join(REPO_ROOT, 'dist'), { recursive: true });
   const folder = await mkdtemp(join(REPO_ROOT, 'dist/server-scripts-'));
   onTestFinished(() => rm(folder, { recursive: true, force: true }));
@@ -25,7 +26,7 @@ async function sandbox(onTestFinished: TestContext['onTestFinished']): Promise<{
   const bin = join(folder, 'bin');
   await mkdir(home);
   await mkdir(bin);
-  await writeFile(join(bin, 'dns-sd'), '#!/bin/sh\nexec sleep 600\n');
+  await writeFile(join(bin, 'dns-sd'), `#!/bin/sh\n${dnsSd}\n`);
   await chmod(join(bin, 'dns-sd'), 0o755);
   return { folder, home, env: { ...process.env, HOME: home, PATH: `${bin}:${process.env.PATH ?? ''}` } };
 }
@@ -72,20 +73,45 @@ describe('the server scripts', () => {
   });
 });
 
+// Starts src/server/main.ts as launchd does, with the given flags and environment, and stops it when the test ends.
+function startServer(onTestFinished: TestContext['onTestFinished'], flags: string[], env: NodeJS.ProcessEnv): ChildProcessWithoutNullStreams {
+  const child = spawn(process.execPath, ['src/server/main.ts', ...flags], { cwd: REPO_ROOT, env });
+  onTestFinished(() => {
+    if (child.exitCode === null) child.kill('SIGTERM');
+  });
+  return child;
+}
+
+// What a server that exits on its own wrote to stderr, and its exit code.
+function stderrAndExit(child: ChildProcessWithoutNullStreams): Promise<{ stderr: string; code: number | null }> {
+  let stderr = '';
+  child.stderr.on('data', (chunk) => (stderr += chunk));
+  return new Promise((done, fail) => {
+    child.on('error', fail);
+    child.on('close', (code) => done({ stderr, code }));
+  });
+}
+
+// What the server wrote to one stream up to and including the line that holds the given text.
+function untilLineWith(child: ChildProcessWithoutNullStreams, stream: 'stdout' | 'stderr', text: string): Promise<string> {
+  return new Promise((done, fail) => {
+    let written = '';
+    child[stream].on('data', (chunk) => {
+      written += chunk;
+      const at = written.indexOf(text);
+      if (at !== -1 && written.indexOf('\n', at) !== -1) done(written.slice(0, written.indexOf('\n', at) + 1));
+    });
+    child.on('error', fail);
+    child.on('close', (code) => fail(new Error(`The server exited with ${code} before it wrote ${text} to ${stream}:\n${written}`)));
+  });
+}
+
 describe('the server started with no --connections-config', () => {
   it('exits 2 with one line on stderr that names the flag, and no stack trace', async ({ onTestFinished }) => {
     const { folder, env } = await sandbox(onTestFinished);
-    const child = spawn(process.execPath, ['src/server/main.ts', ...(await flagsButConnectionsConfig(folder))], { cwd: REPO_ROOT, env });
-    onTestFinished(() => {
-      if (child.exitCode === null) child.kill('SIGTERM');
-    });
+    const child = startServer(onTestFinished, await flagsButConnectionsConfig(folder), env);
 
-    let stderr = '';
-    child.stderr.on('data', (chunk) => (stderr += chunk));
-    const code = await new Promise<number | null>((done, fail) => {
-      child.on('error', fail);
-      child.on('close', done);
-    });
+    const { stderr, code } = await stderrAndExit(child);
 
     expect(code).toBe(2);
     expect(stderr.trim().split('\n')).toEqual([expect.stringMatching(/--connections-config/)]);
@@ -118,43 +144,22 @@ const AHEAD_BY_HALF_HOURS = { TZ: 'Asia/Kolkata', offset: '+05:30' };
 describe('the server log', () => {
   it('opens every line on stdout with the local time, ISO 8601 to the millisecond with the offset', async ({ onTestFinished }) => {
     const { folder, env } = await sandbox(onTestFinished);
+    const latenessLog = join(folder, 'cue-lateness.log');
     const from = Date.now();
-    const child = spawn(process.execPath, ['src/server/main.ts', ...(await flagsButConnectionsConfig(folder)), '--connections-config', join(folder, 'connections.json')], {
-      cwd: REPO_ROOT,
-      env: { ...env, TZ: BEHIND.TZ },
-    });
-    onTestFinished(() => {
-      if (child.exitCode === null) child.kill('SIGTERM');
-    });
+    const child = startServer(onTestFinished, [...(await flagsButConnectionsConfig(folder)), '--connections-config', join(folder, 'connections.json')], { ...env, TZ: BEHIND.TZ });
 
     // The start-up lines end with the lateness log's path, which the flags put in the folder.
-    const stdout = await new Promise<string>((done, fail) => {
-      let text = '';
-      child.stdout.on('data', (chunk) => {
-        text += chunk;
-        if (text.includes(`${join(folder, 'cue-lateness.log')}\n`)) done(text);
-      });
-      child.on('error', fail);
-      child.on('close', (code) => fail(new Error(`The server exited with ${code} before its start-up lines:\n${text}`)));
-    });
+    const stdout = await untilLineWith(child, 'stdout', latenessLog);
 
     expectStamped(stdout, BEHIND.offset, from, Date.now());
   });
 
-  it('opens a usage error on stderr with the local time, ISO 8601 to the millisecond with the offset', async ({ onTestFinished }) => {
+  it('opens a line on stderr with the local time too, at an offset with half an hour in it', async ({ onTestFinished }) => {
     const { folder, env } = await sandbox(onTestFinished);
     const from = Date.now();
-    const child = spawn(process.execPath, ['src/server/main.ts', ...(await flagsButConnectionsConfig(folder))], { cwd: REPO_ROOT, env: { ...env, TZ: AHEAD_BY_HALF_HOURS.TZ } });
-    onTestFinished(() => {
-      if (child.exitCode === null) child.kill('SIGTERM');
-    });
+    const child = startServer(onTestFinished, await flagsButConnectionsConfig(folder), { ...env, TZ: AHEAD_BY_HALF_HOURS.TZ });
 
-    let stderr = '';
-    child.stderr.on('data', (chunk) => (stderr += chunk));
-    const code = await new Promise<number | null>((done, fail) => {
-      child.on('error', fail);
-      child.on('close', done);
-    });
+    const { stderr, code } = await stderrAndExit(child);
 
     expect(code).toBe(2);
     expectStamped(stderr, AHEAD_BY_HALF_HOURS.offset, from, Date.now());
@@ -169,24 +174,23 @@ describe('the server log', () => {
     const port = (taken.address() as { port: number }).port;
     const flags = (await flagsButConnectionsConfig(folder)).map((flag, index, all) => (all[index - 1] === '--http-port' ? String(port) : flag));
     const from = Date.now();
-    const child = spawn(process.execPath, ['src/server/main.ts', ...flags, '--connections-config', join(folder, 'connections.json')], {
-      cwd: REPO_ROOT,
-      env: { ...env, TZ: BEHIND.TZ },
-    });
-    onTestFinished(() => {
-      if (child.exitCode === null) child.kill('SIGTERM');
-    });
+    const child = startServer(onTestFinished, [...flags, '--connections-config', join(folder, 'connections.json')], { ...env, TZ: BEHIND.TZ });
 
-    let stderr = '';
-    child.stderr.on('data', (chunk) => (stderr += chunk));
-    const code = await new Promise<number | null>((done, fail) => {
-      child.on('error', fail);
-      child.on('close', done);
-    });
+    const { stderr, code } = await stderrAndExit(child);
 
     expect(code).toBe(1);
     expect(stderr).toMatch(/EADDRINUSE/);
     expect(stderr.trimEnd().split('\n').length).toBeGreaterThan(1);
+    expectStamped(stderr, BEHIND.offset, from, Date.now());
+  });
+
+  it("opens a line dns-sd writes to stderr with the time too, since it shares the server's error log", async ({ onTestFinished }) => {
+    const { folder, env } = await sandbox(onTestFinished, 'echo "dns-sd in this test" >&2\nexec sleep 600');
+    const from = Date.now();
+    const child = startServer(onTestFinished, [...(await flagsButConnectionsConfig(folder)), '--connections-config', join(folder, 'connections.json')], { ...env, TZ: BEHIND.TZ });
+
+    const stderr = await untilLineWith(child, 'stderr', 'dns-sd in this test');
+
     expectStamped(stderr, BEHIND.offset, from, Date.now());
   });
 });
