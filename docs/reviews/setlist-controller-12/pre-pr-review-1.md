@@ -38,6 +38,7 @@ Settled with Nick on 2026-12-01 (`docs/HANDOFF-setlist-controller-12.md`):
 - **Unpitched stems:** `config/stem-map.json` holds `"_unpitched"` listing group names or single stem names that a pitch shift never warps or transposes (`["DRUMS", "GUIDE", "MT CLICK", "Shaker", "Aux Drums"]`).
 - **Native folder match:** matches the song's title, artist, and BPM with only the key changed (`songFolderParts` + `sameKey`); a folder at another BPM is treated as a different arrangement and falls back to pitch shift.
 - **Warp markers for Complex Pro:** follow the set's stitched tempo map (`secondsThrough`), with markers at clip start, every interior tempo event, every whole beat inside a tempo ramp, and clip end, pending Nick's verification in Live 12.
+- **An empty `_unpitched` list (remediation 2026-12-01):** `shiftProblems` treats `"_unpitched": []` the same as a missing list and refuses only when a song shifts; `stemMapParts` keeps accepting `[]`, so a build with no shift still runs. Mirrors the existing missing-list check, with the same message.
 
 ## Confirmed Issues
 
@@ -276,3 +277,18 @@ Tests added: 23 in `test/set-builder-edit-key.test.ts`; tests changed in body: 1
 1. Nick completes the Ableton Live 12 playback check on a pitch-shifted song (Needs Further Investigation A).
 2. Run the full unsandboxed checks (`pnpm test`, `pnpm check:private --range origin/main..HEAD`, `pnpm build`, `pnpm test:e2e`).
 3. Recommended to remediate findings 1 through 5 (1 capped MEDIUM, 4 LOW) in one quick `/pr-review-remediate` pass before merge, or file findings 2 to 5 as follow-up tickets if Nick prefers to fix only finding 1 now.
+
+## Remediation: 2026-12-01
+| Finding | Commit | Proof | Comments added | Verify verdict |
+| --- | --- | --- | --- | --- |
+| 1 (MEDIUM) | `4b464ca` an empty _unpitched list let a pitch shift move the click and guide | red→green: `node docs/reviews/setlist-controller-12/repro/review-1-findings.mts --finding 1`, and the new `it.each` case in `test/set-builder-edit-key.test.ts`; preserve suites `test/set-builder.test.ts`, `test/set-builder-edit.test.ts`, `test/set-builder-edit-key.test.ts` green | 0 | proved by execution |
+| 2 (LOW) | not worked | n/a | n/a | deferred: LOW tail, Nick opts in |
+| 3 (LOW) | not worked | n/a | n/a | deferred: LOW tail, Nick opts in |
+| 4 (LOW) | not worked | n/a | n/a | deferred: LOW tail, Nick opts in |
+| 5 (LOW) | not worked | n/a | n/a | deferred: LOW tail, Nick opts in |
+
+### Known regressions, deferred
+- None.
+
+### Rework briefs
+- None.
