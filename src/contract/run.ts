@@ -421,11 +421,20 @@ async function metronomeStep(run: Session): Promise<void> {
   const was = before.args[0];
   run.savedMetronome = was;
 
+  // A metronome that is on already reads back on whether a set reaches Live or not, so it goes off
+  // first.
+  let off = !was;
+  if (was) {
+    run.send(abletonosc.setMetronome(false));
+    await run.sleep(SETTLE_MS);
+    off = (await read())?.args[0] === false;
+  }
+
   run.send(abletonosc.setMetronome(true));
   await run.sleep(SETTLE_MS);
   const on = await read();
   current.observations['reply types'] = on?.types ?? UNOBSERVED;
-  current.observations['reads back on'] = yesNo(on?.args[0] === true);
+  current.observations['reads back on'] = yesNo(off && on?.args[0] === true);
 
   run.send(abletonosc.setMetronome(was));
   await run.sleep(SETTLE_MS);

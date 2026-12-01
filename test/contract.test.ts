@@ -32,11 +32,13 @@ const SET_METRONOME = '/live/song/set/metronome';
 
 // The contract run against the in-process fake Live, as `main.ts run --target fake` starts it, and
 // interrupted once the fake Live has received a message that matches, by default once the run has
-// started Live playing.
+// started Live playing. The fake Live starts with the metronome as given, and loses the first
+// message to the address given.
 async function interruptedRun(
   interruptOnce: (message: OscMessage) => boolean = (message) => message.address === START,
   tracks = TEST_SET_TRACKS,
   timeout = 5000,
+  { metronome = false, lose }: { metronome?: boolean; lose?: string } = {},
 ) {
   live = await startFakeLive({
     cuePoints: TEST_SET,
@@ -44,9 +46,11 @@ async function interruptedRun(
     signature: TEST_SET_SIGNATURE,
     loop: { on: false, ...TEST_SET_LOOP },
     tracks,
+    metronome,
     clock: 'realtime',
     port: 0,
   });
+  if (lose) live.loseNext(lose);
   const interrupted = new AbortController();
   const running = runContractCheck({
     target: { kind: 'fake', host: '127.0.0.1', port: live.port, replyPort: 0 },
@@ -168,6 +172,26 @@ describe('the contract check', () => {
       'reads back on': 'yes',
       'set back as it was': 'yes',
     });
+  }, 10_000);
+
+  it('turns a metronome that was on off and on again, and leaves it on', async () => {
+    const { running, interrupt } = await interruptedRun(undefined, undefined, undefined, { metronome: true });
+
+    interrupt();
+    const record = await running;
+
+    expect(live?.received.filter((message) => message.address === SET_METRONOME).map((message) => message.args)).toEqual([[0], [1], [1]]);
+    expect(live?.metronome()).toBe(true);
+    expect(record.steps.find((step) => step.name === 'metronome')?.observations['reads back on']).toBe('yes');
+  }, 10_000);
+
+  it('records that the metronome does not read back on when Live never gets a metronome set', async () => {
+    const { running, interrupt } = await interruptedRun(undefined, undefined, undefined, { metronome: true, lose: SET_METRONOME });
+
+    interrupt();
+    const record = await running;
+
+    expect(record.steps.find((step) => step.name === 'metronome')?.observations['reads back on']).toBe('no');
   }, 10_000);
 
   it('turns the metronome back off when it is interrupted after it turned it on', async () => {
