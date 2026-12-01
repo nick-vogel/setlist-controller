@@ -1,9 +1,13 @@
 import { dnsSdRegister } from './advertise.ts';
 import { APP_SUPPORT } from './app-support.ts';
 import { realClock } from './clock.ts';
+import { stampOutput } from './log-stamps.ts';
 import { loadAtemKind, openMidiInput } from './native-loaders.ts';
 import { pmsetPowerSource } from './power.ts';
 import { startUp, StartUpUsageError } from './start-up.ts';
+
+// Before the first line the server writes, so every line in its logs opens with its time.
+stampOutput();
 
 let started: Awaited<ReturnType<typeof startUp>>;
 try {
