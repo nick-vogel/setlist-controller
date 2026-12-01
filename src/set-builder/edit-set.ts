@@ -3,11 +3,11 @@ import { dirname, join, resolve } from 'node:path';
 import { readAls } from './als.ts';
 import { buildSet, setFolder, setName, type SongSummary, type Transition, type Transposition } from './build-set.ts';
 import { EOS_LIMITS, type EosLimits } from './eos.ts';
-import { listed, matchSongs, songFolders, unreadableLibrary } from './library.ts';
+import { listed, matchSongs, songFolders, unreadableLibrary, type LibraryFolders } from './library.ts';
 import { lightsStep } from './lights.ts';
 import { extractLiveEdits } from './live-edits.ts';
 import { PROPRESENTER_AGAIN_MS, PROPRESENTER_TIMEOUT_MS } from './propresenter.ts';
-import { isKey, KEY_GRAMMAR, sameKey, songNoteKey } from './pads.ts';
+import { isKey, KEY_GRAMMAR, sameKey, songFolderParts, songNoteKey } from './pads.ts';
 import { readRecipe, readStemMapParts, updateRecipe, type RecipeSong, type RecipeSongChart, type SetRecipe, type StemMapParts } from './recipe.ts';
 import { readKey } from '../shared/transpose.ts';
 import { buildManifest, writeSetManifest } from './set-manifest.ts';
@@ -35,7 +35,10 @@ export type EditAction =
   | { kind: 'add'; song: string; at?: number }
   | { kind: 'drop'; song: string }
   // `direction` forces a pitch shift up or down; the shortest shift, from 6 down to 5 up, by default.
-  | { kind: 'key'; song: string; key: string; direction?: 'up' | 'down' };
+  | { kind: 'key'; song: string; key: string; direction?: ShiftDirection };
+
+// The way --up or --down forces a --key pitch shift.
+export type ShiftDirection = 'up' | 'down';
 
 export type EditOptions = {
   folder: string;
@@ -304,17 +307,19 @@ async function planKey(recipe: SetRecipe, action: Extract<EditAction, { kind: 'k
   if (!isKey(wanted)) return { ok: false, problems: [`"${wanted}" is not a key. ${KEY_GRAMMAR}`] };
   const own = songNoteKey(song.folder);
   if (!own.ok) return { ok: false, problems: [`${song.folder}: the folder name has no key before its BPM, so ${song.title} cannot change key.`] };
-  const minor = (key: string) => key.endsWith('m');
+  const minor = (key: string) => readKey(key)?.minor === true;
   if (minor(own.key) !== minor(wanted)) {
     const kind = (key: string) => (minor(key) ? 'minor' : 'major');
     return { ok: false, problems: [`${song.title} is in ${own.key}, a ${kind(own.key)} key, and ${wanted} is ${kind(wanted)}. --key moves a song to a key of the same kind.`] };
   }
-  const native = await nativeFolder(recipe, song.folder, wanted);
+  const native = await nativeFolder({ library: recipe.library, ...(recipe.pads === undefined ? {} : { pads: recipe.pads }) }, song.folder, wanted);
   if (!native.ok) return { ok: false, problems: [native.problem] };
   // The song as the plan keeps it: its chart, without its start, which the build places again, or its old shift.
   const kept: Omit<RecipeSong, 'start'> = { folder: song.folder, title: song.title, ...(song.chartText === undefined ? {} : { ...(song.chartKey === undefined ? {} : { chartKey: song.chartKey }), chartText: song.chartText }) };
   const everyOther = (except?: number) => new Map(songs.flatMap((_, index) => (index + 1 === except ? [] : [[index + 1, index + 1] as const])));
-  const padWarnings = keptPadKeys(transitions, songs.length, position, `${song.title} is now in ${wanted}`);
+  const padWarnings = typedPads(transitions, position, position === songs.length).map(
+    ({ at, key }) => `The pad after song ${at} keeps its own key, ${key}, and ${song.title} is now in ${wanted}.`,
+  );
 
   if (native.folder !== undefined && native.folder !== song.folder) {
     const nextSongs = songs.map((entry, index) => (index + 1 === position ? { ...kept, folder: native.folder!, title: songTitle(native.folder!) } : entry));
@@ -349,7 +354,7 @@ const MAX_NATURAL_SHIFT = 3;
 
 // The semitones from `from` to `to`, two keys of the same kind: the shortest, from 6 down to 5 up; or, with a
 // direction, up 1 to 11 or down 1 to 11. Two names of one key are 0.
-function shiftBetween(from: string, to: string, direction: 'up' | 'down' | undefined): number {
+function shiftBetween(from: string, to: string, direction: ShiftDirection | undefined): number {
   const [a, b] = [readKey(from), readKey(to)];
   if (a === undefined || b === undefined) throw new Error(`${from} or ${to} is not a key.`);
   const up = (((b.tonic - a.tonic) % 12) + 12) % 12;
@@ -360,49 +365,39 @@ function shiftBetween(from: string, to: string, direction: 'up' | 'down' | undef
 }
 
 // The library's own folder of the song in `key`: a folder whose name is the song's folder name with only its key token
-// changed, `<title>-<artist>-<key>-<bpm>bpm`, in a key that is `key` (sameKey). The song's own folder when it is in that
-// key; none when the library has no such folder; a problem when the library cannot be listed or holds two.
-async function nativeFolder(recipe: SetRecipe, folder: string, key: string): Promise<{ ok: true; folder?: string } | { ok: false; problem: string }> {
-  const name = SONG_FOLDER.exec(folder);
-  if (name === null) return { ok: true };
-  if (sameKey(name[2], key)) return { ok: true, folder };
-  const folders = await songFolders({ library: recipe.library, pads: recipe.pads });
-  if (folders === undefined) return { ok: false, problem: unreadableLibrary(recipe.library) };
+// changed (songFolderParts), the same title, artist and BPM, in a key that is `key` (sameKey). Another BPM is another
+// arrangement, not the song in another key. The song's own folder when it is in that key; none when the library has no
+// such folder; a problem when the library cannot be listed or holds two.
+async function nativeFolder(library: LibraryFolders, folder: string, key: string): Promise<{ ok: true; folder?: string } | { ok: false; problem: string }> {
+  const parts = songFolderParts(folder);
+  if (parts === undefined) return { ok: true };
+  if (sameKey(parts.key, key)) return { ok: true, folder };
+  const folders = await songFolders(library);
+  if (folders === undefined) return { ok: false, problem: unreadableLibrary(library.library) };
+  const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
   const found = folders.filter((candidate) => {
-    const other = SONG_FOLDER.exec(candidate);
-    return other !== null && other[1]!.toLowerCase() === name[1]!.toLowerCase() && sameKey(other[2], key);
+    const other = songFolderParts(candidate);
+    return other !== undefined && same(other.name, parts.name) && same(other.bpm, parts.bpm) && sameKey(other.key, key);
   });
   if (found.length > 1) return { ok: false, problem: `The library holds ${found.length} folders of ${songTitle(folder)} in ${key}; keep one:${listed(found)}` };
   return { ok: true, ...(found[0] === undefined ? {} : { folder: found[0] }) };
 }
 
-// A song folder's name, `<title>-<artist>-<key>-<bpm>bpm`, split into what comes before its key, its key, and its BPM.
-const SONG_FOLDER = /^(.*)-([^-]+)-(\d+(?:\.\d+)?bpm)$/i;
-
-// What a --key edit says about each pad with a key of its own next to the song: the pad before it, and after the last
-// song its own pad, keep their keys.
-function keptPadKeys(transitions: Partial<Record<number, Transition>>, count: number, position: number, now: string): string[] {
-  const pads = [position - 1, ...(position === count ? [position] : [])].flatMap((at) => {
-    const pad = transitions[at];
-    return pad?.type === 'pad' && pad.key !== undefined ? [`The pad after song ${at} keeps its own key, ${pad.key}, and ${now}.`] : [];
+function padKeyWarnings(transitions: Partial<Record<number, Transition>>, songs: { title: string }[], position: number, swap = false): string[] {
+  return typedPads(transitions, position, swap && position === songs.length).map(({ at, key }) => {
+    if (at === position) return `The pad after song ${at} keeps its own key, ${key}, and now follows ${songs[position - 1]!.title}.`;
+    const next = songs[position - 1];
+    return `The pad after song ${at} keeps its own key, ${key}, and now ${next === undefined ? 'ends the set' : `leads into ${next.title}`}.`;
   });
-  return pads;
 }
 
-function padKeyWarnings(transitions: Partial<Record<number, Transition>>, songs: { title: string }[], position: number, swap = false): string[] {
-  const warnings: string[] = [];
-  const pad = transitions[position - 1];
-  if (pad?.type === 'pad' && pad.key !== undefined) {
-    const next = songs[position - 1];
-    warnings.push(`The pad after song ${position - 1} keeps its own key, ${pad.key}, and now ${next === undefined ? 'ends the set' : `leads into ${next.title}`}.`);
-  }
-  if (swap && position === songs.length) {
-    const trailing = transitions[position];
-    if (trailing?.type === 'pad' && trailing.key !== undefined) {
-      warnings.push(`The pad after song ${position} keeps its own key, ${trailing.key}, and now follows ${songs[position - 1]!.title}.`);
-    }
-  }
-  return warnings;
+// The pads with a key of their own next to song `position` that an edit of it leaves in their own key: the pad before
+// it, and, with `trailing`, its own pad after it, which only the last song has.
+function typedPads(transitions: Partial<Record<number, Transition>>, position: number, trailing: boolean): { at: number; key: string }[] {
+  return [position - 1, ...(trailing ? [position] : [])].flatMap((at) => {
+    const pad = transitions[at];
+    return pad?.type === 'pad' && pad.key !== undefined ? [{ at, key: pad.key }] : [];
+  });
 }
 
 type PlacedSet = { transitions: Partial<Record<number, Transition>>; count: number };

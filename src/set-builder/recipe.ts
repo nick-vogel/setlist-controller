@@ -374,13 +374,22 @@ export function stemMapParts(value: unknown, displayName?: string): StemMapParts
   }
   const map = Object.fromEntries(entries);
   if (unpitched === undefined) return { groups: map };
-  const named = displayName ?? 'config/stem-map.json';
   if (!Array.isArray(unpitched) || !unpitched.every((name): name is string => typeof name === 'string')) {
-    throw new Error(`${named} lists ${UNPITCHED} as something other than a list of names. Put the groups and stems in brackets: "${UNPITCHED}": ["DRUMS"].`);
+    throw new Error(
+      displayName === undefined
+        ? 'config/stem-map.json lists _unpitched as something other than a list of names. Put the groups and stems in brackets: "_unpitched": ["DRUMS"].'
+        : `${displayName} lists _unpitched as something other than a list of names. Put the groups and stems in brackets: "_unpitched": ["DRUMS"].`,
+    );
   }
   const known = new Set([...Object.keys(map), ...Object.values(map).flat()]);
   const unknown = unpitched.find((name) => !known.has(name));
-  if (unknown !== undefined) throw new Error(`${named} lists "${unknown}" under ${UNPITCHED}, which is no group and no stem of the map.`);
+  if (unknown !== undefined) {
+    throw new Error(
+      displayName === undefined
+        ? `config/stem-map.json lists "${unknown}" under _unpitched, which is no group and no stem of the map.`
+        : `${displayName} lists "${unknown}" under _unpitched, which is no group and no stem of the map.`,
+    );
+  }
   return { groups: map, unpitched };
 }
 

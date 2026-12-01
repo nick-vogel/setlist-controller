@@ -95,7 +95,6 @@ export type SongSummary = {
   meter: string;
   // The transition after the song, on every song but the last, and on the last song when a pad follows it.
   transition?: SummaryTransition;
-  // The song's pitch shift, when it has one.
   shift?: Transposition;
 };
 

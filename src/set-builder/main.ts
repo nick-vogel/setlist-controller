@@ -8,7 +8,7 @@ import { SET_MANIFEST_FILE } from '../shared/set-manifest.ts';
 import { DEV_CONNECTIONS_FILE, PRODUCTION_CONNECTIONS_FILE } from '../shared/setup.ts';
 import { valueOf } from './als.ts';
 import { buildSet, setFolder, setName, setProblems, type SongSummary, type StemMap, type SummaryTransition, type Transition } from './build-set.ts';
-import { editSet, EDIT_USAGE, LIGHTS_UNRECORDED, type EditAction } from './edit-set.ts';
+import { editSet, EDIT_USAGE, LIGHTS_UNRECORDED, type EditAction, type ShiftDirection } from './edit-set.ts';
 import { matchSongs, TEMPLATE_FOLDER } from './library.ts';
 import { EOS_LIMITS, type EosLimits } from './eos.ts';
 import { lightsStep } from './lights.ts';
@@ -327,7 +327,7 @@ async function parseEditArgs(args: string[]): Promise<{ folder: string; action: 
   let date: string | undefined;
   let editOutputRoot: string | undefined;
   let folderArg: string | undefined;
-  let direction: 'up' | 'down' | undefined;
+  let direction: ShiftDirection | undefined;
   let directions = 0;
 
   const setAction = (next: EditAction) => {

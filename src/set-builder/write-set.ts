@@ -26,7 +26,7 @@ export function writeSet(
   stemMap: StemMap,
   place: SetPlace,
   pads: Record<number, PadFile>,
-  unpitched: readonly string[] = [],
+  unpitched: readonly string[],
 ): void {
   const liveSet = child(set.root, 'LiveSet');
   const tempo = stitch(placed, 'Tempo');
@@ -89,11 +89,14 @@ function placeClips(
   }
 }
 
-// Live's warp mode number for Complex Pro, the mode that keeps a voice's or an instrument's formants as it transposes.
+// The WarpMode value for Complex Pro, the mode that keeps a voice's or an instrument's formants as it transposes. The Live
+// Object Model numbers a clip's warp_mode Beats 0, Tones 1, Texture 2, Re-Pitch 3, Complex 4, REX 5, Complex Pro 6
+// (https://docs.cycling74.com/apiref/lom/clip/, read 2026-12-01). That the .als WarpMode uses the same numbers is
+// assumed: Nick's check in Live on setlist-controller#14 confirms it.
 export const COMPLEX_PRO = '6';
 
-// The clip, placed in the set and unwarped, warped in Complex Pro and transposed by `semitones`, playing the audio it
-// played unwarped, from the same second to the same second, beat for beat. An unwarped clip plays its file in real time
+// The clip, placed in the set and unwarped, warped in Complex Pro and transposed by `semitones`, with warp markers that
+// map its start and end to the seconds of the file it started and ended on unwarped. An unwarped clip plays its file in real time
 // whatever the set's tempo, so its warp markers follow the set's own tempo map (`tempo`, its main-track events): one at
 // the clip's start, on the second it started on (its LoopStart, in seconds while it is unwarped), one at each tempo event
 // inside it, one on each beat of a tempo ramp inside it, since Live plays a straight line between two markers at one
