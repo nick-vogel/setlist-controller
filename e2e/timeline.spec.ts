@@ -381,7 +381,8 @@ test('a Timeline view that fails shows its error and keeps the way back to Setli
 
   await switcher.getByRole('button', { name: 'Timeline' }).click();
   await expect(page.locator('.timeline-failed[role="alert"]')).toBeVisible();
-  await expect(page.locator('.timeline-failed')).not.toBeEmpty();
+  // The error itself shows, not only a panel: the message is this test's own, not the page's copy.
+  await expect(page.locator('.timeline-failed-error')).toContainText('ResizeObserver fails in this test');
   await expect(switcher.getByRole('button', { name: 'Timeline' })).toHaveAttribute('aria-pressed', 'true');
 
   await switcher.getByRole('button', { name: 'Setlist' }).click();
@@ -398,8 +399,9 @@ test('a Timeline view that fails shows its error and keeps the way back to Setli
   await expect(page.getByRole('button', { name: 'Stop Hold to stop' })).toBeVisible();
 });
 
-// Safari before iPadOS 15.4 has no Array.prototype.at. The Timeline view draws there as anywhere.
-test('the Timeline view draws on a Safari with no Array.prototype.at', async ({ page }) => {
+// Safari before iPadOS 15.4 has no Array.prototype.at. Both projects delete it, so this covers that
+// one API and no other a Safari of that age lacks; the lint rule in eslint.config.js keeps it out.
+test('the Timeline view draws in a browser with no Array.prototype.at', async ({ page }) => {
   await page.addInitScript(() => {
     delete (Array.prototype as { at?: unknown }).at;
   });
