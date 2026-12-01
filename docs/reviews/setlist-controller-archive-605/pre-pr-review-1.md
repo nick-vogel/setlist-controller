@@ -121,3 +121,26 @@ tests added: 8 (6 in `test/metronome.test.ts` including 3 `it.each` press varian
 
 ## Verdict
 **Ready with follow-ups** — zero CRITICAL, HIGH, or MEDIUM findings. The `#605` runtime implementation (`3c3e4b8`) and its test suite (`test/metronome.test.ts`) are complete and verified. The two LOW findings (`metronomeStep` when Live's metronome starts already on, and two stale contract-check doc/comment sentences) are quick fixes you can apply via `/pr-review-remediate` before opening the PR or ship as follow-ups; no merge-blocking defects were found.
+
+## Remediation — 2026-11-30
+Remediation scope: Nick opted in to the LOW findings ("Only if they need to be fixed", on the same policy for #569): finding 1 proves nothing on a metronome that starts on, and finding 2 is comments that no longer match the code.
+
+| Finding | Commit | Proof | Comments added | Verify verdict |
+| --- | --- | --- | --- | --- |
+| 1 (LOW) | `0b7b1d7` pre-PR review 1 finding 1: the contract's metronome step proves the set when the metronome starts on | red→green: `pnpm exec vitest run test/contract.test.ts -t "metronome"` (the two tests for a metronome that starts on failed before the fix) | 1 (why a metronome that is on goes off first) | proved by execution |
+| 2 (LOW) | `9015b7f` pre-PR review 1 finding 2: the contract check's docs and comments name the metronome | prose, verified by reading the code each entry describes | 0 | n/a |
+
+Finding 2's commit also carries the code review's comment items on the same lines: the step title, a `ControllerOutput` comment that restated `metronomeOn`, and the test helper renamed to `metronomeAndStarts`.
+
+Preserve suites after the round: `pnpm lint`, `pnpm typecheck`, `pnpm test` (119 files, 3669 passed, 5 skipped), `pnpm build`, `pnpm exec playwright test` (236 passed).
+
+Decision recorded on setlist-controller-archive#605 during the code review: only a start from the controller counts as the first press, so a start at the laptop leaves the metronome due.
+
+### Known regressions, deferred
+- None.
+
+### Rework briefs
+- None.
+
+## Approach decisions
+- A contract step that sets a Live property proves the set by a change it can read back: a value that may already hold goes to the other value first. Mirrors the track volume step, which sets a probe value no track starts at.
