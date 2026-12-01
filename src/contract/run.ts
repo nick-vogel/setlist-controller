@@ -224,8 +224,8 @@ function session(socket: Socket, target: Target, signal?: AbortSignal) {
     waitFor,
     waitForMidBar,
     msUntil,
-    // Each run leaves Live stopped, with the loop off, the test set's brace and every volume as it
-    // found it. A run that fails after it started playing sends the stop it never reached, turns the
+    // Each run leaves Live stopped, with the loop off, the test set's brace, every volume and the
+    // metronome as it found them. A run that fails after it started playing sends the stop it never reached, turns the
     // loop off, and puts the brace back. One that fails while it has a volume or the metronome
     // changed sets it back.
     started: false,
@@ -402,7 +402,7 @@ async function trackVolumesStep(run: Session): Promise<void> {
 // The metronome the controller turns on before the first start after a set loads: read it, turn it
 // on, read it back, and set it back as it was.
 async function metronomeStep(run: Session): Promise<void> {
-  const current = run.begin('metronome', "Turn Live's metronome on");
+  const current = run.begin('metronome', "Read the metronome, turn it on and set it back");
   const read = async () => {
     const sentAt = run.now();
     run.send(abletonosc.getMetronome());

@@ -34,8 +34,7 @@ const PRESSES = [
   { press: 'Count in', command: { kind: 'count-in', song: 1, section: 2 }, sends: START },
 ] as const;
 
-// The metronome sets and transport starts Live received, in order.
-const starts = () => (rig?.live.received ?? []).filter(({ address }) => address === METRONOME || address === START || address === CONTINUE).map(({ address, args }) => ({ address, args }));
+const metronomeAndStarts = () => (rig?.live.received ?? []).filter(({ address }) => address === METRONOME || address === START || address === CONTINUE).map(({ address, args }) => ({ address, args }));
 
 async function stoppedRig() {
   rig = await startRig(SET, { playing: false, position: 26 });
@@ -44,7 +43,6 @@ async function stoppedRig() {
   return leader;
 }
 
-// Presses Play, waits for Live to report playing, then stops Live and waits for the stop.
 async function playThenStop(leader: Client) {
   const from = leader.received.length;
   leader.send({ kind: 'play' });
@@ -60,7 +58,7 @@ describe("Live's metronome", () => {
     leader.send(command);
     await vi.waitFor(() => expect(rig?.received(sends)).toHaveLength(1));
 
-    expect(starts()).toEqual([
+    expect(metronomeAndStarts()).toEqual([
       { address: METRONOME, args: [1] },
       { address: sends, args: [] },
     ]);
@@ -91,7 +89,7 @@ describe("Live's metronome", () => {
     leader.send({ kind: 'play' });
     await vi.waitFor(() => expect(rig?.received(CONTINUE)).toHaveLength(2));
 
-    expect(starts().slice(2)).toEqual([
+    expect(metronomeAndStarts().slice(2)).toEqual([
       { address: METRONOME, args: [1] },
       { address: CONTINUE, args: [] },
     ]);
@@ -112,7 +110,7 @@ describe("Live's metronome", () => {
     leader.send({ kind: 'play' });
     await vi.waitFor(() => expect(rig?.received(CONTINUE)).toHaveLength(1));
 
-    expect(starts()).toEqual([
+    expect(metronomeAndStarts()).toEqual([
       { address: METRONOME, args: [1] },
       { address: CONTINUE, args: [] },
     ]);

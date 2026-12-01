@@ -78,7 +78,6 @@ export type ControllerOutput = {
   // Asks Live to loop from start for length beats.
   loopOn(start: number, length: number): void;
   loopOff(): void;
-  // Turns Live's metronome on.
   metronomeOn(): void;
   // Asks Live for its cue points, which come back as a cue-points event.
   requestCuePoints(): void;
