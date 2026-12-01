@@ -7,5 +7,6 @@
   "VOX": ["BGVS", "BGVS 1", "BGVS 2", "Alto", "Tenor", "Choir", "Choir 1", "Choir 2", "Oohs"],
   "OTHER": ["Loop", "Synth Loop", "FX", "Vox FX", "Aux Drums", "Shaker", "Synth FX"],
   "GUIDE": ["Guide"],
-  "MT CLICK": ["Click Track"]
+  "MT CLICK": ["Click Track"],
+  "_unpitched": ["DRUMS", "GUIDE", "MT CLICK", "Shaker", "Aux Drums"]
 }

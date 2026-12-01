@@ -1,5 +1,6 @@
 import { stat } from 'node:fs/promises';
 import { join, posix } from 'node:path';
+import type { Transposition } from './build-set.ts';
 import { byTime, child, childElements, parseAls, readAlsXml, rootAttributes, valueOf, type Element } from './als.ts';
 
 // A song is a MultiTracks Live 12 set, `MultiTrack.als`, in its own folder of the library. Every stem is an
@@ -21,6 +22,9 @@ export type Song = {
   locators: Element[];
   // The latest clip end, in beats.
   audioEnd: number;
+  // The pitch shift the build plays the song with, when it has one (BuildOptions.transpositions). Never read from the
+  // library.
+  shift?: Transposition;
 };
 
 // A song as read, with its problems: its content the builder does not handle, then a song with no locators, then each

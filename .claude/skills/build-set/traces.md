@@ -5183,6 +5183,12 @@ Reason: a fix line for a build problem, which no trace runs into; test/build-set
 Sentence: Nick fixes `config/stem-map.json` in this repo; for a group whose stems are no list, the line gives the bracket form to write.
 Reason: fix advice for a build problem: what Nick changes in the library, the template, the stem map or the pads folder, and no listing, command or question depends on it
 
+Sentence: `config/stem-map.json lists _unpitched as something other than a list of names. Put the groups and stems in brackets: "_unpitched": ["DRUMS"].` or `config/stem-map.json lists "<name>" under _unpitched, which is no group and no stem of the map.`: the `_unpitched` list, which names the groups and stems a pitch shift by the edit mode's --key never touches, is not a list in brackets, or names something the map does not hold, such as a misspelt group.
+Reason: a fix line for a build problem, which no trace runs into; test/build-set-skill-quotes.test.ts checks the line it quotes
+
+Sentence: Nick fixes the list in `config/stem-map.json`, so each name in it is a group or a stem of the map.
+Reason: fix advice for a build problem: what Nick changes in the library, the template, the stem map or the pads folder, and no listing, command or question depends on it
+
 Sentence: `The template has a group and a single track named "<name>".` or `The template has more than one <group or single track> named "<name>".`: two of the template's tracks share one name, so the stem map cannot say which one a stem plays in.
 Reason: a fix line for a build problem, which no trace runs into; test/build-set-skill-quotes.test.ts checks the line it quotes
 

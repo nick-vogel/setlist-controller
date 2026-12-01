@@ -5,6 +5,7 @@ import { basename, dirname, join, relative, resolve } from 'node:path';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import { parseXml, XmlElement } from '@rgrove/parse-xml';
 import { setName } from '../src/set-builder/build-set.ts';
+import { stemMapShape } from '../src/set-builder/recipe.ts';
 
 // The set builder's test harness. Every test works in its own folder under the git-ignored dist/, inside
 // the worktree, never in the system temp folder or the home folder. It reads built sets back with
@@ -143,8 +144,9 @@ export function libraryFile(workspace: Workspace, song: string, file: string): s
   return join(workspace.library, song, 'MultiTracks', file);
 }
 
+// The stem map's groups, its unpitched list left out (stemMapShape), as a build by song names reads them.
 export async function readStemMap(): Promise<Record<string, string[]>> {
-  return JSON.parse(await readFile(STEM_MAP_PATH, 'utf8')) as Record<string, string[]>;
+  return stemMapShape(JSON.parse(await readFile(STEM_MAP_PATH, 'utf8')));
 }
 
 // Variant inputs, derived from the committed fixtures inside a workspace.

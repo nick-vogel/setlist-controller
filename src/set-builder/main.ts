@@ -8,7 +8,7 @@ import { SET_MANIFEST_FILE } from '../shared/set-manifest.ts';
 import { DEV_CONNECTIONS_FILE, PRODUCTION_CONNECTIONS_FILE } from '../shared/setup.ts';
 import { valueOf } from './als.ts';
 import { buildSet, setFolder, setName, setProblems, type SongSummary, type StemMap, type SummaryTransition, type Transition } from './build-set.ts';
-import { editSet, EDIT_USAGE, LIGHTS_UNRECORDED, type EditAction } from './edit-set.ts';
+import { editSet, EDIT_USAGE, LIGHTS_UNRECORDED, type EditAction, type ShiftDirection } from './edit-set.ts';
 import { matchSongs, TEMPLATE_FOLDER } from './library.ts';
 import { EOS_LIMITS, type EosLimits } from './eos.ts';
 import { lightsStep } from './lights.ts';
@@ -42,7 +42,7 @@ const USAGE = `Usage:
   pnpm build-set --skeleton <song> [<song> ...] [--library <folder>] [--pads <folder>]
   pnpm build-set --plan --skeleton [--service-type <name or id>] [--plan-id <id>] [--skip <n> ...] [--date YYYY-MM-DD] [--library <folder>] [--pads <folder>]
   pnpm build-set --lights [--date YYYY-MM-DD] [--output-root <folder>] [--show-folder <folder>] [--connections-config <path> | --dev] [--playlist <name>]
-  pnpm build-set edit [<set folder>] [--date YYYY-MM-DD] [--output-root <folder>] (--swap <song> <replacement> | --add <song> [--at <pos>] | --drop <song>)
+  pnpm build-set edit [<set folder>] [--date YYYY-MM-DD] [--output-root <folder>] (--swap <song> <replacement> | --add <song> [--at <pos>] | --drop <song> | --key <song> <new key> [--up | --down])
 
 Name the songs in service order. A song is any part of its folder name in the library, in any letter case, that
 names that one folder: "grace" for "This Is Amazing Grace-The Ascension-D-98.00bpm". A song's whole folder name, in
@@ -327,9 +327,11 @@ async function parseEditArgs(args: string[]): Promise<{ folder: string; action: 
   let date: string | undefined;
   let editOutputRoot: string | undefined;
   let folderArg: string | undefined;
+  let direction: ShiftDirection | undefined;
+  let directions = 0;
 
   const setAction = (next: EditAction) => {
-    if (action !== undefined) editUsage('Give one edit action per command: --swap, --add, or --drop.');
+    if (action !== undefined) editUsage('Give one edit action per command: --swap, --add, --drop, or --key.');
     action = next;
   };
 
@@ -349,6 +351,18 @@ async function parseEditArgs(args: string[]): Promise<{ folder: string; action: 
       }
       setAction({ kind: 'swap', song, replacement });
       i += 2;
+    } else if (token === '--key') {
+      const song = args[i + 1];
+      const key = args[i + 2];
+      if (song === undefined || song.startsWith('--') || key === undefined || key.startsWith('--')) {
+        editUsage('--key requires two arguments: --key <song> <new key>.');
+      }
+      if (!isKey(key)) editUsage(`--key ${song} ${key}: "${key}" is not a key. ${KEY_GRAMMAR}`);
+      setAction({ kind: 'key', song, key });
+      i += 2;
+    } else if (token === '--up' || token === '--down') {
+      direction = token === '--up' ? 'up' : 'down';
+      directions += 1;
     } else if (token === '--add' || token.startsWith('--add=')) {
       const song = token === '--add' ? nextArg(++i, '--add') : token.slice('--add='.length);
       if (song === '') editUsage('--add requires a song name.');
@@ -373,7 +387,12 @@ async function parseEditArgs(args: string[]): Promise<{ folder: string; action: 
     }
   }
 
-  if (action === undefined) editUsage('Give one edit action: --swap <song> <replacement>, --add <song> [--at <pos>], or --drop <song>.');
+  if (action === undefined) editUsage('Give one edit action: --swap <song> <replacement>, --add <song> [--at <pos>], --drop <song>, or --key <song> <new key>.');
+  if (directions > 1) editUsage('Give --up or --down, not both.');
+  if (direction !== undefined) {
+    if (action.kind !== 'key') editUsage('--up and --down can only be used with --key.');
+    action = { ...action, direction };
+  }
   if (atRaw !== undefined) {
     if (action.kind !== 'add') editUsage('--at can only be used with --add.');
     if (!/^[1-9]\d*$/.test(atRaw)) editUsage(`--at must be a positive whole number, not "${atRaw}".`);
@@ -926,8 +945,15 @@ function stemMapFile(): Promise<StemMap> {
 // then a plan build's warnings, and last the set's path, to check before opening the set in Live. A song's number is its
 // plan number on a plan build (numbers), and its position in the set otherwise.
 function summary(date: string, songs: SongSummary[], warnings: string[], setPath: string, numbers?: number[]): string {
-  const lines = songs.map(({ title, startBar, tempo, meter, transition }, index) =>
-    [`${numbers?.[index] ?? index + 1}. ${title}`, `bar ${startBar}`, `${tempo} BPM`, meter, ...(transition ? [transitionName(transition)] : [])].join('  '),
+  const lines = songs.map(({ title, startBar, tempo, meter, transition, shift }, index) =>
+    [
+      `${numbers?.[index] ?? index + 1}. ${title}`,
+      `bar ${startBar}`,
+      `${tempo} BPM`,
+      meter,
+      ...(transition ? [transitionName(transition)] : []),
+      ...(shift ? [`in ${shift.key} (${shift.semitones > 0 ? 'up' : 'down'} ${Math.abs(shift.semitones)})`] : []),
+    ].join('  '),
   );
   return [setName(date), ...lines, ...warnings, setPath].join('\n');
 }

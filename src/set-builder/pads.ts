@@ -39,10 +39,18 @@ export function padProjectFile(pad: PadFile): string {
   return `Songs/_pads/${pad.name}`;
 }
 
-// A song's key, from its folder name, `<title>-<artist>-<key>-<bpm>bpm`: the token before the BPM, so
+// A song's folder name, `<title>-<artist>-<key>-<bpm>bpm`, in its three parts: what comes before the key, the key token
+// as written, and the BPM token, so `Goodness of God-Victory-A-63.00bpm` is `Goodness of God-Victory`, `A` and
+// `63.00bpm`. Undefined when the name does not end on a key token and a BPM token.
+export function songFolderParts(folder: string): { name: string; key: string; bpm: string } | undefined {
+  const [, name, key, bpm] = /^(.*)-([^-]+)-(\d+(?:\.\d+)?bpm)$/i.exec(folder) ?? [];
+  return name === undefined || key === undefined || bpm === undefined ? undefined : { name, key, bpm };
+}
+
+// A song's key, from its folder name (songFolderParts): the token before the BPM, so
 // `Goodness of God-Victory-A-63.00bpm` is in A. Undefined when the name has no such token.
 export function songKey(folder: string): string | undefined {
-  return /-([^-]+)-\d+(?:\.\d+)?bpm$/i.exec(folder)?.[1]?.trim() || undefined;
+  return songFolderParts(folder)?.key.trim() || undefined;
 }
 
 // A key, as a pad is asked to play in and a song's folder name writes it, is a note name: a letter A to G, then
@@ -129,6 +137,7 @@ function padKey(position: number, transition: PadTransition, service: (Song | un
   // The song after the pad, at index `position` since positions count from 1; after the last song, the song itself.
   const song = position === service.length ? service[position - 1] : service[position];
   if (!song) return undefined;
+  if (song.shift !== undefined) return { ok: true, key: song.shift.key, from: `${song.folder} shifted to ${song.shift.key}` };
   const reading = songNoteKey(song.folder);
   if (reading.ok) return { ok: true, key: reading.key, from: song.folder };
   if (reading.written === undefined) return { ok: false, problem: `${song.folder}: the folder name has no key before its BPM, which the pad after song ${number} is played in.` };
