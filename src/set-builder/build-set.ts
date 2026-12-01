@@ -249,7 +249,7 @@ async function readInputs(options: CheckOptions): Promise<{ problems: string[]; 
 
 // A pitch shift needs the stem map's unpitched list: without it, every stem would shift, the click and the guide too.
 function shiftProblems(songs: Song[], unpitched: string[] | undefined): string[] {
-  if (unpitched !== undefined) return [];
+  if (unpitched !== undefined && unpitched.length > 0) return [];
   return [...new Set(songs.filter((song) => song.shift !== undefined).map((song) => song.title))].map(
     (title) => `The stem map marks no unpitched stems with "_unpitched", so a pitch shift of ${title} would shift its click and guide too.`,
   );

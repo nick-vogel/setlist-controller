@@ -426,10 +426,13 @@ describe('build-set edit --key', { timeout: 30_000 }, () => {
     }
   }, 30_000);
 
-  it('refuses a pitch shift when the stem map marks no unpitched stems, since the click and guide would shift too', async () => {
+  it.each([
+    ['has no _unpitched list', {}],
+    ['has an empty _unpitched list', { unpitched: [] }],
+  ])('refuses a pitch shift when the stem map %s, since the click and guide would shift too', async (_label, unpitched) => {
     const workspace = await createWorkspace();
     const groups = await readStemMap();
-    const built = await buildSet({ library: workspace.library, template: workspace.template, stemMap: groups, songs: ['grace', 'goodness'], date: DATE, outputRoot: workspace.outputRoot });
+    const built = await buildSet({ library: workspace.library, template: workspace.template, stemMap: groups, ...unpitched, songs: ['grace', 'goodness'], date: DATE, outputRoot: workspace.outputRoot });
     expect(built.ok).toBe(true);
     const folder = projectFolder(workspace);
     const before = await snapshotFolder(folder);
