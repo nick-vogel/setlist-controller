@@ -115,7 +115,6 @@ function effectiveSongEnd(
   if (song.end !== null) return song.end;
   const firstStart = song.sections[0]?.time ?? 0;
   if (nextSongStart !== null && nextSongStart > firstStart + EPSILON) return nextSongStart;
-  // Indexed, not .at(-1): Safari before iPadOS 15.4 has no Array.prototype.at.
   const lastSection = song.sections[song.sections.length - 1];
   const lastStart = lastSection?.time ?? firstStart;
   const minEnd = lastStart + OPEN_END_MIN_BARS * beatsPerBar;
