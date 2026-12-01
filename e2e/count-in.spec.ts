@@ -37,7 +37,7 @@ const countIn = (page: Page, title: string) => song(page, title).locator('button
 const topCountIn = (page: Page) => page.locator('section.transport button.count-in');
 // The transport row's Play from start, beside the top Count in, for the song the playhead is in.
 const topPlayFromStart = (page: Page) => page.locator('section.transport button.play-from-start');
-// The transport row's Previous song and Next song, after the top Play from start.
+// The transport row's Previous song and Next song, after Play.
 const previousSong = (page: Page) => page.locator('section.transport button.song-step').filter({ hasText: /^Previous song$/ });
 const nextSong = (page: Page) => page.locator('section.transport button.song-step').filter({ hasText: /^Next song$/ });
 // The tap targets' labels: the sections of the song the playhead is in.
