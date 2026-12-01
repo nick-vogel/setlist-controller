@@ -262,3 +262,30 @@ Tests added: 14 (5 in `test/pages.test.ts`, 7 in `test/transport.test.ts`, 2 in 
 ## Verdict
 
 **Not ready to open a PR as-is.** Gate before opening the PR: fix **Findings 1, 2, and 3 (MEDIUM)** — each proved by execution — and sweep **Finding 4 (LOW, Comment hygiene)**. No CRITICAL or HIGH issues were found.
+
+## Remediation — 2026-11-30
+| Finding | Commit | Proof | Comments added | Verify verdict |
+| --- | --- | --- | --- | --- |
+| 2 (MEDIUM) | `dbe42b6` pre-PR review 1 finding 2: Play no longer resumes Live under a count-in waiting for its start | red→green: `pnpm exec vitest run test/pages.test.ts test/count-in.test.ts -t "count-in before Live starts\|Play during a count-in"` | 1 (the fence's ordering) | fixed (pr-review-finder) |
+| 1 (MEDIUM) | `5ca130b` pre-PR review 1 finding 1: a Play the server ignores no longer turns a waiting Play from start into a jump | red→green: `pnpm exec vitest run test/cue-causes.test.ts -t "Play the server ignores"` | 3 (the guard mirrors the controller; the rig's plain send; the fence's ordering) | fixed (pr-review-finder) |
+| 3 (MEDIUM) | `c71580e` pre-PR review 1 finding 3: the test that Play does nothing while Live is not connected can now fail | red→green: with `&& command.kind !== 'play'` added to the connection guard in `src/server/playback-controller.ts`, `pnpm exec vitest run test/transport.test.ts -t "does nothing while Live is not connected"` fails 3 of 3; restored, it passes 3 of 3 | 2 (why fake Live holds replies; the fence's ordering) | proved by execution |
+| 4 (LOW) | — deferred | — | — | LOW tail, not worked this round |
+
+Preserve suites after the round: `pnpm lint`, `pnpm typecheck`, `pnpm test` (118 files, 3656 passed, 5 skipped), `pnpm build`, `pnpm exec playwright test e2e/play.spec.ts e2e/count-in.spec.ts` (16 passed).
+
+Placement: finding 2's server test is in `test/count-in.test.ts`, not `test/transport.test.ts` as the brief named, because only the count-in tests' set has a Count Off. One test covers both the held and the lost start, since both reach the controller as the same state.
+
+Finding 3 departs from the brief's fence. The brief's `leader.flush()` then a probe still passed with the guard removed: `flush` waits only for a WebSocket pong, which can return before the server handles the play. The fence is a Safe Mode change on the same connection, whose snapshot proves the play was handled, then the next probe.
+
+### Known regressions, deferred
+- None introduced by this round.
+
+### Open, found by the verify pass (present at `d25c133`, before this round)
+- Play pressed after a stopped Play from start (or a Count in to a song's top), before Live reports the start: the snapshot shows stopped with no count-in, so the controller sends `continue_playing` behind `start_playing`, and the cue tracker clears the pending Play from start, so the Count Off goes out with the cause `played-into`. Proved in a throwaway rig test with replies held. A fix needs a new snapshot state for a start sent but not reported, which neither finding briefed. Not verified: whether real Live resumes from the old stop point, and whether `played-into` costs Eos its song cue.
+
+### Rework briefs
+- None.
+
+## Approach decisions
+- Play is judged by one rule in three places: the controller ignores it unless Live is connected and stopped with no count-in held, the cue tracker skips it on the same state (mirrors `case 'count-in'` in `src/server/cues.ts`), and the button is disabled on the same state (mirrors `web/src/SongStepButton.tsx`).
+- A test that asserts the server sent Live nothing fences on a command on the same leader connection that changes the snapshot (Safe Mode while Live is not connected, a jump to song 2 while it is), never on `leader.flush()` alone.
