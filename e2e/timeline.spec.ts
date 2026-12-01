@@ -397,3 +397,15 @@ test('a Timeline view that fails shows its error and keeps the way back to Setli
   await expect(page.locator('.timeline-failed')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Stop Hold to stop' })).toBeVisible();
 });
+
+// Safari before iPadOS 15.4 has no Array.prototype.at. The Timeline view draws there as anywhere.
+test('the Timeline view draws on a Safari with no Array.prototype.at', async ({ page }) => {
+  await page.addInitScript(() => {
+    delete (Array.prototype as { at?: unknown }).at;
+  });
+  e2e = await startE2eRig({ playing: false, position: 8 }, MIXED_SET);
+  await page.goto(e2e.leaderUrl);
+  await switchToTimeline(page);
+  await expect(page.locator('.timeline-failed')).toHaveCount(0);
+  await expect(page.locator('.timeline-section')).toHaveCount(7);
+});

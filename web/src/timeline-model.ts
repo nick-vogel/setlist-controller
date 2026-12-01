@@ -115,7 +115,8 @@ function effectiveSongEnd(
   if (song.end !== null) return song.end;
   const firstStart = song.sections[0]?.time ?? 0;
   if (nextSongStart !== null && nextSongStart > firstStart + EPSILON) return nextSongStart;
-  const lastSection = song.sections.at(-1);
+  // Indexed, not .at(-1): Safari before iPadOS 15.4 has no Array.prototype.at.
+  const lastSection = song.sections[song.sections.length - 1];
   const lastStart = lastSection?.time ?? firstStart;
   const minEnd = lastStart + OPEN_END_MIN_BARS * beatsPerBar;
   if (position !== null && position >= lastStart - EPSILON) {
@@ -206,7 +207,7 @@ export function buildTimeline(
   const totalWidth = cursorX;
   const setEndBeat = cursorBeat;
   const firstBpb = songBounds[0]!.bpb;
-  const lastBpb = songBounds.at(-1)!.bpb;
+  const lastBpb = songBounds[songBounds.length - 1]!.bpb;
 
   const beatToX = (beat: number): number => {
     if (spans.length === 0) return 0;
