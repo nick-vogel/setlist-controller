@@ -1,6 +1,6 @@
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
-import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
+import { existsSync, readFileSync, realpathSync } from 'node:fs';
+import { cp, mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join, relative } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { appletSource, CANCEL_BUTTON, DEV_BUTTON, KEEP_RUNNING_BUTTON, PRODUCTION_BUTTON, STOP_BUTTON } from '../src/install/applet.ts';
@@ -207,6 +207,43 @@ describe.skipIf(process.platform !== 'darwin')('the install and uninstall script
     expect((await readdir(settings(rig.home))).sort()).toEqual(['com.nlvogel.setlist-controller.plist', 'connections-dev.json', 'connections.json']);
     expect(readFileSync(join(settings(rig.home), 'connections.json'), 'utf8')).toBe('the old default');
     expect(readFileSync(join(settings(rig.home), 'connections-dev.json'), 'utf8')).toBe('the Dev file');
+  });
+
+  // setlist-controller#44: the install ran in a lane worktree, so both job files and the app named it, and once the lane
+  // landed and its worktree went, the app could neither start nor stop the server. A scratch repository and a linked
+  // worktree of it, each holding the install files, with the real git, so the main checkout's install runs to the end.
+  it('refuses to install from a linked git worktree before it changes anything, naming the main checkout, and installs from the main checkout', async ({ onTestFinished }) => {
+    const rig = await fakeRig(onTestFinished, 'install-launcher');
+    // A git hook that runs the tests sets GIT_DIR and its kin, which would point every git here at this repository.
+    const env = Object.fromEntries(Object.entries(rig.env).filter(([name]) => !name.startsWith('GIT_')));
+    const git = (...args: string[]) => execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.com', '-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=/dev/null', ...args], { env, stdio: 'pipe' });
+    const main = join(rig.home, 'checkout');
+    const lane = join(rig.home, 'lane');
+    git('init', '-q', main);
+    git('-C', main, 'commit', '-q', '--allow-empty', '-m', 'start');
+    git('-C', main, 'worktree', 'add', '-q', lane);
+    for (const checkout of [main, lane]) {
+      await mkdir(join(checkout, 'scripts'), { recursive: true });
+      for (const file of ['scripts/install-launcher.sh', 'scripts/launcher-common.sh', 'src/install']) await cp(join(REPO_ROOT, file), join(checkout, file), { recursive: true });
+    }
+
+    const refused = spawnSync(join(lane, 'scripts/install-launcher.sh'), { env, cwd: rig.home, encoding: 'utf8' });
+
+    expect(refused.status).not.toBe(0);
+    expect(refused.stderr).toContain(realpathSync(main));
+    // No install, no build, no stop of a running job, and no job file or applet.
+    expect(await rig.recorded()).toEqual([]);
+    expect(existsSync(settings(rig.home))).toBe(false);
+    expect(existsSync(applet(rig.home))).toBe(false);
+
+    execFileSync(join(main, 'scripts/install-launcher.sh'), { env, cwd: rig.home, stdio: 'pipe' });
+
+    for (const connections of ['production', 'dev']) {
+      const job = plistJson(jobFile(rig.home, connections));
+      expect(realpathSync(job.WorkingDirectory as string), connections).toBe(realpathSync(main));
+    }
+    const source = execFileSync('/usr/bin/osadecompile', [join(applet(rig.home), 'Contents/Resources/Scripts/main.scpt')], { encoding: 'utf8' });
+    expect(source).toContain(`"${join(main, 'src/launcher/main.ts')}"`);
   });
 
   it('removes the job, the applet, both job files, the old job file and an old login agent on uninstall, and keeps the logs', async ({ onTestFinished }) => {

@@ -5,11 +5,12 @@ import type { TestContext } from 'vitest';
 export const REPO_ROOT = resolve(import.meta.dirname, '..');
 
 // A fake launchctl, open and pnpm, first on a command's PATH, so no test loads, starts or unloads a real launchd job,
-// opens a browser, or installs and builds. Each appends its arguments to the record. The fake launchctl keeps the job's
-// loaded state in a marker file that holds the job file it was loaded from: bootstrap writes it, bootout removes it, and
-// print answers from it. print shows the job file on a `path =` line after the `stdout path` and `stderr path` lines,
-// as launchctl print does, so a reader that matches any `path =` takes the wrong one. An environment variable makes each
-// fail the way the real one can, and FAKE_PRINT_NO_PATH makes print leave out the `path =` line.
+// opens a browser, or installs and builds, and a fake git beside them. Each but git appends its arguments to the
+// record. The fake launchctl keeps the job's loaded state in a marker file that holds the job file it was loaded from:
+// bootstrap writes it, bootout removes it, and print answers from it. print shows the job file on a `path =` line after
+// the `stdout path` and `stderr path` lines, as launchctl print does, so a reader that matches any `path =` takes the
+// wrong one. An environment variable makes each fail the way the real one can, and FAKE_PRINT_NO_PATH makes print leave
+// out the `path =` line.
 const FAKES = {
   launchctl: `#!/bin/bash
 echo "launchctl $*" >> "$FAKE_RECORD"
@@ -39,6 +40,17 @@ if [[ -n "\${FAKE_OPEN_ERROR:-}" ]]; then echo "$FAKE_OPEN_ERROR" >&2; exit 1; f
 `,
   pnpm: `#!/bin/bash
 echo "pnpm $*" >> "$FAKE_RECORD"
+`,
+  // The tests run from a lane worktree as often as from the main checkout, and the install script refuses a lane
+  // worktree (setlist-controller#44), so for the repository the tests run from, git answers the script's question as
+  // the main checkout does: its git folder is the common one. It records nothing. Any other question, and any other
+  // repository, goes to the real git next on PATH.
+  git: `#!/bin/bash
+if [[ "$1" == "-C" && "$2" == "$FAKE_REPO_ROOT" && "$3" == "rev-parse" ]]; then
+  printf '%s\n%s\n' "$FAKE_REPO_ROOT/.git" "$FAKE_REPO_ROOT/.git"
+  exit 0
+fi
+PATH="\${PATH#*:}" exec git "$@"
 `,
 };
 
@@ -71,7 +83,7 @@ export async function fakeRig(onTestFinished: TestContext['onTestFinished'], nam
   const record = join(folder, 'record');
   const loaded = join(folder, 'loaded');
   await writeFile(record, '');
-  const env: NodeJS.ProcessEnv = { ...process.env, HOME: home, PATH: `${bin}:${process.env.PATH ?? ''}`, FAKE_RECORD: record, FAKE_LOADED: loaded };
+  const env: NodeJS.ProcessEnv = { ...process.env, HOME: home, PATH: `${bin}:${process.env.PATH ?? ''}`, FAKE_RECORD: record, FAKE_LOADED: loaded, FAKE_REPO_ROOT: REPO_ROOT };
   delete env.SETLIST_NODE;
   return {
     home,
