@@ -122,9 +122,18 @@ describe('the server started with no --connections-config', () => {
 // service scorecard places each event in a service by it.
 const STAMP = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}([+-]\d{2}:\d{2})) /;
 
-// Each line opens with a stamp at the given offset, for a time between the two given, so a fixed or a UTC stamp fails.
+// The one kind of line that carries no time: a native library's own, written to the file descriptor past the server's
+// streams (docs/install.md). On Linux, as in CI, the MIDI library's ALSA prints one at every start, since there is no
+// sequencer. The playback Mac has none of these.
+const NATIVE_LINE = /^ALSA lib /;
+
+// Each line but a native library's opens with a stamp at the given offset, for a time between the two given, so a fixed
+// or a UTC stamp fails.
 function expectStamped(text: string, offset: string, from: number, to: number) {
-  const lines = text.trimEnd().split('\n');
+  const lines = text
+    .trimEnd()
+    .split('\n')
+    .filter((line) => !NATIVE_LINE.test(line));
   expect(lines.length).toBeGreaterThan(0);
   for (const line of lines) {
     const stamp = STAMP.exec(line);
