@@ -122,10 +122,11 @@ describe('the server started with no --connections-config', () => {
 // service scorecard places each event in a service by it.
 const STAMP = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}([+-]\d{2}:\d{2})) /;
 
-// The one kind of line that carries no time: a native library's own, written to the file descriptor past the server's
-// streams (docs/install.md). On Linux, as in CI, the MIDI library's ALSA prints one at every start, since there is no
-// sequencer. The playback Mac has none of these.
-const NATIVE_LINE = /^ALSA lib /;
+// The lines that carry no time: a native library's own, written to the file descriptor past the server's streams
+// (docs/install.md). On Linux, as in CI, there is no sequencer, so at every start ALSA prints one line and the MIDI
+// library's RtMidi prints another, each followed by a blank line, as on the Mac it wraps its warnings in blank lines. A
+// blank line the server writes carries the time, so an empty line can only be native.
+const NATIVE_LINE = /^(ALSA lib |Midi(In|Out)\w*::|$)/;
 
 // Each line but a native library's opens with a stamp at the given offset, for a time between the two given, so a fixed
 // or a UTC stamp fails.
