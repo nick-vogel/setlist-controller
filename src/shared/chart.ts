@@ -61,10 +61,10 @@ export function parseChart(text: string, keys: ChartKeys = {}): Chart {
       sections.push({ name: trimmed, lines: [] });
       continue;
     }
-    const current = sections.at(-1);
+    const current = sections[sections.length - 1];
     if (trimmed === '') {
       // A run of blank lines is one gap, and a section opens on none.
-      if (current && current.lines.length > 0 && current.lines.at(-1)?.kind !== 'blank') current.lines.push({ kind: 'blank' });
+      if (current && current.lines.length > 0 && current.lines[current.lines.length - 1]!.kind !== 'blank') current.lines.push({ kind: 'blank' });
       continue;
     }
     if (current === undefined || KEY_CHANGE.test(trimmed)) {
@@ -74,7 +74,7 @@ export function parseChart(text: string, keys: ChartKeys = {}): Chart {
     current.lines.push(chartLine(line, trimmed, chord));
   }
   // A section ends on no gap.
-  for (const section of sections) if (section.lines.at(-1)?.kind === 'blank') section.lines.pop();
+  for (const section of sections) if (section.lines[section.lines.length - 1]?.kind === 'blank') section.lines.pop();
   return { sections, dropped };
 }
 

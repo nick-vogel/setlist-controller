@@ -17,4 +17,16 @@ export default defineConfig(
     extends: [reactHooks.configs.flat.recommended],
     languageOptions: { globals: globals.browser },
   },
+  {
+    // The code the leader iPad and the band's phones run. Safari before iPadOS 15.4 has no
+    // Array.prototype.at, and a call to it blanked the leader page's Timeline view
+    // (setlist-controller#45).
+    files: ['web/**/*.{ts,tsx}', 'src/shared/**/*.ts'],
+    rules: {
+      'no-restricted-properties': [
+        'error',
+        { property: 'at', message: 'Index the array instead: Safari before iPadOS 15.4 has no Array.prototype.at.' },
+      ],
+    },
+  },
 );

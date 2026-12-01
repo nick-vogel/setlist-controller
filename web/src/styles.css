@@ -1591,6 +1591,15 @@ main.leader-page {
   margin-bottom: 0;
 }
 
+/* The error the Timeline view failed to draw on, under the Live not connected panel's title. */
+.timeline-failed-error {
+  margin: 0.5rem 0 0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.875rem;
+  color: #ccc;
+  overflow-wrap: anywhere;
+}
+
 .timeline-readout {
   flex: 1 1 18rem;
   min-width: 0;

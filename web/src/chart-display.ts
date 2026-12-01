@@ -14,8 +14,8 @@ export function displayLines(lines: readonly ChartLine[], display: Display): Cha
       const text = line.chunks.map((chunk) => chunk.text).join('');
       if (text.trim() !== '') kept.push({ kind: 'lyrics', chunks: [{ chord: null, text }] });
     } else if (line.kind === 'note') kept.push(line);
-    else if (kept.length > 0 && kept.at(-1)?.kind !== 'blank') kept.push(line);
+    else if (kept.length > 0 && kept[kept.length - 1]!.kind !== 'blank') kept.push(line);
   }
-  if (kept.at(-1)?.kind === 'blank') kept.pop();
+  if (kept[kept.length - 1]?.kind === 'blank') kept.pop();
   return kept;
 }
