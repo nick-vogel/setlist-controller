@@ -1,7 +1,7 @@
 import { createSocket, type Socket } from 'node:dgram';
 import { setTimeout as delay } from 'node:timers/promises';
 import * as abletonosc from '../shared/abletonosc.ts';
-import { CUE_POINTS, LISTENED_PROPERTIES, listenReply, PROBE, TRACK_DATA, TRACK_VOLUME, type OutMessage } from '../shared/abletonosc.ts';
+import { CUE_POINTS, LISTENED_PROPERTIES, listenReply, METRONOME, PROBE, TRACK_DATA, TRACK_VOLUME, type OutMessage } from '../shared/abletonosc.ts';
 import { decode, encode, type OscArgument, type OscOutArgument } from '../shared/osc.ts';
 import {
   BEATS_PER_BAR,
@@ -114,6 +114,7 @@ export async function runContractCheck({ target, bindHost, signal }: RunOptions)
       for (const message of abletonosc.loopBrace(TEST_SET_LOOP.start, TEST_SET_LOOP.length)) await run.flush(message);
     }
     for (const [track, volume] of run.savedVolumes) await run.flush(abletonosc.setTrackVolume(track, volume));
+    if (run.savedMetronome !== undefined) await run.flush(abletonosc.setMetronome(run.savedMetronome));
     await new Promise<void>((resolve) => socket.close(() => resolve()));
   }
   return run.record;
@@ -223,14 +224,17 @@ function session(socket: Socket, target: Target, signal?: AbortSignal) {
     waitFor,
     waitForMidBar,
     msUntil,
-    // Each run leaves Live stopped, with the loop off, the test set's brace and every volume as it
-    // found it. A run that fails after it started playing sends the stop it never reached, turns the
-    // loop off, and puts the brace back. One that fails while it has a volume changed sets it back.
+    // Each run leaves Live stopped, with the loop off, the test set's brace, every volume and the
+    // metronome as it found them. A run that fails after it started playing sends the stop it never reached, turns the
+    // loop off, and puts the brace back. One that fails while it has a volume or the metronome
+    // changed sets it back.
     started: false,
     stopped: false,
     braceMoved: false,
     // Each track's volume as the track step read it, by index, until the step has set it back.
     savedVolumes: new Map<number, number>(),
+    // The metronome as the metronome step read it, until the step has set it back.
+    savedMetronome: undefined as boolean | undefined,
   };
 }
 
@@ -243,6 +247,7 @@ const STEPS: ((run: Session) => Promise<void>)[] = [
   cuePointsStep,
   listenStep,
   trackVolumesStep,
+  metronomeStep,
   loopOffStep,
   jumpWhileStoppedStep,
   jumpThenStartStep,
@@ -392,6 +397,50 @@ async function trackVolumesStep(run: Session): Promise<void> {
   const back = await readVolumes();
   run.savedVolumes.clear();
   current.observations['set back to the volume read'] = yesNo([...before.volumes].every(([track, volume]) => back.volumes.get(track) === volume));
+}
+
+// The metronome the controller turns on before the first start after a set loads: read it, turn it
+// on, read it back, and set it back as it was.
+async function metronomeStep(run: Session): Promise<void> {
+  const current = run.begin('metronome', "Read the metronome, turn it on and set it back");
+  const read = async () => {
+    const sentAt = run.now();
+    run.send(abletonosc.getMetronome());
+    await run.waitFor(() => run.reportsOn(METRONOME, sentAt).length > 0, REPLY_TIMEOUT_MS);
+    return run.reportsOn(METRONOME, sentAt)[0];
+  };
+
+  const before = await read();
+  if (typeof before?.args[0] !== 'boolean') {
+    current.notes.push(`No metronome read within ${REPLY_TIMEOUT_MS} ms, so it was not set.`);
+    current.observations['reply types'] = UNOBSERVED;
+    current.observations['reads back on'] = UNOBSERVED;
+    current.observations['set back as it was'] = UNOBSERVED;
+    return;
+  }
+  const was = before.args[0];
+  run.savedMetronome = was;
+
+  // A metronome that is on already reads back on whether a set reaches Live or not, so it goes off
+  // first.
+  let off = !was;
+  if (was) {
+    run.send(abletonosc.setMetronome(false));
+    await run.sleep(SETTLE_MS);
+    off = (await read())?.args[0] === false;
+  }
+
+  run.send(abletonosc.setMetronome(true));
+  await run.sleep(SETTLE_MS);
+  const on = await read();
+  current.observations['reply types'] = on?.types ?? UNOBSERVED;
+  current.observations['reads back on'] = yesNo(off && on?.args[0] === true);
+
+  run.send(abletonosc.setMetronome(was));
+  await run.sleep(SETTLE_MS);
+  const back = await read();
+  run.savedMetronome = undefined;
+  current.observations['set back as it was'] = yesNo(back?.args[0] === was);
 }
 
 async function loopOffStep(run: Session): Promise<void> {

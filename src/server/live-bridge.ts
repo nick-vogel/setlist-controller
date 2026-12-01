@@ -69,6 +69,8 @@ export type LiveBridge = {
   // the loop listeners report the change.
   loopOn(start: number, length: number): void;
   loopOff(): void;
+  // Turns Live's metronome on. Live sends no reply.
+  metronomeOn(): void;
   // Asks Live for its track list, which comes back as a track-data event.
   requestTrackData(): void;
   // Asks Live for a track's volume, which comes back as a track-volume event.
@@ -192,6 +194,7 @@ export function startLiveBridge({ sendPort, receivePort, clock, onLiveEvent }: L
           for (const message of abletonosc.loopOn(start, length)) send(message);
         },
         loopOff: () => send(abletonosc.loopOff()),
+        metronomeOn: () => send(abletonosc.setMetronome(true)),
         requestTrackData: () => send(abletonosc.getTrackData()),
         requestTrackVolume: (track) => send(abletonosc.getTrackVolume(track)),
         setTrackVolume: (track, volume) => send(abletonosc.setTrackVolume(track, volume)),

@@ -75,6 +75,16 @@ export const loopBrace = (start: number, length: number): OutMessage[] => [
 
 export const loopOff = (): OutMessage => ({ address: '/live/song/set/loop', args: [{ int: 0 }] });
 
+// Live's metronome is a bool, as the loop is, so 1 and 0 go out as int32. Live turns it on before a
+// start_playing sent right after it, and the click sounds from the first beat (Live 12.4,
+// setlist-controller-archive#605, 2026-11-30). No reply.
+export const setMetronome = (on: boolean): OutMessage => ({ address: '/live/song/set/metronome', args: [{ int: on ? 1 : 0 }] });
+
+// Live's metronome, which AbletonOSC answers on this address with T or F.
+export const METRONOME = '/live/song/get/metronome';
+
+export const getMetronome = (): OutMessage => ({ address: METRONOME, args: [] });
+
 // The track list: each track's name and whether it sits inside a group, for every track (a max of
 // -1). AbletonOSC answers on this address with one flat list, name then is_grouped (T or F) for each
 // track in Live's order, which is the index every track address takes. The list holds group tracks

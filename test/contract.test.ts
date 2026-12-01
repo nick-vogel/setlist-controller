@@ -27,14 +27,18 @@ const LOOP = '/live/song/set/loop';
 const TRACK_DATA = '/live/song/get/track_data';
 const GET_VOLUME = '/live/track/get/volume';
 const SET_VOLUME = '/live/track/set/volume';
+const GET_METRONOME = '/live/song/get/metronome';
+const SET_METRONOME = '/live/song/set/metronome';
 
 // The contract run against the in-process fake Live, as `main.ts run --target fake` starts it, and
 // interrupted once the fake Live has received a message that matches, by default once the run has
-// started Live playing.
+// started Live playing. The fake Live starts with the metronome as given, and loses the first
+// message to the address given.
 async function interruptedRun(
   interruptOnce: (message: OscMessage) => boolean = (message) => message.address === START,
   tracks = TEST_SET_TRACKS,
   timeout = 5000,
+  { metronome = false, lose }: { metronome?: boolean; lose?: string } = {},
 ) {
   live = await startFakeLive({
     cuePoints: TEST_SET,
@@ -42,9 +46,11 @@ async function interruptedRun(
     signature: TEST_SET_SIGNATURE,
     loop: { on: false, ...TEST_SET_LOOP },
     tracks,
+    metronome,
     clock: 'realtime',
     port: 0,
   });
+  if (lose) live.loseNext(lose);
   const interrupted = new AbortController();
   const running = runContractCheck({
     target: { kind: 'fake', host: '127.0.0.1', port: live.port, replyPort: 0 },
@@ -148,6 +154,54 @@ describe('the contract check', () => {
     expect(record.warnings).toEqual([
       "The tracks are Drums (not grouped), Kick (grouped), not the test set's Group (not grouped), Grouped (grouped), Single (not grouped).",
     ]);
+  }, 10_000);
+
+  it('covers the metronome message, and leaves the metronome as it found it', async () => {
+    const { running, interrupt } = await interruptedRun();
+
+    interrupt();
+    const record = await running;
+
+    const metronomeMessages = live?.received
+      .filter((message) => message.address === GET_METRONOME || message.address === SET_METRONOME)
+      .map((message) => [message.address, ...message.args]);
+    expect(metronomeMessages).toEqual([[GET_METRONOME], [SET_METRONOME, 1], [GET_METRONOME], [SET_METRONOME, 0], [GET_METRONOME]]);
+    expect(live?.metronome()).toBe(false);
+    expect(record.steps.find((step) => step.name === 'metronome')?.observations).toEqual({
+      'reply types': 'T',
+      'reads back on': 'yes',
+      'set back as it was': 'yes',
+    });
+  }, 10_000);
+
+  it('turns a metronome that was on off and on again, and leaves it on', async () => {
+    const { running, interrupt } = await interruptedRun(undefined, undefined, undefined, { metronome: true });
+
+    interrupt();
+    const record = await running;
+
+    expect(live?.received.filter((message) => message.address === SET_METRONOME).map((message) => message.args)).toEqual([[0], [1], [1]]);
+    expect(live?.metronome()).toBe(true);
+    expect(record.steps.find((step) => step.name === 'metronome')?.observations['reads back on']).toBe('yes');
+  }, 10_000);
+
+  it('records that the metronome does not read back on when Live never gets a metronome set', async () => {
+    const { running, interrupt } = await interruptedRun(undefined, undefined, undefined, { metronome: true, lose: SET_METRONOME });
+
+    interrupt();
+    const record = await running;
+
+    expect(record.steps.find((step) => step.name === 'metronome')?.observations['reads back on']).toBe('no');
+  }, 10_000);
+
+  it('turns the metronome back off when it is interrupted after it turned it on', async () => {
+    const { running, interrupt } = await interruptedRun((message) => message.address === SET_METRONOME);
+
+    interrupt();
+
+    expect((await running).aborted).toBe(INTERRUPTED);
+    expect(live?.received.some((message) => message.address === START)).toBe(false);
+    await vi.waitFor(() => expect(live?.metronome()).toBe(false));
   }, 10_000);
 
   it('sets every volume back when it is interrupted after it changed one', async () => {
