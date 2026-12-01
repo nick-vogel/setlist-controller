@@ -149,9 +149,9 @@ export async function startServer(options: ServerOptions): Promise<Server> {
   let checkedSet: Snapshot['set'] = null;
   let checkedMeters: ReadonlyMap<number, number>;
   // Stops the timer that holds a song's meter while Live's report of whether it plays is on its way,
-  // while one runs. Play from start and a count-in from a stopped Live send the jump, then the start,
-  // so Live reports the playhead in the new song before it reports playing. A Live that answers again
-  // after it was lost may still be playing, and says so only once its listeners answer.
+  // while one runs. Play from start, Play and a count-in from a stopped Live can move the playhead
+  // into another song before Live reports playing. A Live that answers again after it was lost may
+  // still be playing, and says so only once its listeners answer.
   let reportWait: (() => void) | null = null;
   // Live's connection at the last change, null until Live first answers.
   let liveWas: Snapshot['live'] | null = null;
@@ -195,8 +195,11 @@ export async function startServer(options: ServerOptions): Promise<Server> {
     },
     // A jump leaves a fade as it is. The music comes back when the playhead reaches a Count Off.
     jump: (cue) => live.jump(cue),
-    continuePlaying: () => live.continuePlaying(),
     // A start Live has not reported by the end of the wait was lost.
+    continuePlaying: () => {
+      if (!controller.snapshot().playing) waitForReport();
+      live.continuePlaying();
+    },
     startPlaying: () => {
       waitForReport();
       live.startPlaying();

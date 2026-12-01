@@ -132,6 +132,7 @@ const SNAPSHOT: Snapshot = {
   now: ON_VERSE,
   jump: null,
   countIn: false,
+  starting: false,
   endToggles: { 1: 'stop', 2: 'stop' },
   fade: null,
   loop: null,

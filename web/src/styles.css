@@ -660,6 +660,7 @@ main.leader-page {
 .stop.unavailable,
 .fade-out.unavailable,
 .song-step.unavailable,
+.play.unavailable,
 .play-from-start.unavailable,
 .count-in.unavailable,
 .end-choice.unavailable {
@@ -920,8 +921,8 @@ main.leader-page {
 }
 
 /* The leader's transport row, under the now-playing block: Stop, Fade out, Count in, Play from start,
-   Previous song and Next song. On a phone the six are wider than the screen, so the row wraps onto
-   more than one line. */
+   Play, Previous song and Next song. On a phone the seven are wider than the screen, so the row wraps
+   onto more than one line. */
 .transport {
   display: flex;
   flex-wrap: wrap;
@@ -984,8 +985,10 @@ main.leader-page {
 
 /* Fade out sits beside Stop, as tall, and takes a single tap. Grey like the other controls, so the
    red stays Stop's alone and the amber stays a waiting jump's. Previous song and Next song take the
-   same box and grey, so the green stays for the buttons that play. */
+   same box and grey, so the green stays for the buttons that play; Play takes the same box with that
+   green border. */
 .fade-out,
+.play,
 .song-step {
   min-width: 12rem;
   min-height: 4.5rem;
@@ -1003,8 +1006,13 @@ main.leader-page {
 }
 
 .fade-out:active,
+.play:active,
 .song-step:active {
   background: #3a3a3a;
+}
+
+.play {
+  border-color: #46a758;
 }
 
 /* A song's heading: its title, and what happens at its End. The leader page adds Play from start

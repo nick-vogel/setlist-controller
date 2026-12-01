@@ -45,6 +45,7 @@ const SNAPSHOT: ProducerSnapshot = {
   now: { song: 1, section: 1, next: 2, bar: 1, bars: 4, fraction: 0.125 },
   jump: null,
   countIn: false,
+  starting: false,
   endToggles: { 1: 'stop', 2: 'stop' },
   loop: null,
   safeMode: true,

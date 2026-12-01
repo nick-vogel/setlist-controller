@@ -1,7 +1,7 @@
 import type { Command } from '../../src/shared/command.ts';
 import type { NowPlaying, SetList } from '../../src/shared/snapshot.ts';
 
-// The leader's Previous song and Next song, in the transport row after the top Play from start. While
+// The leader's Previous song and Next song, in the transport row after Play. While
 // Live is stopped, each moves the playhead to the first section of the song before or after the one
 // it is in, in set order, by an ordinary jump: Live jumps at once while stopped, nothing plays, and
 // the server raises no cue while Live is stopped, so no target moves. The tap targets then show that

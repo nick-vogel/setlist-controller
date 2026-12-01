@@ -198,6 +198,7 @@ const snapshotOn = (power: PowerState): ProducerSnapshot => ({
   now: null,
   jump: null,
   countIn: false,
+  starting: false,
   endToggles: { 1: 'stop' },
   loop: null,
   safeMode: true,

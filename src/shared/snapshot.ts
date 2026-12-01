@@ -117,6 +117,9 @@ export type PlaybackState = {
   // stopped, Live plays the song's Count Off, and the jump lands where the Count Off ends. False
   // whenever jump is null, and for a tap, Next, Previous or Play from start.
   countIn: boolean;
+  // Whether a start the server sent while Live was stopped (Play, Play from start or Count in) waits
+  // for Live to report it. The leader's Play is off until it does, or until the start counts as lost.
+  starting: boolean;
   // Each song's end toggle, by song number, for every song in the set. Empty until the set is known.
   // A song whose End sits on the next song's first locator starts on "continue", every other song on
   // "stop", and every toggle goes back to that default when a read finds the set changed.

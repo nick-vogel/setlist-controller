@@ -18,6 +18,7 @@ import { CountInButton } from '../web/src/CountInButton.tsx';
 import { FadeOutButton } from '../web/src/FadeOutButton.tsx';
 import { NowPlaying } from '../web/src/NowPlaying.tsx';
 import { PedalSetup } from '../web/src/PedalSetup.tsx';
+import { PlayButton } from '../web/src/PlayButton.tsx';
 import { PlayFromStartButton } from '../web/src/PlayFromStartButton.tsx';
 import { RefreshButton } from '../web/src/RefreshButton.tsx';
 import { SectionControls } from '../web/src/SectionControls.tsx';
@@ -509,6 +510,7 @@ const SNAPSHOT: Snapshot = {
   now: PLAYING,
   jump: null,
   countIn: false,
+  starting: false,
   endToggles: { 1: 'stop' },
   fade: null,
   loop: null,
@@ -989,7 +991,7 @@ describe('the top Count in', () => {
 
   it('sits in the transport row after Fade out on the leader and producer pages, and not on the view-only page', () => {
     for (const role of ['leader', 'producer'] as const) {
-      expect(text(transport(page({}, role)) ?? ''), role).toBe('Stop Hold to stop Fade out Count in Play from start Previous song Next song');
+      expect(text(transport(page({}, role)) ?? ''), role).toBe('Stop Hold to stop Fade out Count in Play from start Play Previous song Next song');
     }
     expect(transport(page({}, 'viewer'))).toBeUndefined();
     expect(text(page({}, 'viewer'))).not.toContain('Count in');
@@ -1091,7 +1093,7 @@ describe('the top Play from start', () => {
 
   it('sits in the transport row after the top Count in on the leader and producer pages, and not on the view-only page', () => {
     for (const role of ['leader', 'producer'] as const) {
-      expect(text(transport(page({}, role)) ?? ''), role).toBe('Stop Hold to stop Fade out Count in Play from start Previous song Next song');
+      expect(text(transport(page({}, role)) ?? ''), role).toBe('Stop Hold to stop Fade out Count in Play from start Play Previous song Next song');
     }
     expect(transport(page({}, 'viewer'))).toBeUndefined();
     expect(text(page({}, 'viewer'))).not.toContain('Play from start');
@@ -1177,6 +1179,87 @@ describe('the top Play from start', () => {
   });
 });
 
+describe('the Play button', () => {
+  const PLAY_SNAPSHOT: Snapshot = { ...SNAPSHOT, set: COUNT_IN_SET, endToggles: { 1: 'stop', 2: 'stop' }, playing: false, now: onSection(1, 3) };
+  const props = (changes: Partial<Snapshot> = {}, role: Role = 'leader', connected = true) => ({
+    role,
+    snapshot: { ...PLAY_SNAPSHOT, ...changes },
+    connected,
+    send: (() => {}) as (command: PageCommand) => void,
+  });
+  const page = (changes: Partial<Snapshot> = {}, role: Role = 'leader', connected = true) =>
+    renderToStaticMarkup(createElement(Page, props(changes, role, connected)));
+  const transport = (markup: string) => /<section class="transport"[^>]*>(.*?)<\/section>/.exec(markup)?.[1];
+  // The transport row's plain Play: its attributes, label and whether it is disabled, or undefined when there is none.
+  const playButton = (markup: string) => {
+    const found = [...(transport(markup) ?? '').matchAll(/<button([^>]*)>(.*?)<\/button>/g)].find(([, attributes = '']) => /class="play(?:\s|")/.test(attributes));
+    return found && { attributes: found[1] ?? '', label: text(found[2] ?? ''), disabled: /disabled=""/.test(found[1] ?? '') };
+  };
+
+  it('sits in the transport row next to Play from start on the leader and producer pages, and not on the view-only page', () => {
+    for (const role of ['leader', 'producer'] as const) {
+      expect(text(transport(page({}, role)) ?? ''), role).toBe('Stop Hold to stop Fade out Count in Play from start Play Previous song Next song');
+      expect(playButton(page({}, role))?.label, role).toBe('Play');
+    }
+    expect(transport(page({}, 'viewer'))).toBeUndefined();
+    expect(text(page({}, 'viewer'))).not.toMatch(/\bPlay\b/);
+  });
+
+  it('is enabled while the server and Live are connected and Live is stopped, in any section or between songs', () => {
+    for (const now of [onSection(1, 0), onSection(1, 3), onSection(1, 4), null]) {
+      const button = playButton(page({ now, playing: false }));
+      expect(button?.disabled, JSON.stringify(now)).toBe(false);
+      expect(button?.attributes, JSON.stringify(now)).toMatch(/class="play"/);
+    }
+  });
+
+  it('is disabled while Live plays, during a count-in before Live starts, while a start waits for its report, while the server is not connected, and while Live is not connected', () => {
+    const disabled = {
+      playing: page({ playing: true }),
+      'playing between songs': page({ playing: true, now: null }),
+      'count-in before Live starts': page({ countIn: true, jump: { song: 1, section: 3 } }),
+      'a start Live has not reported': page({ starting: true }),
+      'server not connected': page({}, 'leader', false),
+      'Live not connected': page({ live: 'not-connected', now: null, position: null }),
+    };
+    for (const [why, markup] of Object.entries(disabled)) {
+      expect(playButton(markup)?.disabled, why).toBe(true);
+      expect(playButton(markup)?.attributes, why).toMatch(/class="play unavailable"/);
+    }
+  });
+
+  it('sends a play command when tapped', () => {
+    const sent: PageCommand[] = [];
+    type Node = { type: unknown; props: { className?: string; children?: unknown } };
+    const find = (node: unknown, match: (node: Node) => boolean): Node | undefined => {
+      if (!node || typeof node !== 'object') return undefined;
+      if (Array.isArray(node)) return node.map((child) => find(child, match)).find(Boolean);
+      const element = node as Node;
+      return match(element) ? element : find(element.props?.children, match);
+    };
+    const tree = Page({ ...props(), send: (command) => sent.push(command) });
+    const row = find(tree, (node) => node.type === 'section' && node.props.className === 'transport');
+    const play = find(row?.props.children, (node) => node.type === PlayButton);
+    const button = play && (PlayButton(play.props as Parameters<typeof PlayButton>[0]).props as { onClick(): void });
+
+    button?.onClick();
+
+    expect(sent).toEqual([{ kind: 'play' }]);
+  });
+
+  it('is sized as Fade out is, keeps the green play border, and fades when disabled', () => {
+    const button = (classes: string[]): Element[] => [{ tag: 'html' }, { tag: 'body' }, { tag: 'div' }, { tag: 'main' }, { tag: 'section', classes: ['transport'] }, { tag: 'button', classes }];
+    expect(stylesheet.value(button(['play']), 'min-height')).toBe('4.5rem');
+    expect(stylesheet.value(button(['play']), 'min-height')).toBe(stylesheet.value(button(['fade-out']), 'min-height'));
+    expect(stylesheet.value(button(['play']), 'min-width')).toBe('12rem');
+    expect(stylesheet.value(button(['play']), 'min-width')).toBe(stylesheet.value(button(['fade-out']), 'min-width'));
+    expect(stylesheet.value(button(['play']), 'border-color')).toBe(stylesheet.value(button(['play-from-start']), 'border-color'));
+    expect(stylesheet.value(button(['play']), 'touch-action')).toBe('manipulation');
+    expect(stylesheet.value(button(['play', 'unavailable']), 'opacity')).toBe('0.4');
+    expect(stylesheet.value(button(['play']), 'opacity')).toBeUndefined();
+  });
+});
+
 describe('the Previous song and Next song buttons', () => {
   // Three songs, numbered 1, 2 and 4: a gap at 3, so the set's order and the song numbers differ.
   const THREE_SONG_SET: SetList = {
@@ -1216,9 +1299,9 @@ describe('the Previous song and Next song buttons', () => {
   const previous = (markup: string) => stepButton(markup, 'Previous song');
   const next = (markup: string) => stepButton(markup, 'Next song');
 
-  it('sit in the transport row after the top Play from start on the leader and producer pages, and not on the view-only page', () => {
+  it('sit in the transport row after Play on the leader and producer pages, and not on the view-only page', () => {
     for (const role of ['leader', 'producer'] as const) {
-      expect(text(transport(page({}, role)) ?? ''), role).toBe('Stop Hold to stop Fade out Count in Play from start Previous song Next song');
+      expect(text(transport(page({}, role)) ?? ''), role).toBe('Stop Hold to stop Fade out Count in Play from start Play Previous song Next song');
       expect(previous(page({}, role)), role).toBeDefined();
       expect(next(page({}, role)), role).toBeDefined();
     }
@@ -1418,8 +1501,8 @@ describe('the Fade out button', () => {
   it("sits beside Stop in the leader's transport row, and not on the view-only page", () => {
     const transport = /<section class="transport"[^>]*>(.*?)<\/section>/.exec(page(true, { playing: true }))?.[1] ?? '';
     // The song has no Count Off, so the Count in after Fade out carries its reason, and Play from
-    // start, Previous song and Next song come after it.
-    expect(text(transport)).toBe('Stop Hold to stop Fade out Count in No Count Off Play from start Previous song Next song');
+    // start, Play, Previous song and Next song come after it.
+    expect(text(transport)).toBe('Stop Hold to stop Fade out Count in No Count Off Play from start Play Previous song Next song');
     expect(text(page(true, { playing: true }, 'viewer'))).not.toContain('Fade out');
   });
 
@@ -1464,34 +1547,35 @@ describe('the server connection', () => {
     ]);
     const serverControls = down.filter((button) => button.label !== 'Setlist' && button.label !== 'Timeline');
     expect(serverControls.map((button) => button.label)).toEqual(
-      expect.arrayContaining(['Stop Hold to stop', 'Fade out', 'Previous', 'Loop', 'Next', 'Verse', 'Play from start', 'Count in No Count Off', 'Previous song', 'Next song', 'Stop at end', 'Continue into next song', 'Refresh']),
+      expect.arrayContaining(['Stop Hold to stop', 'Fade out', 'Previous', 'Loop', 'Next', 'Verse', 'Play from start', 'Play', 'Count in No Count Off', 'Previous song', 'Next song', 'Stop at end', 'Continue into next song', 'Refresh']),
     );
     expect(serverControls.filter((button) => !button.disabled)).toEqual([]);
 
     // Back in reach, only what Live's transport rules out stays disabled: Fade out while Live is
-    // stopped, and Refresh while it plays. Both Count in buttons, the transport row's and the song
-    // heading's, stay disabled too, since the song has no Count Off. Both Play from start buttons,
-    // the transport row's and the song heading's, are enabled whenever Live is connected, since the
-    // playhead is in the song. Previous song and Next song stay disabled too, since a one-song set has
-    // no song before or after.
+    // stopped, and Play and Refresh while it plays. Both Count in buttons, the transport row's and
+    // the song heading's, stay disabled too, since the song has no Count Off. Both Play from start
+    // buttons, the transport row's and the song heading's, are enabled whenever Live is connected,
+    // since the playhead is in the song. Previous song and Next song stay disabled too, since a
+    // one-song set has no song before or after.
     const disabledLabels = (snapshot: Snapshot) => buttons(page('leader', true, snapshot)).filter((button) => button.disabled).map((button) => button.label);
     expect(disabledLabels({ ...SNAPSHOT, playing: false })).toEqual(['Fade out', 'Count in No Count Off', 'Previous song', 'Next song', 'Count in No Count Off']);
-    expect(disabledLabels({ ...SNAPSHOT, playing: true })).toEqual(['Count in No Count Off', 'Previous song', 'Next song', 'Refresh', 'Count in No Count Off']);
+    expect(disabledLabels({ ...SNAPSHOT, playing: true })).toEqual(['Count in No Count Off', 'Play', 'Previous song', 'Next song', 'Refresh', 'Count in No Count Off']);
   });
 
-  it('disables Stop, Fade out and Play from start while Live is not connected, and leaves the end toggles usable', () => {
+  it('disables Stop, Fade out, Play and Play from start while Live is not connected, and leaves the end toggles usable', () => {
     const lost = buttons(page('leader', true, { ...SNAPSHOT, live: 'not-connected', now: null, position: null }));
     const disabled = (label: string) => lost.find((button) => button.label === label)?.disabled;
     expect(disabled('Stop Hold to stop')).toBe(true);
     expect(disabled('Fade out')).toBe(true);
     expect(disabled('Play from start')).toBe(true);
+    expect(disabled('Play')).toBe(true);
     expect(disabled('Stop at end')).toBe(false);
     expect(disabled('Continue into next song')).toBe(false);
   });
 
   it('marks the disabled controls as unavailable', () => {
     const marked = classes(page('leader', false)).filter((names) => names.includes('unavailable'));
-    for (const name of ['stop', 'fade-out', 'section-control', 'jump-target', 'play-from-start', 'count-in', 'song-step', 'end-choice', 'refresh']) {
+    for (const name of ['stop', 'fade-out', 'section-control', 'jump-target', 'play-from-start', 'play', 'count-in', 'song-step', 'end-choice', 'refresh']) {
       expect(marked.some((names) => names.includes(name))).toBe(true);
     }
   });

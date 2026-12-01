@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { CuePoint } from '../src/fake-live/fake-live.ts';
+import { PROBE_INTERVAL_MS, SILENT_BEFORE_LOST_MS } from '../src/server/live-bridge.ts';
 import { LOOP_REPORT_MS } from '../src/server/playback-controller.ts';
+import { PROBE } from '../src/shared/abletonosc.ts';
 import type { Snapshot } from '../src/shared/snapshot.ts';
 import { loaded, startRig, type Client, type Rig } from './harness.ts';
 
@@ -512,5 +514,182 @@ describe('stop', () => {
     expect(rig.received(STOP)).toEqual([]);
     rig.live.advance(BEAT_MS);
     expect((await viewer.snapshot(at(22))).playing).toBe(true);
+  });
+});
+
+describe('play', () => {
+  it('sends continue_playing while stopped, resumes where Live stopped, and never sends start_playing or a jump', async () => {
+    rig = await startRig(SET, { playing: true, position: 18 });
+    const viewer = await rig.connectViewer();
+    const leader = await rig.connectLeader();
+    await leader.snapshot((snapshot) => at(18)(snapshot) && playing(snapshot));
+
+    rig.live.advance(2 * BEAT_MS);
+    await leader.snapshot(at(20));
+    leader.send({ kind: 'stop' });
+    await viewer.snapshot((snapshot) => at(20)(snapshot) && stopped(snapshot));
+
+    const pressed = new Map([viewer, leader].map((client) => [client, client.received.length]));
+    leader.send({ kind: 'play' });
+
+    await vi.waitFor(() =>
+      expect(transport()).toEqual([
+        { address: STOP, args: [], types: '' },
+        { address: CONTINUE, args: [], types: '' },
+      ]),
+    );
+    for (const [client, from] of pressed) {
+      const after = await client.snapshot((snapshot) => playing(snapshot) && client.received.indexOf(snapshot) >= from);
+      expect(after.position).toBe(20);
+      expect(after.now).toMatchObject({ song: 1, section: 1 });
+      expect(after.jump).toBeNull();
+    }
+    rig.live.advance(BEAT_MS);
+    expect((await viewer.snapshot(at(21))).now).toMatchObject({ song: 1, section: 1 });
+    expect(rig.received(START)).toEqual([]);
+    expect(rig.received(JUMP)).toEqual([]);
+  });
+
+  // Live resumes continue_playing from where it last stopped and ignores a jump made while stopped
+  // (setlist-controller#13, setlist-controller-archive#569): rehearsal stop mid-song, talk, carry on.
+  it('resumes at the stop point even after a jump while stopped, and clears a waiting stopped jump', async () => {
+    rig = await startRig(SET, { playing: true, position: 20 });
+    const viewer = await rig.connectViewer();
+    const leader = await rig.connectLeader();
+    await leader.snapshot((snapshot) => at(20)(snapshot) && playing(snapshot));
+
+    leader.send({ kind: 'stop' });
+    await viewer.snapshot((snapshot) => at(20)(snapshot) && stopped(snapshot));
+
+    // Jump to song 2 while stopped, then lose a second jump so a stopped jump is still waiting.
+    leader.send({ kind: 'jump', song: 2, section: 0 });
+    await viewer.snapshot((snapshot) => at(36)(snapshot) && stopped(snapshot) && snapshot.jump === null);
+    rig.live.loseNext(JUMP);
+    leader.send({ kind: 'jump', song: 2, section: 1 });
+    await viewer.snapshot((snapshot) => snapshot.jump?.song === 2 && snapshot.jump.section === 1);
+
+    const from = viewer.received.length;
+    leader.send({ kind: 'play' });
+
+    const resumed = await viewer.snapshot((snapshot) => playing(snapshot) && viewer.received.indexOf(snapshot) >= from);
+    expect(resumed.position).toBe(20);
+    expect(resumed.now).toMatchObject({ song: 1, section: 1 });
+    expect(resumed.jump).toBeNull();
+    expect(rig.received(CONTINUE)).toEqual([{ address: CONTINUE, args: [], types: '' }]);
+    expect(rig.received(START)).toEqual([]);
+  });
+
+  it('works from a producer connection too', async () => {
+    rig = await startRig(SET, { playing: false, position: 20 });
+    const producer = await rig.connectProducer();
+    await producer.snapshot((snapshot) => at(20)(snapshot) && stopped(snapshot));
+
+    producer.send({ kind: 'play' });
+
+    await vi.waitFor(() => expect(rig?.received(CONTINUE)).toEqual([{ address: CONTINUE, args: [], types: '' }]));
+    const resumed = await producer.snapshot((snapshot) => playing(snapshot) && snapshot.position === 20);
+    expect(resumed.now).toMatchObject({ song: 1, section: 1 });
+  });
+
+  it('keeps an active loop on when resuming after Stop', async () => {
+    rig = await startRig(SET, { playing: true, position: 20, loop: { on: true, start: 16, length: 16 } });
+    const viewer = await rig.connectViewer();
+    const leader = await rig.connectLeader();
+    await leader.snapshot((snapshot) => at(20)(snapshot) && playing(snapshot) && snapshot.loop !== null);
+
+    leader.send({ kind: 'stop' });
+    await viewer.snapshot((snapshot) => at(20)(snapshot) && stopped(snapshot));
+
+    const from = viewer.received.length;
+    leader.send({ kind: 'play' });
+
+    const resumed = await viewer.snapshot((snapshot) => playing(snapshot) && viewer.received.indexOf(snapshot) >= from);
+    expect(resumed.loop).toEqual({ start: 16, length: 16, section: { song: 1, section: 1 } });
+  });
+
+  it('does nothing while Live is already playing', async () => {
+    rig = await startRig(SET, { playing: true, position: 20 });
+    const leader = await rig.connectLeader();
+    await leader.snapshot((snapshot) => at(20)(snapshot) && playing(snapshot));
+
+    leader.send({ kind: 'play' });
+    // A jump after Play reaches Live in order, so any continue_playing would have arrived first. The
+    // jump stays in the song playing, which safe mode allows while Live plays.
+    leader.send({ kind: 'jump', song: 1, section: 0 });
+    await vi.waitFor(() => expect(rig?.received(JUMP)).toHaveLength(1));
+
+    expect(rig.received(CONTINUE)).toEqual([]);
+    expect(rig.received(START)).toEqual([]);
+  });
+
+  it('does nothing while a start sent from stopped waits for Live to report it', async () => {
+    rig = await startRig(SET, { playing: false, position: 20 });
+    const leader = await rig.connectLeader();
+    await leader.snapshot((snapshot) => at(20)(snapshot) && stopped(snapshot));
+    rig.live.holdReplies();
+    leader.send({ kind: 'play-from-start', song: 1 });
+    await vi.waitFor(() => expect(rig?.received(START)).toHaveLength(1));
+
+    leader.send({ kind: 'play' });
+    // A jump after Play reaches Live in order, so any continue_playing would have arrived first.
+    leader.send({ kind: 'jump', song: 1, section: 1 });
+    await vi.waitFor(() => expect(rig?.received(JUMP)).toHaveLength(2));
+
+    expect(rig.received(CONTINUE)).toEqual([]);
+  });
+
+  it('resumes again once a start that never reached Live has had time to be reported', async () => {
+    rig = await startRig(SET, { playing: false, position: 20 });
+    const leader = await rig.connectLeader();
+    await leader.snapshot((snapshot) => at(20)(snapshot) && stopped(snapshot));
+    rig.live.loseNext(START);
+    leader.send({ kind: 'play-from-start', song: 1 });
+    await leader.snapshot((snapshot) => snapshot.starting);
+
+    await rig.advanceConnected(LOOP_REPORT_MS);
+    await leader.snapshot((snapshot) => !snapshot.starting && stopped(snapshot));
+    leader.send({ kind: 'play' });
+
+    await vi.waitFor(() => expect(rig?.received(CONTINUE)).toHaveLength(1));
+  });
+
+  it('does nothing while Live is not connected', async () => {
+    rig = await startRig(SET, { playing: false, position: 20 });
+    const leader = await rig.connectLeader();
+    await leader.snapshot((snapshot) => at(20)(snapshot) && stopped(snapshot));
+
+    // Live goes silent but keeps its socket open, so it still records anything the server sends it.
+    rig.live.holdReplies();
+    rig.clock.advance(SILENT_BEFORE_LOST_MS);
+    await leader.snapshot((snapshot) => snapshot.live === 'not-connected');
+
+    leader.send({ kind: 'play' });
+    // The server handles one connection's commands in order, so once Safe Mode is off it has handled
+    // the Play, and the next probe reaches Live after anything the Play sent it.
+    leader.send({ kind: 'set-safe-mode', enabled: false });
+    await leader.snapshot((snapshot) => !snapshot.safeMode);
+    const probes = rig.received(PROBE).length;
+    rig.clock.advance(PROBE_INTERVAL_MS);
+    await vi.waitFor(() => expect(rig?.received(PROBE).length).toBeGreaterThan(probes));
+
+    expect(rig.received(CONTINUE)).toEqual([]);
+    expect(rig.received(START)).toEqual([]);
+  });
+
+  it('rejects a play from a view-only connection, and Live stays stopped', async () => {
+    rig = await startRig(SET, { playing: false, position: 20 });
+    const viewer = await rig.connectViewer();
+    const leader = await rig.connectLeader();
+    await viewer.snapshot((snapshot) => at(20)(snapshot) && stopped(snapshot));
+
+    viewer.send({ kind: 'play' });
+    await viewer.flush();
+    // A jump from the leader arrives after the viewer's message would have been handled.
+    leader.send({ kind: 'jump', song: 2, section: 0 });
+    await vi.waitFor(() => expect(rig?.received(JUMP)).toHaveLength(1));
+
+    expect(rig.received(CONTINUE)).toEqual([]);
+    expect(rig.received(START)).toEqual([]);
+    expect(viewer.received.at(-1)?.playing).toBe(false);
   });
 });

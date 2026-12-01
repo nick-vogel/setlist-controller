@@ -8,6 +8,8 @@ export type Command =
   | ({ kind: 'jump' } & SectionAddress)
   // Jump to a song's first locator and play from there.
   | { kind: 'play-from-start'; song: number }
+  // While Live is stopped, resume from where playback last stopped.
+  | { kind: 'play' }
   // While Live is stopped, play the song's Count Off and land on a section of it on the bar line where
   // the Count Off ends (count-in.ts).
   | ({ kind: 'count-in' } & SectionAddress)
@@ -47,7 +49,7 @@ export function parseCommand(data: unknown): Command | null {
   if (kind === 'play-from-start' && Number.isInteger(song)) {
     return { kind, song: song as number };
   }
-  if (kind === 'stop' || kind === 'loop' || kind === 'next' || kind === 'previous' || kind === 'refresh' || kind === 'fade-out' || kind === 'fade-in') {
+  if (kind === 'play' || kind === 'stop' || kind === 'loop' || kind === 'next' || kind === 'previous' || kind === 'refresh' || kind === 'fade-out' || kind === 'fade-in') {
     return { kind };
   }
   if (kind === 'set-end-toggle' && Number.isInteger(song) && END_TOGGLES.includes(toggle as EndToggle)) {

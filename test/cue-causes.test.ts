@@ -55,11 +55,16 @@ async function armedRig(cuePoints: CuePoint[], setup: Pick<FakeLiveOptions, 'pla
 
   return {
     target,
+    live: started.live,
     // The leader's command, once the producer sees the snapshot it gives.
     async lead(command: unknown, gives: (snapshot: ProducerSnapshot) => boolean) {
       const seen = next(gives);
       leader.send(command);
       return seen;
+    },
+    // The leader's command, for one the server ignores, which gives no snapshot to wait for.
+    send(command: unknown) {
+      leader.send(command);
     },
     // The snapshot can reach a page before the OSC reaches the fake Live, so a test that moves Live's
     // playhead after a command waits for Live to hold every message sent to that address so far.
@@ -283,6 +288,36 @@ describe('Play from start, and a start from the start of a section', () => {
     await lead({ kind: 'play-from-start', song: 2 }, (snapshot) => snapshot.playing && near(snapshot.position, 66));
     await moveTo(40);
     await play(1, 41);
+
+    expect(target.cues).toEqual([COUNT_OFF_2]);
+  });
+
+  it('keeps the cause play-from-start when a Play comes before Live reports a start from stopped', async () => {
+    const { target, live, lead, send, liveHas, play } = await armedRig(TWO_SONGS, { playing: false, position: 28 });
+    live.holdReplies();
+
+    send({ kind: 'play-from-start', song: 2 });
+    await liveHas('/live/song/start_playing', 1);
+    send({ kind: 'play' });
+    // The server handles one connection's commands in order, so this snapshot comes after the Play.
+    await lead({ kind: 'set-safe-mode', enabled: false }, (snapshot) => !snapshot.safeMode);
+    live.releaseReplies();
+    await play(1, 41);
+
+    expect(target.cues).toEqual([COUNT_OFF_2]);
+  });
+
+  it('keeps the cause play-from-start when a Play the server ignores comes while the jump waits', async () => {
+    const { target, lead, send, liveHas, play } = await armedRig(TWO_SONGS, { playing: true, position: 28 });
+
+    await lead({ kind: 'set-safe-mode', enabled: false }, (snapshot) => !snapshot.safeMode);
+    await lead({ kind: 'play-from-start', song: 2 }, (snapshot) => snapshot.jump?.song === 2);
+    await liveHas(JUMP, 1);
+    send({ kind: 'play' });
+    // The server handles one connection's commands in order, so this snapshot comes after the Play.
+    await lead({ kind: 'set-safe-mode', enabled: true }, (snapshot) => snapshot.safeMode);
+    await play(5, 41);
+    await play(4, 45);
 
     expect(target.cues).toEqual([COUNT_OFF_2]);
   });
