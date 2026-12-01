@@ -55,6 +55,7 @@ async function armedRig(cuePoints: CuePoint[], setup: Pick<FakeLiveOptions, 'pla
 
   return {
     target,
+    live: started.live,
     // The leader's command, once the producer sees the snapshot it gives.
     async lead(command: unknown, gives: (snapshot: ProducerSnapshot) => boolean) {
       const seen = next(gives);
@@ -286,6 +287,21 @@ describe('Play from start, and a start from the start of a section', () => {
 
     await lead({ kind: 'play-from-start', song: 2 }, (snapshot) => snapshot.playing && near(snapshot.position, 66));
     await moveTo(40);
+    await play(1, 41);
+
+    expect(target.cues).toEqual([COUNT_OFF_2]);
+  });
+
+  it('keeps the cause play-from-start when a Play comes before Live reports a start from stopped', async () => {
+    const { target, live, lead, send, liveHas, play } = await armedRig(TWO_SONGS, { playing: false, position: 28 });
+    live.holdReplies();
+
+    send({ kind: 'play-from-start', song: 2 });
+    await liveHas('/live/song/start_playing', 1);
+    send({ kind: 'play' });
+    // The server handles one connection's commands in order, so this snapshot comes after the Play.
+    await lead({ kind: 'set-safe-mode', enabled: false }, (snapshot) => !snapshot.safeMode);
+    live.releaseReplies();
     await play(1, 41);
 
     expect(target.cues).toEqual([COUNT_OFF_2]);

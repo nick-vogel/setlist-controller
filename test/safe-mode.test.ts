@@ -274,6 +274,7 @@ const BASE_SNAPSHOT: ProducerSnapshot = {
   now: { song: 1, section: 0, next: 1, bar: 2, bars: 4, fraction: 0.25 },
   jump: null,
   countIn: false,
+  starting: false,
   endToggles: { 1: 'stop', 2: 'stop' },
   loop: null,
   safeMode: true,

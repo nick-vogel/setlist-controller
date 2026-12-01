@@ -510,6 +510,7 @@ const SNAPSHOT: Snapshot = {
   now: PLAYING,
   jump: null,
   countIn: false,
+  starting: false,
   endToggles: { 1: 'stop' },
   fade: null,
   loop: null,
@@ -1212,11 +1213,12 @@ describe('the Play button', () => {
     }
   });
 
-  it('is disabled while Live plays, during a count-in before Live starts, while the server is not connected, and while Live is not connected', () => {
+  it('is disabled while Live plays, during a count-in before Live starts, while a start waits for its report, while the server is not connected, and while Live is not connected', () => {
     const disabled = {
       playing: page({ playing: true }),
       'playing between songs': page({ playing: true, now: null }),
       'count-in before Live starts': page({ countIn: true, jump: { song: 1, section: 3 } }),
+      'a start Live has not reported': page({ starting: true }),
       'server not connected': page({}, 'leader', false),
       'Live not connected': page({ live: 'not-connected', now: null, position: null }),
     };

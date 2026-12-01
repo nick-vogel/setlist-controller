@@ -622,6 +622,37 @@ describe('play', () => {
     expect(rig.received(START)).toEqual([]);
   });
 
+  it('does nothing while a start sent from stopped waits for Live to report it', async () => {
+    rig = await startRig(SET, { playing: false, position: 20 });
+    const leader = await rig.connectLeader();
+    await leader.snapshot((snapshot) => at(20)(snapshot) && stopped(snapshot));
+    rig.live.holdReplies();
+    leader.send({ kind: 'play-from-start', song: 1 });
+    await vi.waitFor(() => expect(rig?.received(START)).toHaveLength(1));
+
+    leader.send({ kind: 'play' });
+    // A jump after Play reaches Live in order, so any continue_playing would have arrived first.
+    leader.send({ kind: 'jump', song: 1, section: 1 });
+    await vi.waitFor(() => expect(rig?.received(JUMP)).toHaveLength(2));
+
+    expect(rig.received(CONTINUE)).toEqual([]);
+  });
+
+  it('resumes again once a start that never reached Live has had time to be reported', async () => {
+    rig = await startRig(SET, { playing: false, position: 20 });
+    const leader = await rig.connectLeader();
+    await leader.snapshot((snapshot) => at(20)(snapshot) && stopped(snapshot));
+    rig.live.loseNext(START);
+    leader.send({ kind: 'play-from-start', song: 1 });
+    await leader.snapshot((snapshot) => snapshot.starting);
+
+    await rig.advanceConnected(LOOP_REPORT_MS);
+    await leader.snapshot((snapshot) => !snapshot.starting && stopped(snapshot));
+    leader.send({ kind: 'play' });
+
+    await vi.waitFor(() => expect(rig?.received(CONTINUE)).toHaveLength(1));
+  });
+
   it('does nothing while Live is not connected', async () => {
     rig = await startRig(SET, { playing: false, position: 20 });
     const leader = await rig.connectLeader();

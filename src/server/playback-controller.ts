@@ -184,6 +184,10 @@ export function startPlaybackController(
   // Stops the timer that forgets a stop the controller sent, while Live has not reported it. Live takes
   // messages in order, so it is stopped for any sent after; a lost stop gets no report, hence the timer.
   let stopWait: (() => void) | null = null;
+  // Stops the timer that forgets a start the controller sent from stopped, while Live has not
+  // reported it. Until that report the snapshot still says stopped, so Play would send Live a second
+  // start behind the first. A lost start gets no report, hence the timer, as for a stop.
+  let startSent: (() => void) | null = null;
   // The count-in the leader pressed while Live was stopped, while it is held: the Count Off Live plays
   // through, and whether the jump to the target, which waitingJump holds, has been sent. The jump goes
   // to Live in the Count Off's last bar, so Live's 1-bar launch quantization lands it where the Count
@@ -301,6 +305,7 @@ export function startPlaybackController(
     now: now(position),
     jump: waitingJump,
     countIn: countIn !== null,
+    starting: startSent !== null,
     endToggles,
     loop: loop(liveLoop),
     safeMode,
@@ -370,6 +375,20 @@ export function startPlaybackController(
   const forgetStop = () => {
     stopWait?.();
     stopWait = null;
+  };
+
+  // The timer fires outside fromLive and command, so it publishes the change itself.
+  const askStart = () => {
+    forgetStart();
+    startSent = clock.every(LOOP_REPORT_MS, () => {
+      forgetStart();
+      onChange(snapshot());
+    });
+  };
+
+  const forgetStart = () => {
+    startSent?.();
+    startSent = null;
   };
 
   // Whether the playhead is on a song's End: on it, or less than a bar past it, as a late report of the
@@ -655,6 +674,7 @@ export function startPlaybackController(
     jump(first.cue);
     clearJump();
     startPlaying();
+    askStart();
     forgetStop();
     // Live starts the song from its top, so the music comes back, the song playing included, and the
     // playhead already on its first locator, which no report then moves it into.
@@ -694,6 +714,7 @@ export function startPlaybackController(
             dropMeter();
             forgetAskedLoop();
             forgetStop();
+            forgetStart();
             clearJump();
           }
           break;
@@ -744,7 +765,10 @@ export function startPlaybackController(
         }
         case 'playing': {
           if (event.playing && !playing && position !== null) anchor = { position, at: clock.now(), tempo };
-          if (event.playing) cancelStartWait();
+          if (event.playing) {
+            cancelStartWait();
+            forgetStart();
+          }
           const stops = playing && !event.playing;
           playing = event.playing;
           // A stop ends a wrap, so the report after it is judged from where the playhead is.
@@ -846,18 +870,16 @@ export function startPlaybackController(
           break;
         }
         case 'play':
-          // Only while Live is stopped and no count-in waits for its start. Live resumes where it
-          // last stopped, and ignores any jump made while stopped (setlist-controller#13). A stopped
-          // jump still waiting on its report clears too, since Live plays from the stop point
-          // instead. Otherwise Live reports the start back, and only then does the snapshot change.
-          if (playing || countIn) return;
+          // Only while Live is stopped, with no start sent that Live has not reported yet, a
+          // count-in's included. Live resumes where it last stopped, and ignores any jump made while
+          // stopped (setlist-controller#13). A stopped jump still waiting on its report clears too,
+          // since Live plays from the stop point instead.
+          if (playing || countIn || startSent) return;
           startedSong = null;
           continuePlaying();
-          if (waitingJump) {
-            clearJump();
-            break;
-          }
-          return;
+          askStart();
+          if (waitingJump) clearJump();
+          break;
         case 'count-in': {
           // Only from stopped, and a stop sent but not yet reported counts as playing still: the
           // stop's report would end the count-in at once. A song that is not in the set is ignored,
@@ -881,6 +903,7 @@ export function startPlaybackController(
           jump(countOff.cue);
           clearJump();
           startPlaying();
+          askStart();
           forgetStop();
           // The music comes back over the whole Count Off, as on Play from start while stopped. The
           // report that moves the playhead into it stays inside the song, and says nothing again.

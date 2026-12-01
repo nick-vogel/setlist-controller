@@ -194,6 +194,7 @@ const SNAPSHOT: Snapshot = {
   now: at(1, 1),
   jump: null,
   countIn: false,
+  starting: false,
   endToggles: { 1: 'stop', 2: 'stop', 3: 'stop' },
   fade: null,
   loop: null,

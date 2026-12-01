@@ -464,6 +464,7 @@ describe('a client that received a held position', () => {
     now: { song: 1, section: 0, next: 'end', bar: Math.floor(position / 4) + 1, bars: 16, fraction: position / 64 },
     jump: null,
     countIn: false,
+    starting: false,
     endToggles: { 1: 'stop' },
     loop: null,
     fade: null,
