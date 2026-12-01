@@ -79,6 +79,8 @@ The script also moves an install from before the app asked which connections to 
 
 The job and the app hold two absolute paths: the repository folder and the `node` your shell finds when you run the install script (`command -v node`), such as Homebrew's `/opt/homebrew/bin/node`. That path stays put through a `brew upgrade`. Run the install script again after you switch Node installs (for example from Homebrew to nvm), or after you move the repository, or the app keeps pointing at the old ones and the server does not start.
 
+Run the script from the repository's main checkout, never from a linked git worktree such as a lane's. A worktree goes when its work lands, and the app would go on naming it, so the script stops before it changes anything and names the main checkout to run it from.
+
 To update: quit the app and pick Stop, pull the new code, run the install script again, then open the app.
 
 When you open the app, it asks "Which connections?" with three buttons:
