@@ -18,6 +18,7 @@ export const LISTENED_PROPERTIES = [
   'loop_start',
   'loop_length',
   'loop',
+  'metronome',
 ] as const;
 
 export type ListenedProperty = (typeof LISTENED_PROPERTIES)[number];

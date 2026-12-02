@@ -202,6 +202,7 @@ const snapshotOn = (power: PowerState): ProducerSnapshot => ({
   endToggles: { 1: 'stop' },
   loop: null,
   safeMode: true,
+  metronome: true,
   fade: null,
   chartRevision: 1,
   songMeters: { 1: 4 },

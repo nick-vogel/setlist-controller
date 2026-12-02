@@ -515,6 +515,7 @@ const SNAPSHOT: Snapshot = {
   fade: null,
   loop: null,
   safeMode: true,
+  metronome: true,
   chartRevision: 1,
   songMeters: { 1: 4 },
   songTimings: {},
@@ -991,7 +992,7 @@ describe('the top Count in', () => {
 
   it('sits in the transport row after Fade out on the leader and producer pages, and not on the view-only page', () => {
     for (const role of ['leader', 'producer'] as const) {
-      expect(text(transport(page({}, role)) ?? ''), role).toBe('Stop Hold to stop Fade out Count in Play from start Play Previous song Next song');
+      expect(text(transport(page({}, role)) ?? ''), role).toBe('Stop Hold to stop Fade out Count in Play from start Play Previous song Next song Click: On');
     }
     expect(transport(page({}, 'viewer'))).toBeUndefined();
     expect(text(page({}, 'viewer'))).not.toContain('Count in');
@@ -1093,7 +1094,7 @@ describe('the top Play from start', () => {
 
   it('sits in the transport row after the top Count in on the leader and producer pages, and not on the view-only page', () => {
     for (const role of ['leader', 'producer'] as const) {
-      expect(text(transport(page({}, role)) ?? ''), role).toBe('Stop Hold to stop Fade out Count in Play from start Play Previous song Next song');
+      expect(text(transport(page({}, role)) ?? ''), role).toBe('Stop Hold to stop Fade out Count in Play from start Play Previous song Next song Click: On');
     }
     expect(transport(page({}, 'viewer'))).toBeUndefined();
     expect(text(page({}, 'viewer'))).not.toContain('Play from start');
@@ -1198,7 +1199,7 @@ describe('the Play button', () => {
 
   it('sits in the transport row next to Play from start on the leader and producer pages, and not on the view-only page', () => {
     for (const role of ['leader', 'producer'] as const) {
-      expect(text(transport(page({}, role)) ?? ''), role).toBe('Stop Hold to stop Fade out Count in Play from start Play Previous song Next song');
+      expect(text(transport(page({}, role)) ?? ''), role).toBe('Stop Hold to stop Fade out Count in Play from start Play Previous song Next song Click: On');
       expect(playButton(page({}, role))?.label, role).toBe('Play');
     }
     expect(transport(page({}, 'viewer'))).toBeUndefined();
@@ -1301,7 +1302,7 @@ describe('the Previous song and Next song buttons', () => {
 
   it('sit in the transport row after Play on the leader and producer pages, and not on the view-only page', () => {
     for (const role of ['leader', 'producer'] as const) {
-      expect(text(transport(page({}, role)) ?? ''), role).toBe('Stop Hold to stop Fade out Count in Play from start Play Previous song Next song');
+      expect(text(transport(page({}, role)) ?? ''), role).toBe('Stop Hold to stop Fade out Count in Play from start Play Previous song Next song Click: On');
       expect(previous(page({}, role)), role).toBeDefined();
       expect(next(page({}, role)), role).toBeDefined();
     }
@@ -1501,8 +1502,8 @@ describe('the Fade out button', () => {
   it("sits beside Stop in the leader's transport row, and not on the view-only page", () => {
     const transport = /<section class="transport"[^>]*>(.*?)<\/section>/.exec(page(true, { playing: true }))?.[1] ?? '';
     // The song has no Count Off, so the Count in after Fade out carries its reason, and Play from
-    // start, Play, Previous song and Next song come after it.
-    expect(text(transport)).toBe('Stop Hold to stop Fade out Count in No Count Off Play from start Play Previous song Next song');
+    // start, Play, Previous song, Next song and Click come after it.
+    expect(text(transport)).toBe('Stop Hold to stop Fade out Count in No Count Off Play from start Play Previous song Next song Click: On');
     expect(text(page(true, { playing: true }, 'viewer'))).not.toContain('Fade out');
   });
 

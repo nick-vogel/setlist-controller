@@ -130,6 +130,9 @@ export type PlaybackState = {
   // restarts. While true and Live plays, jumps to a different song are refused and Timeline view's
   // Pause button requires a one-second press-and-hold.
   safeMode: boolean;
+  // Live's metronome, the click the leader's Click button turns off and on, as Live last reported
+  // it. Null while Live is not connected.
+  metronome: boolean | null;
 };
 
 // Where the leader's fade is: stepping the music out, holding it silent while Live plays on, or

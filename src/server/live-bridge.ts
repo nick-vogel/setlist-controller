@@ -33,6 +33,7 @@ export type LiveEvent =
   | { kind: 'loop'; on: boolean }
   | { kind: 'loop-start'; beats: number }
   | { kind: 'loop-length'; beats: number }
+  | { kind: 'metronome'; on: boolean }
   // The answer to a track list read. Each track keeps its index in Live's list, which every track
   // address takes.
   | { kind: 'track-data'; tracks: TrackInfo[] }
@@ -69,8 +70,8 @@ export type LiveBridge = {
   // the loop listeners report the change.
   loopOn(start: number, length: number): void;
   loopOff(): void;
-  // Turns Live's metronome on. Live sends no reply.
-  metronomeOn(): void;
+  // Turns Live's metronome on or off. Live sends no reply; the metronome listener reports the change.
+  setMetronome(on: boolean): void;
   // Asks Live for its track list, which comes back as a track-data event.
   requestTrackData(): void;
   // Asks Live for a track's volume, which comes back as a track-volume event.
@@ -107,8 +108,9 @@ const LISTENED: Record<ListenedProperty, (value: OscArgument | undefined) => Liv
     typeof value === 'number' ? { kind: 'signature-denominator', denominator: value } : null,
   loop_start: (value) => (typeof value === 'number' ? { kind: 'loop-start', beats: value } : null),
   loop_length: (value) => (typeof value === 'number' ? { kind: 'loop-length', beats: value } : null),
-  // Live's loop is a bool, which python-osc sends as T or F.
+  // Live's loop and metronome are bools, which python-osc sends as T or F.
   loop: (value) => (typeof value === 'boolean' ? { kind: 'loop', on: value } : null),
+  metronome: (value) => (typeof value === 'boolean' ? { kind: 'metronome', on: value } : null),
 };
 
 export function startLiveBridge({ sendPort, receivePort, clock, onLiveEvent }: LiveBridgeOptions): Promise<LiveBridge> {
@@ -194,7 +196,7 @@ export function startLiveBridge({ sendPort, receivePort, clock, onLiveEvent }: L
           for (const message of abletonosc.loopOn(start, length)) send(message);
         },
         loopOff: () => send(abletonosc.loopOff()),
-        metronomeOn: () => send(abletonosc.setMetronome(true)),
+        setMetronome: (on) => send(abletonosc.setMetronome(on)),
         requestTrackData: () => send(abletonosc.getTrackData()),
         requestTrackVolume: (track) => send(abletonosc.getTrackVolume(track)),
         setTrackVolume: (track, volume) => send(abletonosc.setTrackVolume(track, volume)),

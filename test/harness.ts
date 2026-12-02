@@ -22,6 +22,20 @@ import type { Device } from '../src/shared/devices.ts';
 import type { ConnectionsStatus, PedalStatus } from '../src/shared/setup.ts';
 import type { ProducerSnapshot, Snapshot } from '../src/shared/snapshot.ts';
 
+// Every start_listen the server sends Live when it connects, in the order it sends them. Written out, not
+// read from LISTENED_PROPERTIES, so a listener dropped from the server fails the tests that read it.
+export const EVERY_START_LISTEN = [
+  '/live/song/start_listen/current_song_time',
+  '/live/song/start_listen/is_playing',
+  '/live/song/start_listen/tempo',
+  '/live/song/start_listen/signature_numerator',
+  '/live/song/start_listen/signature_denominator',
+  '/live/song/start_listen/loop_start',
+  '/live/song/start_listen/loop_length',
+  '/live/song/start_listen/loop',
+  '/live/song/start_listen/metronome',
+];
+
 // A connections config that does not exist, for a test about something else: the server starts no target.
 export const NO_CONNECTIONS = resolve(import.meta.dirname, 'fixtures/connections/missing.json');
 

@@ -472,6 +472,7 @@ describe('a client that received a held position', () => {
     songMeters: { 1: 4 },
     songTimings: {},
     safeMode: true,
+    metronome: true,
     power: UNKNOWN_POWER,
   });
   const noProblems: ConnectionsPart = { connections: [], connectionProblems: [] };

@@ -3,6 +3,7 @@ import type { Command } from '../../src/shared/command.ts';
 import { countInLandsOn } from '../../src/shared/count-in.ts';
 import { activeSong } from '../../src/shared/safe-mode.ts';
 import { sectionAt, songTitle, type SetList, type Snapshot } from '../../src/shared/snapshot.ts';
+import { ClickButton } from './ClickButton.tsx';
 import { CountInButton } from './CountInButton.tsx';
 import type { LeaderView } from './device-settings.ts';
 import { FadeOutButton } from './FadeOutButton.tsx';
@@ -34,7 +35,7 @@ export function TimelineView({
   onLeaderView(view: LeaderView): void;
   send(command: Command): void;
 }) {
-  const { live, playing, position, now, jump, countIn, loop, fade, songMeters, safeMode } = snapshot;
+  const { live, playing, position, now, jump, countIn, loop, fade, songMeters, safeMode, metronome } = snapshot;
   const liveReady = connected && live === 'connected';
   const guardedSong = activeSong(countIn, jump, now);
   const playheadSong = set.songs.find((song) => song.number === now?.song);
@@ -483,6 +484,7 @@ export function TimelineView({
         </button>
         <CountInButton song={playheadSong} now={now} playable={liveReady} playing={playing} send={send} />
         <FadeOutButton available={liveReady} playing={playing} fade={fade} send={send} />
+        <ClickButton metronome={metronome} available={liveReady} send={send} />
       </section>
     </div>
   );

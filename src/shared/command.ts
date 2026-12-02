@@ -19,6 +19,8 @@ export type Command =
   | { kind: 'set-end-toggle'; song: number; toggle: EndToggle }
   // Turn server-wide Safe Mode on or off.
   | { kind: 'set-safe-mode'; enabled: boolean }
+  // Turn Live's metronome on or off. Every other track plays on.
+  | { kind: 'set-metronome'; on: boolean }
   // Loop the current section, or release the loop when one is on.
   | { kind: 'loop' }
   // Jump to the next section in the current song, or to its End from its last section.
@@ -41,7 +43,7 @@ export function parseCommand(data: unknown): Command | null {
     return null;
   }
   if (typeof value !== 'object' || value === null) return null;
-  const { kind, song, section, toggle, enabled } = value as Record<string, unknown>;
+  const { kind, song, section, toggle, enabled, on } = value as Record<string, unknown>;
   // A count-in names a section, never a song's End, which is not one.
   if ((kind === 'jump' || kind === 'count-in') && Number.isInteger(song) && Number.isInteger(section)) {
     return { kind, song: song as number, section: section as number };
@@ -57,6 +59,9 @@ export function parseCommand(data: unknown): Command | null {
   }
   if (kind === 'set-safe-mode' && typeof enabled === 'boolean') {
     return { kind, enabled };
+  }
+  if (kind === 'set-metronome' && typeof on === 'boolean') {
+    return { kind, on };
   }
   return null;
 }

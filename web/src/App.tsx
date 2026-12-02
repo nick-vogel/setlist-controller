@@ -12,6 +12,7 @@ import { AutoLockTip } from './AutoLockTip.tsx';
 import { watchBattery, type BatteryNavigator } from './battery.ts';
 import { ChartView } from './ChartView.tsx';
 import { ChordNamesPicker } from './ChordNamesPicker.tsx';
+import { ClickButton } from './ClickButton.tsx';
 import { ConnectionsPanel } from './ConnectionsPanel.tsx';
 import { CountInButton } from './CountInButton.tsx';
 import {
@@ -365,7 +366,7 @@ export function Page({
     );
   }
 
-  const { live, playing, now, jump, countIn, endToggles, loop, fade, safeMode } = snapshot;
+  const { live, playing, now, jump, countIn, endToggles, loop, fade, safeMode, metronome } = snapshot;
   const liveReady = connected && live === 'connected';
   const controlsLive = controls(role);
   // The song the playhead is in, for the transport row's Count in and Play from start: none on an End
@@ -449,6 +450,7 @@ export function Page({
           <PlayButton available={liveReady} playing={playing} countIn={countIn} starting={snapshot.starting} send={send} />
           <SongStepButton step="previous" set={snapshot.set} now={now} playable={liveReady} playing={playing} countIn={countIn} send={send} />
           <SongStepButton step="next" set={snapshot.set} now={now} playable={liveReady} playing={playing} countIn={countIn} send={send} />
+          <ClickButton metronome={metronome} available={liveReady} send={send} />
         </section>
       )}
       {controlsLive && <SectionControls set={snapshot.set} now={now} jump={jump} countIn={countIn} loop={loop} available={connected} send={send} />}
