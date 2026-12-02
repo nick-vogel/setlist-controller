@@ -55,6 +55,7 @@ const SNAPSHOT: ProducerSnapshot = {
   songMeters: { 1: 4, 2: 3 },
   songTimings: {},
   power: { source: 'ac', percent: 100 },
+  cuesTrack: 'found',
   connections: [],
   connectionProblems: [],
   devices: [],
@@ -234,6 +235,16 @@ describe('leader view switcher and Timeline markup', () => {
 
     expect(render('viewer', 'timeline')).not.toContain('leader-mode-switcher');
     expect(render('viewer', 'timeline')).not.toContain('timeline-view');
+  });
+
+  it("reads a counted planned loop's passes still to come in the readout, as the now-playing panel does", () => {
+    const loop = { start: 8, length: 16, section: { song: 1, section: 1 } };
+    const readout = (shown: Snapshot['loop']) =>
+      /<span class="timeline-readout-loop">([^<]*)<\/span>/.exec(render('leader', 'timeline', { ...SNAPSHOT, loop: shown }))?.[1];
+
+    expect(readout({ ...loop, left: 2 })).toBe('Looping Verse, 2 more passes.');
+    expect(readout({ ...loop, left: 1 })).toBe('Looping Verse, 1 more pass.');
+    expect(readout(loop)).toBe('Looping Verse.');
   });
 
   it('renders whole-set blocks, waveform background layer, overlays, skipped grey class, and no song-end toggles', () => {

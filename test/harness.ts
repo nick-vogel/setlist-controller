@@ -34,6 +34,7 @@ export const EVERY_START_LISTEN = [
   '/live/song/start_listen/loop_length',
   '/live/song/start_listen/loop',
   '/live/song/start_listen/metronome',
+  '/live/song/start_listen/count_in_duration',
 ];
 
 // A connections config that does not exist, for a test about something else: the server starts no target.
@@ -307,6 +308,16 @@ export function readSetup<T>(port: number, path: string, what: string): Promise<
 
 // A set that has loaded, as opposed to the empty snapshot before Live answers.
 export const loaded = (snapshot: Snapshot) => snapshot.set !== null;
+
+// The server hears Live's count-in setting on the last listener it registers, and no page shows it.
+// Once the fake Live has answered that listener, a move of the stopped playhead to that beat, which
+// the fake Live reports after it, shows the server has heard the setting too. Resolves with the
+// client's snapshot of the move.
+export async function heardCountIn(rig: Rig, client: Client, beats: number): Promise<Snapshot> {
+  await until(() => rig.received('/live/song/start_listen/count_in_duration').length > 0, "the fake Live's count_in_duration listener");
+  rig.live.setPosition(beats);
+  return client.snapshot((snapshot) => loaded(snapshot) && snapshot.position === beats);
+}
 const any = () => true;
 
 export function connect<S extends Snapshot = Snapshot>(url: string): Promise<Client<S>> {

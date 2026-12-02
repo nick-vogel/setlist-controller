@@ -6,11 +6,13 @@ import {
   LISTENED_PROPERTIES,
   STARTUP,
   TRACK_DATA,
+  TRACK_NAMES,
   TRACK_VOLUME,
   type ListenedProperty,
   type OutMessage,
 } from '../shared/abletonosc.ts';
 import type { CuePoint } from '../shared/cue-point.ts';
+import { countInBars } from '../shared/count-in.ts';
 import { decode, encode, type OscArgument } from '../shared/osc.ts';
 import type { Clock } from './clock.ts';
 
@@ -34,9 +36,14 @@ export type LiveEvent =
   | { kind: 'loop-start'; beats: number }
   | { kind: 'loop-length'; beats: number }
   | { kind: 'metronome'; on: boolean }
+  // Live's count-in setting, as the bars a count-in counts (countInBars): None and 1 Bar are 1.
+  | { kind: 'count-in-length'; bars: number }
   // The answer to a track list read. Each track keeps its index in Live's list, which every track
   // address takes.
   | { kind: 'track-data'; tracks: TrackInfo[] }
+  // The answer to a track names read: every track's name, in Live's order, the index every track
+  // address takes.
+  | { kind: 'track-names'; names: string[] }
   // The answer to a track volume read: the mixer volume, 0 to 1.
   | { kind: 'track-volume'; track: number; volume: number };
 
@@ -66,6 +73,9 @@ export type LiveBridge = {
   // Plays from the start marker, which a jump while stopped moves. While playing it restarts there.
   startPlaying(): void;
   stopPlaying(): void;
+  // Moves the playhead to that beat, which need not be a locator. While stopped it moves the start
+  // marker too, which startPlaying plays from. Live sends no reply; the playhead's listener reports it.
+  setSongTime(beats: number): void;
   // Braces the arrangement loop from start for length beats, then turns it on. Live sends no reply;
   // the loop listeners report the change.
   loopOn(start: number, length: number): void;
@@ -74,10 +84,17 @@ export type LiveBridge = {
   setMetronome(on: boolean): void;
   // Asks Live for its track list, which comes back as a track-data event.
   requestTrackData(): void;
+  // Asks Live for every track's name, which comes back as a track-names event.
+  requestTrackNames(): void;
+  // Fires the clip in a Session slot. Live starts it on the next bar line while playing, and sends no
+  // reply.
+  fireClipSlot(track: number, slot: number): void;
   // Asks Live for a track's volume, which comes back as a track-volume event.
   requestTrackVolume(track: number): void;
   // Sets a track's volume, 0 to 1. Live sends no reply.
   setTrackVolume(track: number, volume: number): void;
+  // Mutes or unmutes a track. Live sends no reply.
+  setTrackMute(track: number, muted: boolean): void;
   close(): Promise<void>;
 };
 
@@ -111,6 +128,8 @@ const LISTENED: Record<ListenedProperty, (value: OscArgument | undefined) => Liv
   // Live's loop and metronome are bools, which python-osc sends as T or F.
   loop: (value) => (typeof value === 'boolean' ? { kind: 'loop', on: value } : null),
   metronome: (value) => (typeof value === 'boolean' ? { kind: 'metronome', on: value } : null),
+  // An index into Live's count-in menu, which python-osc sends as an int.
+  count_in_duration: (value) => (typeof value === 'number' ? { kind: 'count-in-length', bars: countInBars(value) } : null),
 };
 
 export function startLiveBridge({ sendPort, receivePort, clock, onLiveEvent }: LiveBridgeOptions): Promise<LiveBridge> {
@@ -167,6 +186,11 @@ export function startLiveBridge({ sendPort, receivePort, clock, onLiveEvent }: L
       onLiveEvent({ kind: 'track-data', tracks: toTracks(message.args) });
       return;
     }
+    if (message.address === TRACK_NAMES) {
+      // A name of the wrong type keeps its place, as no name, so the tracks after it keep their indexes.
+      onLiveEvent({ kind: 'track-names', names: message.args.map((name) => (typeof name === 'string' ? name : '')) });
+      return;
+    }
     if (message.address === TRACK_VOLUME) {
       const [track, volume] = message.args;
       if (Number.isInteger(track) && typeof volume === 'number') onLiveEvent({ kind: 'track-volume', track: track as number, volume });
@@ -192,14 +216,18 @@ export function startLiveBridge({ sendPort, receivePort, clock, onLiveEvent }: L
         continuePlaying: () => send(abletonosc.continuePlaying()),
         startPlaying: () => send(abletonosc.startPlaying()),
         stopPlaying: () => send(abletonosc.stopPlaying()),
+        setSongTime: (beats) => send(abletonosc.setSongTime(beats)),
         loopOn: (start, length) => {
           for (const message of abletonosc.loopOn(start, length)) send(message);
         },
         loopOff: () => send(abletonosc.loopOff()),
         setMetronome: (on) => send(abletonosc.setMetronome(on)),
         requestTrackData: () => send(abletonosc.getTrackData()),
+        requestTrackNames: () => send(abletonosc.getTrackNames()),
+        fireClipSlot: (track, slot) => send(abletonosc.fireClipSlot(track, slot)),
         requestTrackVolume: (track) => send(abletonosc.getTrackVolume(track)),
         setTrackVolume: (track, volume) => send(abletonosc.setTrackVolume(track, volume)),
+        setTrackMute: (track, muted) => send(abletonosc.setTrackMute(track, muted)),
         // The probe stops first: a probe sent on a closed socket throws.
         close: () =>
           new Promise((resolve) => {

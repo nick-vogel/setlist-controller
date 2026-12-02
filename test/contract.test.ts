@@ -4,8 +4,9 @@ import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { toReport } from '../src/contract/report.ts';
 import { INTERRUPTED, runContractCheck } from '../src/contract/run.ts';
-import { TEST_SET, TEST_SET_LOOP, TEST_SET_SIGNATURE, TEST_SET_TEMPO, TEST_SET_TRACKS } from '../src/contract/test-set.ts';
+import { TEST_SET, TEST_SET_COUNT_IN, TEST_SET_LOOP, TEST_SET_SIGNATURE, TEST_SET_TEMPO, TEST_SET_TRACKS } from '../src/contract/test-set.ts';
 import { startFakeLive, type FakeLive } from '../src/fake-live/fake-live.ts';
 import type { OscMessage } from '../src/shared/osc.ts';
 
@@ -29,16 +30,21 @@ const GET_VOLUME = '/live/track/get/volume';
 const SET_VOLUME = '/live/track/set/volume';
 const GET_METRONOME = '/live/song/get/metronome';
 const SET_METRONOME = '/live/song/set/metronome';
+const TRACK_NAMES = '/live/song/get/track_names';
+const GET_MUTE = '/live/track/get/mute';
+const SET_MUTE = '/live/track/set/mute';
+const FIRE = '/live/clip_slot/fire';
+const SET_TIME = '/live/song/set/current_song_time';
 
 // The contract run against the in-process fake Live, as `main.ts run --target fake` starts it, and
 // interrupted once the fake Live has received a message that matches, by default once the run has
-// started Live playing. The fake Live starts with the metronome as given, and loses the first
-// message to the address given.
+// started Live playing. The fake Live starts with the metronome and the count-in setting as given,
+// and loses the first message to the address given.
 async function interruptedRun(
   interruptOnce: (message: OscMessage) => boolean = (message) => message.address === START,
   tracks = TEST_SET_TRACKS,
   timeout = 5000,
-  { metronome = false, lose }: { metronome?: boolean; lose?: string } = {},
+  { metronome = false, lose, countInDuration = TEST_SET_COUNT_IN }: { metronome?: boolean; lose?: string; countInDuration?: number } = {},
 ) {
   live = await startFakeLive({
     cuePoints: TEST_SET,
@@ -47,6 +53,7 @@ async function interruptedRun(
     loop: { on: false, ...TEST_SET_LOOP },
     tracks,
     metronome,
+    countInDuration,
     clock: 'realtime',
     port: 0,
   });
@@ -62,7 +69,7 @@ async function interruptedRun(
 }
 
 // The test set's tracks at the volumes the fake Live starts them at.
-const START_VOLUMES = [0.75, 0.5, 1];
+const START_VOLUMES = [0.75, 0.5, 1, 1];
 
 const afterStart = () => {
   const received = live?.received ?? [];
@@ -90,7 +97,7 @@ describe('the contract check', () => {
         return continued >= 0 && message.address === JUMP && received.indexOf(message) > continued;
       },
       TEST_SET_TRACKS,
-      8000,
+      14_000,
     );
 
     interrupt();
@@ -99,6 +106,44 @@ describe('the contract check', () => {
     const observed = (step: string, observation: string) => record.steps.find((candidate) => candidate.name === step)?.observations[observation];
     expect(observed('jump-then-start', 'plays from the locator')).toBe('yes');
     expect(observed('continue-after-stop', 'resumes at the stop point')).toBe('yes');
+  }, 20_000);
+
+  // A count-in moves the stopped playhead to a beat that is no locator, then starts Live.
+  it("records that a set current_song_time while stopped then start_playing plays from that beat, and Live's count-in setting reported at once", async () => {
+    // The first jump the fake Live receives after the run's set current_song_time is the next step's,
+    // so by then the set-time step has recorded what it saw.
+    const { running, interrupt } = await interruptedRun(
+      (message) => {
+        const received = live?.received ?? [];
+        const set = received.findIndex((candidate) => candidate.address === SET_TIME);
+        return set >= 0 && message.address === JUMP && received.indexOf(message) > set;
+      },
+      TEST_SET_TRACKS,
+      8000,
+    );
+
+    interrupt();
+    const record = await running;
+
+    expect(live?.received.filter((message) => message.address === SET_TIME)).toEqual([{ address: SET_TIME, args: [20], types: 'f' }]);
+    const observations = (step: string) => record.steps.find((candidate) => candidate.name === step)?.observations;
+    expect(observations('set-time-then-start')).toMatchObject({ playing: 'yes', section: 'Verse', 'plays from the beat set': 'yes' });
+    expect(observations('listen')?.['count_in_duration']).toEqual({
+      'reported at once': 'yes',
+      address: '/live/song/get/count_in_duration',
+      types: 'i',
+      value: 0,
+    });
+    expect(record.warnings).toEqual([]);
+  }, 10_000);
+
+  it("warns when Live's count-in setting is not the test set's None", async () => {
+    const { running, interrupt } = await interruptedRun(undefined, TEST_SET_TRACKS, 5000, { countInDuration: 2 });
+
+    interrupt();
+    const record = await running;
+
+    expect(record.warnings).toEqual(["Live's count-in setting is 2 Bars, not the test set's None."]);
   }, 10_000);
 
   it("covers the fade's track messages, and leaves every volume as it found it", async () => {
@@ -111,7 +156,7 @@ describe('the contract check', () => {
       { address: TRACK_DATA, args: [0, -1, 'track.name', 'track.is_grouped'], types: 'iiss' },
     ]);
     // Read every volume, set each to a quarter, read them back, set each back, and read them again.
-    const read = [0, 1, 2].map((track) => [GET_VOLUME, track]);
+    const read = [0, 1, 2, 3].map((track) => [GET_VOLUME, track]);
     const volumeMessages = live?.received
       .filter((message) => message.address === GET_VOLUME || message.address === SET_VOLUME)
       .map((message) => [message.address, ...message.args]);
@@ -120,20 +165,25 @@ describe('the contract check', () => {
       [SET_VOLUME, 0, 0.25],
       [SET_VOLUME, 1, 0.25],
       [SET_VOLUME, 2, 0.25],
+      [SET_VOLUME, 3, 0.25],
       ...read,
       [SET_VOLUME, 0, 0.75],
       [SET_VOLUME, 1, 0.5],
       [SET_VOLUME, 2, 1],
+      [SET_VOLUME, 3, 1],
       ...read,
     ]);
     expect(live?.volumes()).toEqual(START_VOLUMES);
     expect(record.steps.find((step) => step.name === 'track-volumes')?.observations).toEqual({
-      'reply types': 'sFsTsF',
+      'reply types': 'sFsTsFsF',
       tracks: [
         ['Group', 'not grouped'],
         ['Grouped', 'grouped'],
         ['Single', 'not grouped'],
+        ['CUES', 'not grouped'],
       ],
+      'track names reply types': 'ssss',
+      'track names': ['Group', 'Grouped', 'Single', 'CUES'],
       'volume reply types': 'if',
       'answers with its index': 'yes',
       'reads back the volume set': 'yes',
@@ -142,17 +192,95 @@ describe('the contract check', () => {
     expect(record.warnings).toEqual([]);
   }, 10_000);
 
-  it("warns when the set's tracks are not the test set's, naming both lists", async () => {
-    const { running, interrupt } = await interruptedRun(undefined, [
-      { name: 'Drums', grouped: false, volume: 0.75 },
-      { name: 'Kick', grouped: true, volume: 0.5 },
+  it("covers the guide's mute on the Single track, and leaves it unmuted", async () => {
+    const { running, interrupt } = await interruptedRun();
+
+    interrupt();
+    const record = await running;
+
+    // Read Single's mute, mute it with an int, read it back, unmute it with an int, read it again.
+    expect(live?.received.filter((message) => message.address === GET_MUTE || message.address === SET_MUTE)).toEqual([
+      { address: GET_MUTE, args: [2], types: 'i' },
+      { address: SET_MUTE, args: [2, 1], types: 'ii' },
+      { address: GET_MUTE, args: [2], types: 'i' },
+      { address: SET_MUTE, args: [2, 0], types: 'ii' },
+      { address: GET_MUTE, args: [2], types: 'i' },
     ]);
+    expect(live?.mutes()).toEqual([false, false, false, false]);
+    expect(record.steps.find((step) => step.name === 'track-mute')?.observations).toEqual({
+      'mute reply types': 'iF iT',
+      'reads back the mute set': 'yes',
+      'set back': 'yes',
+    });
+    // The step runs before anything plays.
+    const addresses = live?.received.map((message) => message.address) ?? [];
+    expect(addresses.lastIndexOf(GET_MUTE)).toBeLessThan(addresses.indexOf(START));
+  }, 10_000);
+
+  it('unmutes the track when it is interrupted after it muted it', async () => {
+    const { running, interrupt } = await interruptedRun((message) => message.address === SET_MUTE);
+
+    interrupt();
+
+    expect((await running).aborted).toBe(INTERRUPTED);
+    expect(live?.received.some((message) => message.address === START)).toBe(false);
+    await vi.waitFor(() => expect(live?.mutes()).toEqual([false, false, false, false]));
+    expect(live?.received.filter((message) => message.address === SET_MUTE).at(-1)?.args).toEqual([2, 0]);
+  }, 10_000);
+
+  it('reads the track names the controller finds the CUES track by', async () => {
+    const { running, interrupt } = await interruptedRun();
+
+    interrupt();
+    await running;
+
+    expect(live?.received.filter((message) => message.address === TRACK_NAMES)).toEqual([{ address: TRACK_NAMES, args: [], types: '' }]);
+  }, 10_000);
+
+  it('records that a fired clip starts on the next bar line, from the CUES track first slot', async () => {
+    // The stop the continue-after-stop step sends first comes after the fire step has recorded what it
+    // saw. The run takes about 11 s to get there, the metronome step included.
+    const { running, interrupt } = await interruptedRun(
+      (message) => {
+        const received = live?.received ?? [];
+        const fired = received.findIndex((candidate) => candidate.address === FIRE);
+        return fired >= 0 && message.address === STOP && received.indexOf(message) > fired;
+      },
+      TEST_SET_TRACKS,
+      14_000,
+    );
+
+    interrupt();
+    const record = await running;
+
+    expect(live?.received.filter((message) => message.address === FIRE)).toEqual([{ address: FIRE, args: [3, 0], types: 'ii' }]);
+    expect(record.steps.find((step) => step.name === 'clip-slot-fire')?.observations).toEqual({
+      'is_playing reply types': 'iiF iiT',
+      'playing before the bar line': 'no',
+      'playing after the bar line': 'yes',
+      'starts on the next bar line': 'yes',
+    });
+    expect(toReport(record)).toContain('| A fired clip starts on the next bar line | yes | yes |');
+    expect(toReport(record)).toContain('- CUES (not grouped)');
+  }, 20_000);
+
+  it("warns when the set's tracks are not the test set's, naming both lists", async () => {
+    // The metronome and mute steps both run before Live starts, and with no track at the mute step's index the mute
+    // step waits out its reply, so this run takes longer than the default wait to start Live.
+    const { running, interrupt } = await interruptedRun(
+      undefined,
+      [
+        { name: 'Drums', grouped: false, volume: 0.75 },
+        { name: 'Kick', grouped: true, volume: 0.5 },
+      ],
+      8000,
+    );
 
     interrupt();
     const record = await running;
 
     expect(record.warnings).toEqual([
-      "The tracks are Drums (not grouped), Kick (grouped), not the test set's Group (not grouped), Grouped (grouped), Single (not grouped).",
+      "The tracks are Drums (not grouped), Kick (grouped), not the test set's Group (not grouped), Grouped (grouped), Single (not grouped), CUES (not grouped).",
     ]);
   }, 10_000);
 
@@ -175,7 +303,7 @@ describe('the contract check', () => {
   }, 10_000);
 
   it('turns a metronome that was on off and on again, and leaves it on', async () => {
-    const { running, interrupt } = await interruptedRun(undefined, undefined, undefined, { metronome: true });
+    const { running, interrupt } = await interruptedRun(undefined, undefined, 8000, { metronome: true });
 
     interrupt();
     const record = await running;
@@ -186,7 +314,7 @@ describe('the contract check', () => {
   }, 10_000);
 
   it('records that the metronome does not read back on when Live never gets a metronome set', async () => {
-    const { running, interrupt } = await interruptedRun(undefined, undefined, undefined, { metronome: true, lose: SET_METRONOME });
+    const { running, interrupt } = await interruptedRun(undefined, undefined, 8000, { metronome: true, lose: SET_METRONOME });
 
     interrupt();
     const record = await running;

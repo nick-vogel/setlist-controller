@@ -1,4 +1,5 @@
 import type { CuePoint } from '../shared/cue-point.ts';
+import { readLoopFlag, type PlannedLoop } from '../shared/locator-flags.ts';
 import type { Section, SetList, SetWarning, Song } from '../shared/snapshot.ts';
 
 // `<song number> <separator> <section name>`, the separator a hyphen, an en dash or an em dash.
@@ -7,7 +8,7 @@ const LOCATOR = /^\s*(\d+)\s*[-\u2013\u2014]\s*(.*?)\s*$/;
 const TITLED = /^(.*?)\s*\(\s*(.*?)\s*\)$/;
 const END = 'End';
 
-type Locator = { name: string; time: number; cue: number };
+type Locator = { name: string; time: number; cue: number; plannedLoop?: PlannedLoop };
 
 // Bad input yields warnings, never an exception.
 export function parseSet(cuePoints: CuePoint[]): SetList {
@@ -27,7 +28,9 @@ export function parseSet(cuePoints: CuePoint[]): SetList {
     }
     const number = Number(match[1]);
     const locators = locatorsBySong.get(number) ?? [];
-    locators.push({ name: match[2], time, cue });
+    // A planned-loop flag is stripped here, before the title or any page or target reads the name.
+    const { name: section, loop } = readLoopFlag(match[2]);
+    locators.push({ name: section, time, cue, ...(loop && { plannedLoop: loop }) });
     locatorsBySong.set(number, locators);
   }
 
@@ -100,6 +103,7 @@ function toSong(number: number, locators: Locator[]): Song {
       time: locator.time,
       end: locators[index + 1]?.time ?? end,
       cue: locator.cue,
+      ...(locator.plannedLoop && { plannedLoop: locator.plannedLoop }),
     });
   });
 

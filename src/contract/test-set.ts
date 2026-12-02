@@ -12,6 +12,14 @@ export const BEATS_PER_BAR = 4;
 // loop step moves it to the Tag and puts it back, so a second run in the same Live session starts
 // from the same brace.
 export const TEST_SET_LOOP = { start: 0, length: 16 };
+// Live's count-in setting, Song.count_in_duration: 0, None, which docs/install.md asks the test set
+// for. The fake Live starts on the same.
+export const TEST_SET_COUNT_IN = 0;
+
+// Live's count-in setting as its menu names it, for the warning.
+export function countInLabel(index: number): string {
+  return ['None', '1 Bar', '2 Bars', '4 Bars'][index] ?? `index ${index}`;
+}
 
 export const TEST_SET: CuePoint[] = [
   { name: '1 - Intro (Contract Check)', time: 0 },
@@ -23,14 +31,24 @@ export const TEST_SET: CuePoint[] = [
 ];
 
 // The tracks, in Live's order: a group track holding one track, then a track on its own, so the list
-// holds both values of the "is grouped" flag the fade reads. The volumes are the fake Live's, each
-// exact in float32, so a volume read and set back over OSC compares equal. The check never compares
-// them with real Live's, which sit wherever the faders are.
+// holds both values of the "is grouped" flag the fade reads, then the CUES track, on its own too,
+// whose first Session slot holds a one-bar clip, unlooped, which the clip step fires. The volumes are
+// the fake Live's, each exact in float32, so a volume read and set back over OSC compares equal. The
+// check never compares them with real Live's, which sit wherever the faders are.
 export const TEST_SET_TRACKS: Track[] = [
   { name: 'Group', grouped: false, volume: 0.75 },
   { name: 'Grouped', grouped: true, volume: 0.5 },
   { name: 'Single', grouped: false, volume: 1 },
+  { name: 'CUES', grouped: false, volume: 1 },
 ];
+
+// The CUES track's index in TEST_SET_TRACKS, and the slot of its one clip.
+export const CUES_TRACK_INDEX = 3;
+export const CUE_CLIP_SLOT = 0;
+
+// The track the mute step mutes and unmutes: Single, on its own, which the controller never touches.
+// The controller mutes only GUIDE, which the test set does not have.
+export const MUTE_PROBE_TRACK_INDEX = 2;
 
 // Whether a track sits inside a group, as the observations, the warning and the report say it.
 export const groupedLabel = (grouped: boolean) => (grouped ? 'grouped' : 'not grouped');

@@ -1,12 +1,12 @@
 import { request } from 'node:http';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { CuePoint } from '../src/fake-live/fake-live.ts';
 import { PROBE_INTERVAL_MS, SILENT_BEFORE_LOST_MS } from '../src/server/live-bridge.ts';
 import { LOOP_REPORT_MS, METER_SETTLE_MS } from '../src/server/playback-controller.ts';
 import { SETUP_REFRESH_API } from '../src/shared/routes.ts';
 import type { PreServiceCheck, ProducerSnapshot } from '../src/shared/snapshot.ts';
 import { fakeTarget, type FakeTarget } from './fake-target.ts';
-import { loaded, startRig, type Client, type Rig, type RigOptions } from './harness.ts';
+import { heardCountIn, loaded, startRig, type Client, type Rig, type RigOptions } from './harness.ts';
 
 let rig: Rig | undefined;
 
@@ -56,6 +56,15 @@ describe('a target coming online', () => {
     const { target, producer } = await checkedRig(['Chorus']);
 
     await producer.snapshot(shows(unmatched('Chorus')));
+
+    expect(sectionNames(target, -1)).toEqual([['Intro', 'Verse', 'Chorus']]);
+  });
+
+  it('checks a section with a planned-loop flag by its plain name, so no flag reaches a target', async () => {
+    const flagged = SET.map((cue) => (cue.name === '1 - Chorus' ? { ...cue, name: '1 - Chorus +LOOP:2' } : cue));
+    const { target, producer } = await checkedRig([], flagged);
+
+    await producer.snapshot(shows(MATCHED));
 
     expect(sectionNames(target, -1)).toEqual([['Intro', 'Verse', 'Chorus']]);
   });
@@ -480,6 +489,18 @@ describe("a song's meter", () => {
     await next(producer, (snapshot) => !snapshot.playing);
     expect(target.checks).toHaveLength(checks + 1);
     expect(Object.fromEntries(target.meters.at(-1)!)).toEqual({ 1: 3, 2: 4 });
+  });
+
+  // 2 bars of song 2's 4/4 before its Verse at 36 start on beat 28. 2 bars of the 6/8 Live reports
+  // from song 1 would start on 30.
+  it("counts a count-in in the target song's own meter, not the signature a stopped Live reports from another song", async () => {
+    const { leader } = await walkedRig();
+    rig!.live.setCountInDuration(2);
+    await heardCountIn(rig!, leader, 9);
+
+    leader.send({ kind: 'count-in', song: 2, section: 2 });
+
+    await vi.waitFor(() => expect(rig!.received('/live/song/set/current_song_time').map((message) => message.args)).toEqual([[28]]));
   });
 
   it('runs the held check once a start Live never reported would have been reported', async () => {

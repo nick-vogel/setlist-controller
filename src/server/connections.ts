@@ -200,9 +200,9 @@ export type Connections = {
   deliver(cue: Cue, due: number | null): void;
   // The playback controller's word that the music comes back: the playhead entered a song's Count
   // Off from another song or by Play from start, or the first locator of a song with no Count Off,
-  // or the leader pressed Count in, which says countIn. A Count Off reached inside the song playing
-  // leaves the music as it is, and so the faded and moved targets too. The next section cue settles it: after a
-  // count-in, any section cue arms the faded targets again. Otherwise a Count Off cue, the first
+  // or the leader pressed Count in, whose word covers the whole count and says countIn. A Count Off
+  // reached inside the song playing leaves the music as it is, and so the faded and moved targets
+  // too. The next section cue settles it: after a count-in, any section cue arms the faded targets again. Otherwise a Count Off cue, the first
   // section's cue of a song with no Count Off, or a count-in's landing cue arms them again, and any
   // other section cue drops the word. A Fade out drops it too, so only a word said after the latest
   // Fade out arms the faded targets again.

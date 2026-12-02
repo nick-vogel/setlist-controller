@@ -346,6 +346,29 @@ describe('the fade out', () => {
     expect(rig.live.volumes()).toEqual([0.75, 0.5, 0.5, 1, 0.25]);
   });
 
+  // The spoken cues play on the single track the template names CUES, and a fade never silences a
+  // call, since the band leans on it most when the music is out.
+  it('keeps the CUES track at its level, with no step, and fades the tracks beside it', async () => {
+    const tracks: Track[] = [
+      { name: 'DRUMS', grouped: false, volume: 0.75 },
+      { name: 'CUES', grouped: false, volume: 0.5 },
+      { name: 'GUIDE', grouped: false, volume: 1 },
+    ];
+    rig = await startRig(SET, { playing: true, position: 4, tracks });
+    const leader = await rig.connectLeader();
+    await leader.snapshot(playingAt(4));
+    leader.send({ kind: 'fade-out' });
+    await stepsStarted(leader, 4, 1);
+
+    await rig.advanceConnected(6000);
+    await setsReceived(60);
+    await rig.advanceConnected(1000);
+
+    expect(rig.received(GET_VOLUME)).toEqual([{ address: GET_VOLUME, args: [0], types: 'i' }]);
+    expect(sentTo(1)).toEqual([]);
+    expect(rig.live.volumes()).toEqual([0, 0.5, 1]);
+  });
+
   it('sets no volume and stops nothing when the set has no top-level track to fade', async () => {
     rig = await startRig(SET, { playing: true, position: 4 });
     const leader = await rig.connectLeader();

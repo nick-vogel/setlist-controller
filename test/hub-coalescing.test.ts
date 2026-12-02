@@ -474,6 +474,7 @@ describe('a client that received a held position', () => {
     safeMode: true,
     metronome: true,
     power: UNKNOWN_POWER,
+    cuesTrack: 'found',
   });
   const noProblems: ConnectionsPart = { connections: [], connectionProblems: [] };
   const offline: ConnectionsPart = { connections: [], connectionProblems: ['offline'] };

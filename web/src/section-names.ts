@@ -12,7 +12,7 @@ export function jumpTargetName(set: SetList, jump: Snapshot['jump']): string | u
 
 // The section after the playhead's, End after a song's last section when the song has an End, or
 // null when it has none. During a count-in it names the section after the target, in the target's
-// song, since the band comes in on the target and not on the section after the Count Off playing.
+// song, since the band comes in on the target and not on the section after the one the count plays in.
 export function nextSectionName(
   set: SetList,
   song: Song,

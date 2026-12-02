@@ -102,6 +102,11 @@ describe('the chart strip', () => {
     expect(strip(at(4, 1, 'end', 3, null), { loop: { start: 160, length: 16, section: null } })).toEqual({ kind: 'loop' });
   });
 
+  it("carries a planned loop's passes still to come, and none for an open or a manual loop", () => {
+    expect(strip(at(1, 2, 'end', 3, 8), { loop: { start: 40, length: 32, section: { song: 1, section: 2 }, left: 2 } })).toEqual({ kind: 'loop', left: 2 });
+    expect(strip(at(1, 2, 'end', 3, 8), { loop: { start: 40, length: 32, section: { song: 1, section: 2 } } })).toEqual({ kind: 'loop' });
+  });
+
   it("names a count-in's target, not the section after the Count Off, with the Count Off's bars left", () => {
     expect(strip(at(1, 0, 1, 2, 2), { jump: { song: 1, section: 2 }, countIn: true })).toEqual({ kind: 'next', song: null, section: 'Chorus', bars: 1 });
   });

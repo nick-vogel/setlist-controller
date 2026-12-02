@@ -142,6 +142,24 @@ describe('the fake Live transport while stopped', () => {
     expect(await live.playsFrom()).toBeCloseTo(35.4, 3);
   });
 
+  // A count-in moves the stopped playhead to the bar its count starts on, which is no locator, then
+  // starts Live (setlist-controller#596).
+  it('plays from a beat inside the Verse on a set current_song_time then start_playing, from a stop in the Chorus', async () => {
+    const live = await start();
+    live.jump(CUE.chorus);
+    live.startPlaying();
+    await live.play(4);
+    live.stopPlaying();
+    await live.barrier();
+
+    live.setSongTime(28);
+    live.startPlaying();
+    const messages = await live.barrier();
+    expect(live.positions(messages)).toEqual([28]);
+    expect(live.playing(messages)).toEqual([true]);
+    expect(await live.playsFrom()).toBeCloseTo(28, 3);
+  });
+
   it('plays from the locator on a jump then start_playing in the same tick', async () => {
     const live = await start();
     live.jump(CUE.chorus);

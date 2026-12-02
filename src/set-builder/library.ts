@@ -5,9 +5,9 @@ import { basename, dirname, join, resolve } from 'node:path';
 // Finding the songs in the library by short name. A short name matches a song folder when it is a case-insensitive
 // part of the folder's name, except that a short name that is one folder's whole name, in any letter case, matches that
 // folder alone, whatever longer folder names hold it, as a Finder duplicate's `<name> copy` does. The song folders are the folders directly in the library, or linked into it, except
-// _template, which holds the template, and _pads, which holds the pad files, neither ever a song, and the pads folder a
-// build or a listing names, when it sits directly in the library; a file, such as the .DS_Store Finder leaves, is no
-// song folder. The three are matched by their whole name in any letter case, as the Mac's disk opens them and as pad file
+// _template, which holds the template, _pads, which holds the pad files, and _cues, which holds the recordings that
+// replace a spoken cue's section name, none ever a song, and the pads folder a build or a listing names, when it sits
+// directly in the library; a file, such as the .DS_Store Finder leaves, is no song folder. The four are matched by their whole name in any letter case, as the Mac's disk opens them and as pad file
 // names are matched, so _Pads is no song either. On a disk that minds letter case, the wider rule only hides a folder
 // named like a reserved one, which no song is.
 
@@ -16,6 +16,10 @@ export const TEMPLATE_FOLDER = '_template';
 
 // The library's folder that holds the pad files, one WAV per key, where a build looks for them by default.
 export const PADS_FOLDER = '_pads';
+
+// The library's folder of recordings, one WAV per section name (`Tag.wav`), each replacing the `say` render of that name
+// in the spoken cues (cue-voice.ts).
+export const CUES_FOLDER = '_cues';
 
 // A short name's one song folder, or the problem that stops the build on it.
 export type SongMatch = { ok: true; folder: string } | { ok: false; problem: string };
@@ -37,7 +41,7 @@ export async function songFolders({ library, pads }: LibraryFolders): Promise<st
   const entries = await readdir(library, { withFileTypes: true }).catch(() => undefined);
   if (entries === undefined) return undefined;
   const padsUsed = padsFolder({ library, pads });
-  const reserved = [TEMPLATE_FOLDER, PADS_FOLDER, ...(dirname(padsUsed).toLowerCase() === resolve(library).toLowerCase() ? [basename(padsUsed)] : [])].map((name) => name.toLowerCase());
+  const reserved = [TEMPLATE_FOLDER, PADS_FOLDER, CUES_FOLDER, ...(dirname(padsUsed).toLowerCase() === resolve(library).toLowerCase() ? [basename(padsUsed)] : [])].map((name) => name.toLowerCase());
   return (await Promise.all(entries.map(async (entry) => ((await isFolder(library, entry)) ? [entry.name] : []))))
     .flat()
     .filter((name) => !reserved.includes(name.toLowerCase()))

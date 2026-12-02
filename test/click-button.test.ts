@@ -38,6 +38,7 @@ const SNAPSHOT: Snapshot = {
   songMeters: { 1: 4 },
   songTimings: {},
   power: { source: 'ac', percent: 100 },
+  cuesTrack: 'found',
 };
 
 // The Click button in the rendered page, with its pressed state and whether it is disabled. Null when

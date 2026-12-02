@@ -204,6 +204,7 @@ const SNAPSHOT: Snapshot = {
   songMeters: { 1: 4, 2: 4, 3: 4 },
   songTimings: TIMINGS,
   power: { source: 'ac', percent: 100 },
+  cuesTrack: 'found',
 };
 
 // The text a page shows, without its markup.

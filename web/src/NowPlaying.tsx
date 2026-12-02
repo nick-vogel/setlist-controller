@@ -1,13 +1,16 @@
 import { sectionAt, songTitle, type SetList, type Snapshot } from '../../src/shared/snapshot.ts';
+import { morePasses } from './chart-strip.ts';
 import { formatSeconds, timeLeft, type TimeLeft } from './durations.ts';
 import { jumpTargetName, nextSectionName } from './section-names.ts';
 
 // Where the set is: the current song and section, the next section, the bar, and a progress bar
 // through the current section, the jump the leader asked for while it waits for the downbeat, a
 // song's End and a count-in's target included, and the loop while one is on. During a count-in the
-// Next line names the section after the target, in the target's song, since the band comes in on the
-// target and not on the section after the Count Off playing. Under the section, the time left in
-// the song and in the set, gaps included, when the page knows them (durations.ts).
+// section line names the section the bars before the target sit in, as playback does, and the Next
+// line names the section after the target, in the target's song, since the band comes in on the
+// target and not on the section after the one the count plays in.
+// Under the section, the time left in the song and in the set, gaps included, when the page knows
+// them (durations.ts).
 // Every page shows it, and while Live is not connected it says so in place of all of that. With Live
 // connected and no set yet, it shows nothing.
 
@@ -39,11 +42,13 @@ export function NowPlaying({
   const section = now && song?.sections[now.section];
   const target = jumpTargetName(set, jump);
   // The line keeps its place while no jump waits, so the leader's tap targets under it never move. A
-  // count-in's target waits as a jump does, and the line says the Count Off playing leads into it.
+  // count-in's target waits as a jump does, and the line says the count playing leads into it.
   const jumpLine = <p className="now-jump">{target ? `${countIn ? 'Count in to' : 'Jumping to'} ${target}.` : '\u00a0'}</p>;
   // The same for the loop. A brace set by hand at the laptop may match no section.
   const looped = loop?.section && sectionAt(set, loop.section);
-  const loopLine = <p className="now-loop">{looped ? `Looping ${looped.name}.` : loop ? 'Loop on.' : '\u00a0'}</p>;
+  // A counted planned loop says the passes still to come after the one playing.
+  const passes = loop?.left === undefined ? '' : `, ${morePasses(loop.left)}`;
+  const loopLine = <p className="now-loop">{looped ? `Looping ${looped.name}${passes}.` : loop ? 'Loop on.' : '\u00a0'}</p>;
   // The same for the time left, which is not known for a set the build did not time until Live plays in it.
   const timeLine = <p className="now-time-left">{timeLeftText(timeLeft(set, timings, { now, position, jump, countIn, loop, playing })) || '\u00a0'}</p>;
 

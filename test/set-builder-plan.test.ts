@@ -221,17 +221,7 @@ describe('pnpm build-set --plan', { timeout: 30_000 }, () => {
 
     expect(result.stderr).toBe('');
     expect(result.code).toBe(0);
-    expect(result.stdout).toBe(
-      [
-        '2026-11-01 Sunday',
-        '1. This Is Amazing Grace  bar 1  98 BPM  4/4  gap',
-        '2. Great Are You Lord  bar 71  72 BPM  6/8  gap',
-        '3. Fall Like Rain  bar 162  63 BPM  4/4',
-        setPath(workspace, NOVEMBER_1),
-        noTemplateLine(workspace),
-        '',
-      ].join('\n'),
-    );
+    expect(result.stdout).toBe(novemberSummary(workspace));
     const countOffs = locatorList(await readSet(setPath(workspace, NOVEMBER_1)))
       .map(({ name }) => name)
       .filter((name) => name.includes('Count Off'));
@@ -243,8 +233,10 @@ describe('pnpm build-set --plan', { timeout: 30_000 }, () => {
     const planned = await readSetXml(setPath(workspace, NOVEMBER_1));
     const typed = await run([GRACE, GREAT_ARE, FALL_LIKE_RAIN, '--date', NOVEMBER_1, '--replace', projectFolder(workspace, NOVEMBER_1), ...paths(workspace)], fake, await tokenFile(workspace));
     expect(typed.stderr).toBe('');
-    expect(typed.stdout).toBe(result.stdout);
-    expect(await readSetXml(setPath(workspace, NOVEMBER_1))).toBe(planned);
+    // A typed build has no arrangement order, so it prints no Order line, no Loops line and no order warning, and writes
+    // the same set but for the loop flags the November 1 orders give Great Are You Lord.
+    expect(typed.stdout).toBe(withoutOrder(result.stdout));
+    expect(await readSetXml(setPath(workspace, NOVEMBER_1))).toBe(planned.replace(/ \+LOOP(?::\d+)?(?=")/g, ''));
   });
 
   it('sends the token as HTTP Basic on every request, and prints it nowhere', async () => {
@@ -333,13 +325,21 @@ const notesPath = (plan: string) => `/service_types/997539/plans/${plan}/items?i
 // Fall Like Rain's item in the November 1 plan.
 const NOVEMBER_1_FALL_LIKE_RAIN_ITEM = '1223369525';
 
-// The summary of the November 1 set, its three songs in plan order, and the lights step's line after it.
+// The summary of the November 1 set, its three songs in plan order, each with its arrangement order, the warning for Fall
+// Like Rain's, whose Pre Chorus its song (a Goodness of God copy) has none of, and the lights step's line after it.
 const novemberSummary = (workspace: Workspace) =>
   [
     '2026-11-01 Sunday',
     '1. This Is Amazing Grace  bar 1  98 BPM  4/4  gap',
+    '   Order: Intro, Verse 1, Chorus, Intro, Verse 2, Chorus, Bridge, Bridge, Chorus, Outro, Ending',
     '2. Great Are You Lord  bar 71  72 BPM  6/8  gap',
+    '   Order: Intro, Verse 1, Chorus, Interlude, Verse 2, Chorus, Chorus, Breakdown, Bridge, Bridge, Bridge, Chorus, Chorus, Outro, Ending',
+    // The synthetic Great Are You Lord has two Choruses and two Bridges, where this order plays three Choruses on with
+    // each repeat right after the one before, and three Bridges, so each repeat it has no next section for is a loop.
+    '   Loops: Chorus@2 +LOOP:2, Bridge@2 +LOOP:2, Chorus@3 +LOOP:2',
     '3. Fall Like Rain  bar 162  63 BPM  4/4',
+    '   Order: Intro, Verse 1, Chorus, Verse 2, Pre Chorus, Chorus, Chorus, Interlude, Bridge, Bridge, Chorus, Chorus, Bridge, Bridge, Chorus, Chorus, Outro, Ending',
+    'Warning: song 3, "Fall Like Rain", has "Pre Chorus" in its Planning Center order, and no section of its song is named so, so it plays in file order with no planned loop.',
     setPath(workspace, NOVEMBER_1),
     noTemplateLine(workspace),
     '',
@@ -784,6 +784,13 @@ async function phase0Workspace(): Promise<Workspace> {
   return workspace;
 }
 
+// A plan build's summary less its Order and Loops lines and its warnings, which a typed build prints none of.
+const withoutOrder = (stdout: string) =>
+  stdout
+    .split('\n')
+    .filter((line) => !line.startsWith('Warning: ') && !line.startsWith('   Order: ') && !line.startsWith('   Loops: '))
+    .join('\n');
+
 // The summary's song lines, numbered from 1, without the set's name, its warnings and its path.
 const songLines = (stdout: string) => stdout.split('\n').filter((line) => /^\d+\. /.test(line));
 
@@ -813,10 +820,10 @@ describe('pnpm build-set --plan, transitions from the plan', { timeout: 30_000 }
     const typed = await phase0Workspace();
     const typedResult = await run([WELCOME_HOME, YES_AND_AMEN, FALL_LIKE_RAIN, '--overlap', '1', '--pad', '2', '--date', PHASE_0, ...paths(typed)], fake, await tokenFile(typed));
     expect(typedResult.code).toBe(0);
-    // The plan's build warns of the plan's tempo and meter, which a typed build has none of.
-    const withoutWarnings = (stdout: string) => stdout.split('\n').filter((line) => !line.startsWith('Warning: ')).join('\n');
+    // The plan's build warns of the plan's tempo and meter, and prints and warns of its arrangement orders, which a
+    // typed build has none of.
     // The set's path and the lights step's line each name a folder of the workspace.
-    expect(withoutWarnings(result.stdout).replaceAll(workspace.dir, '')).toBe(typedResult.stdout.replaceAll(typed.dir, ''));
+    expect(withoutOrder(result.stdout).replaceAll(workspace.dir, '')).toBe(typedResult.stdout.replaceAll(typed.dir, ''));
   });
 
   it('reads every page of the item notes, so an "Overlap" note on the second page still overlaps', async () => {
@@ -1020,6 +1027,74 @@ function expectNoTokenValue(result: { stdout: string; stderr: string }): void {
     expect(output).not.toContain(SECRET);
   }
 }
+
+describe('pnpm build-set --plan, the arrangement order', { timeout: 30_000 }, () => {
+  // The November 1 plan with Fall Like Rain's arrangement order set to `sequence`, and, with `note`, an item note on it.
+  async function fallLikeRainOrder(sequence: unknown, note?: string): Promise<PlanningCenter> {
+    const items = await recorded(NOVEMBER_1_ITEMS);
+    const link = item(items, NOVEMBER_1_FALL_LIKE_RAIN_ITEM).relationships?.arrangement?.data as { type: string; id: string };
+    const arrangement = items.included?.find((record) => record.type === link.type && record.id === link.id);
+    if (arrangement === undefined) throw new Error("No arrangement for Fall Like Rain's item");
+    arrangement.attributes.sequence = sequence;
+    const replacements: Replacement[] = [{ path: NOVEMBER_1_ITEMS, body: items }];
+    if (note !== undefined) {
+      const notes = await recorded(NOVEMBER_1_NOTES);
+      addNote(notes, NOVEMBER_1_FALL_LIKE_RAIN_ITEM, '900000201', note);
+      replacements.push({ path: NOVEMBER_1_NOTES, body: notes });
+    }
+    return planningCenterWith(...replacements);
+  }
+
+  async function build(fake: PlanningCenter) {
+    const workspace = await createWorkspace();
+    await copySongAs(workspace, GOODNESS, FALL_LIKE_RAIN);
+    const result = await run(['--plan', '--date', NOVEMBER_1, ...paths(workspace)], fake, await tokenFile(workspace));
+    expect(result.stderr).toBe('');
+    expect(result.code).toBe(0);
+    const locators = locatorList(await readSet(setPath(workspace, NOVEMBER_1))).map(({ name }) => name);
+    return { stdout: result.stdout, locators, song3: result.stdout.split('\n').slice(result.stdout.split('\n').findIndex((line) => line.startsWith('3. '))) };
+  }
+
+  it('prints each song\'s order under its line, warns of a name no section has, writes no flag for it, and exits 0', async () => {
+    const { stdout, locators, song3 } = await build(await planningCenter());
+
+    expect(stdout.split('\n').filter((line) => line.startsWith('   Order: '))).toHaveLength(3);
+    expect(stdout).toContain('Warning: song 3, "Fall Like Rain", has "Pre Chorus" in its Planning Center order');
+    expect(song3.slice(1).filter((line) => line.startsWith('   '))).toEqual([song3[1]]);
+    expect(song3[1]).toMatch(/^ {3}Order: /);
+    expect(locators.filter((name) => name.startsWith('3 - ') && name.includes('+LOOP'))).toEqual([]);
+  });
+
+  it('writes a section the order plays again right after itself as a counted loop, and prints it', async () => {
+    const { locators, song3 } = await build(await fallLikeRainOrder(['Intro', 'Verse 1', 'Chorus', 'Chorus']));
+
+    // The Goodness of God copy has four Choruses, so the loop names the first.
+    expect(song3.slice(0, 3)).toEqual(['3. Fall Like Rain  bar 162  63 BPM  4/4', '   Order: Intro, Verse 1, Chorus, Chorus', '   Loops: Chorus@1 +LOOP:2']);
+    expect(song3[3]).not.toMatch(/^ {3}/);
+    expect(locators.filter((name) => name.startsWith('3 - Chorus'))).toEqual(['3 - Chorus +LOOP:2', '3 - Chorus', '3 - Chorus', '3 - Chorus']);
+  });
+
+  it('writes the section a "loop <name>" note names as an open loop', async () => {
+    const order = ['Intro', 'Verse 1', 'Chorus', 'Verse 2', 'Chorus', 'Bridge', 'Bridge', 'Interlude', 'Chorus', 'Vamp'];
+    const { locators, song3 } = await build(await fallLikeRainOrder(order, 'loop Vamp'));
+
+    expect(song3[2]).toBe('   Loops: Vamp +LOOP');
+    expect(locators.filter((name) => name.startsWith('3 - ') && name.includes('+LOOP'))).toEqual(['3 - Vamp +LOOP']);
+  });
+
+  it('warns of a "loop <name>" note that names no section the song plays, and writes no flag', async () => {
+    const { stdout, locators } = await build(await fallLikeRainOrder(['Intro', 'Verse 1', 'Chorus'], 'loop Vamp'));
+
+    expect(stdout).toContain('Warning: song 3, "Fall Like Rain", has the note "loop Vamp", and no section it plays is named so, so nothing loops open.');
+    expect(locators.filter((name) => name.startsWith('3 - ') && name.includes('+LOOP'))).toEqual([]);
+  });
+
+  it('says a song with no order in Planning Center plays in file order', async () => {
+    const { song3 } = await build(await fallLikeRainOrder([]));
+
+    expect(song3[1]).toBe('   Order: none in Planning Center, so the song plays in file order');
+  });
+});
 
 describe('pnpm build-set --plan, the token file and PCO_ENV', { timeout: 30_000 }, () => {
   const listArgs = (workspace: Workspace) => ['--plan', '--list', '--date', NOVEMBER_1, ...listPaths(workspace)];
@@ -1230,7 +1305,11 @@ describe('pnpm build-set --plan --skip', { timeout: 30_000 }, () => {
 
     expect(result.code).toBe(0);
     expect(songLines(result.stdout).map((line) => ends(line)[0])).toEqual(['2. Yes And Amen', '3. Fall Like Rain']);
-    expect(result.stdout.split('\n').filter((line) => line.startsWith('Warning: '))).toEqual(['Warning: song 2, "Yes And Amen", is planned in 4/4, and its song starts in 6/8.']);
+    expect(result.stdout.split('\n').filter((line) => line.startsWith('Warning: '))).toEqual([
+      'Warning: song 2, "Yes And Amen", is planned in 4/4, and its song starts in 6/8.',
+      'Warning: song 2, "Yes And Amen", has "Vamp" in its Planning Center order, and no section of its song is named so, so it plays in file order with no planned loop.',
+      'Warning: song 3, "Fall Like Rain", has "Pre Chorus" in its Planning Center order, and no section of its song is named so, so it plays in file order with no planned loop.',
+    ]);
   });
 
   it('keeps the "Prayer" after the song before a skipped song as a pad, in the key of the next song not skipped', async () => {

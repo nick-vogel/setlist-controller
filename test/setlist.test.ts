@@ -150,6 +150,38 @@ describe('the setlist', () => {
     expect((await second?.snapshot(loaded))?.set).toEqual(set);
   });
 
+  it('strips a planned-loop flag from a section name, and keeps the loop on the section', async () => {
+    const set = await setFrom('1 - Intro', '1 - Bridge +LOOP', '1 - Chorus +LOOP:2', '1 - Outro', '1 - End');
+
+    expect(set.songs[0]?.sections).toEqual([
+      { name: 'Intro', time: 0, end: 4, cue: 0 },
+      { name: 'Bridge', time: 4, end: 8, cue: 1, plannedLoop: { passes: null } },
+      { name: 'Chorus', time: 8, end: 12, cue: 2, plannedLoop: { passes: 2 } },
+      { name: 'Outro', time: 12, end: 16, cue: 3 },
+    ]);
+    expect(set.warnings).toEqual([]);
+  });
+
+  it('strips a flag from the first locator before it reads the title', async () => {
+    const set = await setFrom('1 - Vamp (Goodness of God) +LOOP', '1 - End');
+
+    expect(set.songs[0]?.title).toBe('Goodness of God');
+    expect(set.songs[0]?.sections[0]).toMatchObject({ name: 'Vamp', plannedLoop: { passes: null } });
+  });
+
+  it('reads a set again as changed when only a planned-loop flag is added', async () => {
+    rig = await startRig(cuePoints('1 - Intro', '1 - Chorus', '1 - End'));
+    const viewer = await rig.connectViewer();
+    const leader = await rig.connectLeader();
+    await viewer.snapshot(loaded);
+
+    rig.live.setCuePoints(cuePoints('1 - Intro', '1 - Chorus +LOOP:2', '1 - End'));
+    leader.send({ kind: 'refresh' });
+
+    const refreshed = await viewer.snapshot((snapshot) => snapshot.set?.songs[0]?.sections[1]?.plannedLoop !== undefined);
+    expect(refreshed.set?.songs[0]?.sections[1]).toMatchObject({ name: 'Chorus', plannedLoop: { passes: 2 } });
+  });
+
   it('puts the songs in number order and the sections in time order', async () => {
     rig = await startRig([
       { name: '2 - End', time: 40 },

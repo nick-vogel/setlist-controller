@@ -1,15 +1,16 @@
 import { constants, existsSync } from 'node:fs';
-import { cp, mkdir, readdir } from 'node:fs/promises';
-import { basename, join } from 'node:path';
+import { cp, mkdir, readdir, utimes, writeFile } from 'node:fs/promises';
+import { basename, dirname, join } from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
 import type { Element } from './als.ts';
+import { cueProjectFile, type CueFile } from './cue-clips.ts';
 import { padProjectFile, type PadFile } from './pads.ts';
 import { fileInSong, type Song } from './song.ts';
 import { saveTime } from './weekly-show.ts';
 
 // The built set is a self-contained Live project: each song's audio is copied into Songs/<title>/ in the
-// project folder, so that songs whose files share a name ("Bass.wav", "Click Track.wav") never collide, and each pad
-// file into Songs/_pads/.
+// project folder, so that songs whose files share a name ("Bass.wav", "Click Track.wav") never collide, each pad
+// file into Songs/_pads/, and each spoken cue the build renders into Songs/_cues/.
 
 // Where a clip's WAV is copied, as the path from the project folder, written the way Live writes it. readSong has
 // already stopped the build on a clip whose file is outside its song's folder, so the throw is a guard the build never
@@ -92,6 +93,17 @@ export async function copyAudio(library: string, projectFolder: string, copies: 
 export async function copyPads(projectFolder: string, pads: PadFile[]): Promise<void> {
   for (const pad of new Map(pads.map((pad) => [pad.path, pad])).values()) {
     await cp(pad.path, join(projectFolder, padProjectFile(pad)), COPY);
+  }
+}
+
+// Writes each spoken cue's WAV into the project at its place there (cueProjectFile), last modified at the time its clip
+// records. A cue file never replaces a file.
+export async function copyCues(projectFolder: string, cues: CueFile[]): Promise<void> {
+  for (const cue of cues) {
+    const path = join(projectFolder, cueProjectFile(cue));
+    await mkdir(dirname(path), { recursive: true });
+    await writeFile(path, cue.bytes, { flag: 'wx' });
+    await utimes(path, cue.modified, cue.modified);
   }
 }
 

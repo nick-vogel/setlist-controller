@@ -3,6 +3,7 @@ import type { Command } from '../../src/shared/command.ts';
 import { countInLandsOn } from '../../src/shared/count-in.ts';
 import { activeSong } from '../../src/shared/safe-mode.ts';
 import { sectionAt, songTitle, type SetList, type Snapshot } from '../../src/shared/snapshot.ts';
+import { morePasses } from './chart-strip.ts';
 import { ClickButton } from './ClickButton.tsx';
 import { CountInButton } from './CountInButton.tsx';
 import type { LeaderView } from './device-settings.ts';
@@ -240,6 +241,8 @@ export function TimelineView({
 
   const jumpTarget = jump && (jump.section === 'end' ? 'End' : sectionAt(set, jump)?.name);
   const loopedSection = loop?.section && sectionAt(set, loop.section);
+  // A counted planned loop says the passes still to come after the one playing, as the now-playing panel does.
+  const passes = loop?.left === undefined ? '' : `, ${morePasses(loop.left)}`;
 
   const { looping, canPrevious, canNext, canLoop } = sectionControlState(set, now, jump, countIn, loop);
   const canPause = liveReady && playing;
@@ -269,7 +272,7 @@ export function TimelineView({
                 {jumpTarget ? `${countIn ? 'Count in to' : 'Jumping to'} ${jumpTarget}.` : '\u00a0'}
               </span>
               <span className="timeline-readout-loop">
-                {loopedSection ? `Looping ${loopedSection.name}.` : loop ? 'Loop on.' : '\u00a0'}
+                {loopedSection ? `Looping ${loopedSection.name}${passes}.` : loop ? 'Loop on.' : '\u00a0'}
               </span>
             </div>
           </section>

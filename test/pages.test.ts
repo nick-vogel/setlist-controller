@@ -234,6 +234,13 @@ describe('the loop line', () => {
     expect(text(nowPlaying(PLAYING, null))).not.toMatch(/Loop/);
   });
 
+  it("counts a planned loop's passes still to come after the one playing, and says nothing more for an open loop", () => {
+    expect(text(nowPlaying(PLAYING, null, 'connected', { ...LOOPING, left: 2 }))).toContain('Looping Verse, 2 more passes.');
+    expect(text(nowPlaying(PLAYING, null, 'connected', { ...LOOPING, left: 1 }))).toContain('Looping Verse, 1 more pass.');
+    expect(text(nowPlaying(PLAYING, null, 'connected', LOOPING))).toContain('Looping Verse.');
+    expect(shape(nowPlaying(PLAYING, null, 'connected', { ...LOOPING, left: 2 }))).toBe(shape(nowPlaying(PLAYING, null)));
+  });
+
   it('keeps the loop line to one line, however long the section name', () => {
     expect(stylesheet.value(inNowPlaying({ tag: 'p', classes: ['now-loop'] }), 'white-space')).toBe('nowrap');
   });
@@ -520,6 +527,7 @@ const SNAPSHOT: Snapshot = {
   songMeters: { 1: 4 },
   songTimings: {},
   power: { source: 'ac', percent: 100 },
+  cuesTrack: 'found',
 };
 const setup = (snapshot: Snapshot | null) => text(renderToStaticMarkup(createElement(Setup, { snapshot, connected: true })));
 // The text of the setup screen's status line alone, apart from the now-playing panel under it.
@@ -546,6 +554,26 @@ describe('the setup screen', () => {
 
   it('says so when the set has no warnings', () => {
     expect(setup(SNAPSHOT)).toContain('No warnings.');
+  });
+
+  const NO_CUES = 'The set in Live has no CUES track, so no spoken cue plays. Build the set again from a template with a CUES track.';
+
+  it('warns, as one more line, when the set in Live has no CUES track', () => {
+    const set: SetList = { ...SET, warnings: [{ kind: 'missing-end', song: 1, message: 'Song 1 has no End locator.' }] };
+    const items = (snapshot: Snapshot) => {
+      const list = /<ul class="warnings">(.*?)<\/ul>/.exec(renderToStaticMarkup(createElement(Setup, { snapshot, connected: true })))?.[1] ?? '';
+      return [...list.matchAll(/<li>([^<]*)<\/li>/g)].map(([, item]) => item);
+    };
+
+    expect(items({ ...SNAPSHOT, set, cuesTrack: 'missing' })).toEqual(['Song 1 has no End locator.', NO_CUES]);
+    expect(items({ ...SNAPSHOT, cuesTrack: 'missing' })).toEqual([NO_CUES]);
+    expect(setup({ ...SNAPSHOT, cuesTrack: 'missing' })).not.toContain('No warnings.');
+  });
+
+  it('gives no CUES warning while the set has the track, or before Live has named its tracks', () => {
+    expect(setup({ ...SNAPSHOT, cuesTrack: 'found' })).toContain('No warnings.');
+    expect(setup({ ...SNAPSHOT, cuesTrack: null })).toContain('No warnings.');
+    expect(setup({ ...SNAPSHOT, cuesTrack: null })).not.toContain('CUES');
   });
 
   it("shows Live's connection status as its own line", () => {
@@ -2318,6 +2346,12 @@ describe('the chart view', () => {
       const markup = strip(page('Keys', { loop: { start: 72, length: 32, section: { song: 1, section: 4 } } })) ?? '';
       expect(markup).toBe('<span class="chart-strip-loop">Loop</span>');
       expect(markup).not.toContain('chart-strip-bars');
+    });
+
+    it("counts a planned loop's passes still to come, with no countdown", () => {
+      const loop = { start: 72, length: 32, section: { song: 1, section: 4 } };
+      expect(strip(page('Keys', { loop: { ...loop, left: 2 } }))).toBe('<span class="chart-strip-loop">Loop, 2 more passes</span>');
+      expect(strip(page('Keys', { loop: { ...loop, left: 1 } }))).toBe('<span class="chart-strip-loop">Loop, 1 more pass</span>');
     });
 
     it("names the next song's title and its first section in a song's last section", () => {
