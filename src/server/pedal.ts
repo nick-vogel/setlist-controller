@@ -1,9 +1,11 @@
 import { readFile } from 'node:fs/promises';
 import type { MidiMonitorEntry, PedalAction, PedalMapping, PedalStatus } from '../shared/setup.ts';
-import { describeMidi, midiHex, type MidiInput } from './midi-input.ts';
+import { describeMidi, midiHex, onSource, type MidiInput } from './midi-input.ts';
 
 // The leader's foot pedal: a config file read once at start maps each switch's MIDI message to an
-// action, and every message in shows on the setup screen's MIDI monitor.
+// action, and every message in shows on the setup screen's MIDI monitor. The pedal hears only the
+// MIDI source the connections config names; with none named it hears nothing, so a device nobody
+// configured cannot move the set. The monitor shows every message from every source.
 //
 // The config file is JSON, keyed by switch:
 //
@@ -159,27 +161,40 @@ export type Pedal = {
 export function startPedal({
   input,
   config,
+  source,
+  sourceProblems,
   onAction,
 }: {
   input: MidiInput;
   config: PedalConfig;
-  // Called for a mapped message, after the monitor has it.
+  // The MIDI source the pedal hears, or null for none.
+  source: string | null;
+  // The connections config's problems with the MIDI entry, for the setup screen.
+  sourceProblems: string[];
+  // Called for a mapped message from the pedal's source, after the monitor has it.
   onAction(action: PedalAction): void;
 }): Pedal {
   let monitor: MidiMonitorEntry[] = [];
   let count = 0;
-
-  input.onMessage((bytes) => {
-    if (bytes.length === 0) return;
+  // An exact match on the message, or on any message in a switch's list.
+  const actionFor = (bytes: number[]) => {
     const message = midiHex(bytes);
-    // An exact match on the message, or on any message in a switch's list.
-    const action = config.mappings.find((mapping) => [mapping.message].flat().includes(message))?.action ?? null;
+    return config.mappings.find((mapping) => [mapping.message].flat().includes(message))?.action ?? null;
+  };
+
+  // The monitor hears every source, so the operator can read a new device's name off it.
+  input.onMessage(({ source: from, bytes }) => {
+    if (bytes.length === 0) return;
     count += 1;
-    monitor = [...monitor, { id: count, message, description: describeMidi(bytes), action }].slice(-MONITOR_LENGTH);
+    const action = from === source ? actionFor(bytes) : null;
+    monitor = [...monitor, { id: count, source: from, message: midiHex(bytes), description: describeMidi(bytes), action }].slice(-MONITOR_LENGTH);
+  });
+  onSource(input, source, (bytes) => {
+    const action = bytes.length === 0 ? null : actionFor(bytes);
     if (action) onAction(action);
   });
 
   return {
-    status: () => ({ ...config, input: input.state, monitor }),
+    status: () => ({ ...config, input: input.state, source, sourceProblems: [...sourceProblems], monitor }),
   };
 }

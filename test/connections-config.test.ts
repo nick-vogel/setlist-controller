@@ -199,3 +199,53 @@ describe('loading the connections config file', () => {
     expect(config.targets).toEqual([]);
   });
 });
+
+describe("the connections config file's MIDI entry", () => {
+  const PEDAL_PROBLEM = 'The "midi" entry\'s "pedal" needs to be the pedal\'s MIDI source name, such as "MIDI Commander".';
+  const unknown = (key: string) => `"${key}" is not part of the "midi" entry, which names only the "pedal" source.`;
+
+  it("names the pedal's source by its exact CoreMIDI name", async () => {
+    const config = await loadConnectionsConfig(fixture('midi-pedal.json'), {});
+
+    expect(config).toMatchObject({ config: 'loaded', problems: [], targets: [] });
+    expect(config.midi).toEqual({ pedal: 'MIDI Commander', problems: [] });
+  });
+
+  it('names no source, with no problem, when the file has no MIDI entry', async () => {
+    const config = await loadConnectionsConfig(GOOD, { fake: fakeKind(fake()) });
+
+    expect(config.midi).toEqual({ pedal: null, problems: [] });
+  });
+
+  it('names no source, with no problem of its own, when the file is missing or rejected whole', async () => {
+    for (const path of [MISSING, NOT_JSON, NO_TARGETS_OBJECT, fixture('')]) {
+      expect((await loadConnectionsConfig(path, {})).midi).toEqual({ pedal: null, problems: [] });
+    }
+  });
+
+  it('names no source when the MIDI entry is not an object, says so, and the targets still start', async () => {
+    const target = fake();
+
+    const config = await loadConnectionsConfig(fixture('midi-not-object.json'), { fake: fakeKind(target) });
+
+    expect(config.midi).toEqual({ pedal: null, problems: ['The "midi" entry needs to be an object, such as { "pedal": "MIDI Commander" }.'] });
+    expect(config).toMatchObject({ config: 'loaded', problems: [] });
+    expect(config.targets).toEqual([{ kind: 'ready', target }]);
+  });
+
+  it("names no source when the pedal's name is empty, lists every problem, and the targets still start", async () => {
+    const target = fake();
+
+    const config = await loadConnectionsConfig(fixture('midi-bad-pedal.json'), { fake: fakeKind(target) });
+
+    expect(config.midi).toEqual({ pedal: null, problems: [PEDAL_PROBLEM, unknown('pedals')] });
+    expect(config).toMatchObject({ config: 'loaded', problems: [] });
+    expect(config.targets).toEqual([{ kind: 'ready', target }]);
+  });
+
+  it("still names the pedal's source beside an entry it does not know, and says so", async () => {
+    const config = await loadConnectionsConfig(fixture('midi-unknown-key.json'), {});
+
+    expect(config.midi).toEqual({ pedal: 'MIDI Commander', problems: [unknown('logic')] });
+  });
+});

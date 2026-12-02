@@ -35,11 +35,14 @@ export type PedalMapping = { switch: number; message: string | string[]; action:
 // still reads as a new line.
 export type MidiMonitorEntry = {
   id: number;
+  // The exact CoreMIDI source name, such as "MIDI Commander", as the connections config names it.
+  source: string;
   // The bytes as hex, such as "B0 50 7F", as the config file takes them.
   message: string;
   // Such as "Control change 80, value 127, channel 1".
   description: string;
-  // The action the message ran, or null for an unmapped message.
+  // The action the message ran, or null for an unmapped message or one from a source the pedal does
+  // not hear.
   action: PedalAction | null;
 };
 
@@ -53,7 +56,12 @@ export type PedalStatus = {
   // Empty unless the config loaded.
   mappings: PedalMapping[];
   input: MidiInputState;
-  // The last MIDI messages in, oldest first.
+  // The MIDI source the pedal hears, as the connections config names it, or null when it names none,
+  // so the pedal hears nothing.
+  source: string | null;
+  // Each problem with the connections config's MIDI entry, as a sentence for the setup screen.
+  sourceProblems: string[];
+  // The last MIDI messages in, from every source, oldest first.
   monitor: MidiMonitorEntry[];
 };
 

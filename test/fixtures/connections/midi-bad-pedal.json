@@ -1,0 +1,6 @@
+{
+  "midi": { "pedal": "", "pedals": "MIDI Commander" },
+  "targets": {
+    "fake": { "port": 4031 }
+  }
+}
