@@ -1,19 +1,20 @@
 import { useEffect, useState } from 'react';
 import type { Device } from '../../src/shared/devices.ts';
-import { SETUP_API, SETUP_CONNECTIONS_API, SETUP_DEVICES_API, SETUP_PEDAL_API, SETUP_REFRESH_API, SETUP_REFUSED } from '../../src/shared/routes.ts';
-import type { ConnectionsStatus, JoinLink, PedalStatus, SetupInfo } from '../../src/shared/setup.ts';
+import { SETUP_API, SETUP_CONNECTIONS_API, SETUP_DEVICES_API, SETUP_FLAGS_API, SETUP_PEDAL_API, SETUP_REFRESH_API, SETUP_REFUSED } from '../../src/shared/routes.ts';
+import type { ConnectionsStatus, FlagsStatus, JoinLink, PedalStatus, SetupInfo } from '../../src/shared/setup.ts';
 import { powerWarning, type PowerWarningLevel } from '../../src/shared/power.ts';
 import type { Snapshot } from '../../src/shared/snapshot.ts';
 import { NowPlaying, Reconnecting } from './NowPlaying.tsx';
 import { ConnectionsSetup } from './ConnectionsSetup.tsx';
 import { DevicesPanel } from './DevicesPanel.tsx';
+import { FlagsSetup } from './FlagsSetup.tsx';
 import { PedalSetup } from './PedalSetup.tsx';
 import { PowerWarning } from './PowerWarning.tsx';
 import { RefreshButton } from './RefreshButton.tsx';
 
 // The operator's check before rehearsal, on the playback laptop: whether Live is connected, where
 // the set is, the playback Mac's battery warning, what is wrong with the locators, the foot pedal, the connections config and what each
-// connection target cannot match in the set, the devices connected, and the QR codes that bring the iPad and the band's phones onto the right pages.
+// connection target cannot match in the set, the feature flags, the devices connected, and the QR codes that bring the iPad and the band's phones onto the right pages.
 
 export function Setup({
   snapshot,
@@ -53,6 +54,7 @@ export function Setup({
       )}
       <PedalStatusPanel />
       <ConnectionsStatusPanel />
+      <FlagsStatusPanel />
       <DevicesStatusPanel />
       <JoinCodes />
     </main>
@@ -153,6 +155,26 @@ function ConnectionsStatusPanel() {
       {state.kind === 'loading' && <p className="status">Loading the connections.</p>}
       {state.kind === 'refused' && <p className="status">{SETUP_REFUSED}</p>}
       {state.kind === 'failed' && <p className="status">Could not load the connections. Trying again.</p>}
+    </section>
+  );
+}
+
+// The server reads the flags once at start, so a read every few seconds is plenty: it shows a
+// restarted server's flags without a reload.
+const FLAGS_POLL_MS = 5000;
+
+// The feature flags come from the laptop's own server on their own route, as the connections do,
+// since the setup screen's viewer snapshot never carries them.
+function FlagsStatusPanel() {
+  const state = useSetupPoll<FlagsStatus>(SETUP_FLAGS_API, FLAGS_POLL_MS);
+
+  if (state.kind === 'ready') return <FlagsSetup status={state.value} />;
+  return (
+    <section className="setup-section" aria-labelledby="setup-flags">
+      <h2 id="setup-flags">Flags</h2>
+      {state.kind === 'loading' && <p className="status">Loading the flags.</p>}
+      {state.kind === 'refused' && <p className="status">{SETUP_REFUSED}</p>}
+      {state.kind === 'failed' && <p className="status">Could not load the flags. Trying again.</p>}
     </section>
   );
 }

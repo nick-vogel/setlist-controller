@@ -285,6 +285,31 @@ A problem with the file itself starts no target at all: a file that is not JSON,
 
 The server reads the file only at start. After you change it, restart the server: quit the Setlist Controller app, pick Stop, and open the app again. Then check the setup screen at `http://localhost:8080/setup`: it says "Connections config loaded." and lists each target as Online, Offline or Not configured.
 
+### The features block
+
+The same file holds the server's feature flags, in an optional `features` block beside `targets`. A flag is off unless the block turns it on:
+
+```json
+{
+  "targets": { "...": "the targets, as above" },
+  "features": {
+    "release_<feature>": true
+  }
+}
+```
+
+Every flag the server has is in its registry, `src/server/flags.ts`. A flag's name is its kind and then the feature, in snake_case: a `release_` flag hides an epic's unfinished work until it ships, and goes once the epic is done; an `ops_` flag is a lasting switch. Every flag is off by default, and a flag the block leaves out reads off.
+
+Turning a flag on or off is an edit of the block and a restart of the server, as for any change to the file. Each environment's file holds its own values, so a flag can be on in `connections-dev.json` and off in `connections-production.json`.
+
+The setup screen's Flags section lists every flag in the registry with its kind and On or Off, or says "No flags are defined." when the registry is empty. Under the list it shows each problem with the block:
+
+- A name the registry does not hold, such as a misspelt flag, is reported and never used.
+- A value that is not `true` or `false` is reported, and that flag reads off.
+- A `features` value that is not an object is reported once, and every flag reads off.
+
+The block is read even from a file with no `targets` object, whose targets the server still rejects. A file that is missing, cannot be read or is not JSON turns every flag off, and the Connections section shows the file's problem.
+
 ### The slide timing file
 
 ProPresenter's slides follow two rules: the nth section of a name shows the nth group of that name, and a group's slides go on an even split of the section's bars. A song that needs something else takes per-song exceptions in the slide timing file, `config/slide-timing.json` in this repository, beside the stem map. The repository's file holds the entries the 8 November set needed, for Holy Forever and Worthy Of It All. A file of `{}` means no exceptions, and so does a missing file.

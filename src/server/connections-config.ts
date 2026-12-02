@@ -7,6 +7,8 @@ import type { Target } from './target.ts';
 //
 //   { "targets": { "propresenter": { ... } } }
 //
+// Beside "targets", an optional "features" block gives the feature flags' values (flags.ts).
+//
 // Each kind defines its own section's fields, and its factory in the registry checks them and builds
 // the adapter. A section for a kind the registry does not hold, or one its factory rejects, disables
 // that target alone: it shows as not configured, with the problem, and every other target starts.
@@ -37,13 +39,17 @@ export type ConnectionsConfig = {
   problems: string[];
   // In the file's order.
   targets: ConfiguredTarget[];
+  // The file's "features" block as it stands, for the flags (flags.ts) to read. Undefined when the
+  // file has no block, or is missing, unreadable, or not a JSON object. A file with a block and no
+  // "targets" object still gives its block: the flags do not depend on the targets.
+  features?: unknown;
 };
 
 const EXAMPLE = '{ "targets": { "propresenter": { ... } } }';
 
 // Never throws: a missing or broken file is a status for the panels, not a reason to stop.
 export async function loadConnectionsConfig(path: string, kinds: TargetKinds): Promise<ConnectionsConfig> {
-  const none = (config: 'missing' | 'invalid', problems: string[] = []): ConnectionsConfig => ({ configPath: path, config, problems, targets: [] });
+  const none = (config: 'missing' | 'invalid', problems: string[] = [], features?: unknown): ConnectionsConfig => ({ configPath: path, config, problems, targets: [], features });
 
   let text: string;
   try {
@@ -60,11 +66,12 @@ export async function loadConnectionsConfig(path: string, kinds: TargetKinds): P
     return none('invalid', [`The connections config file at ${path} is not valid JSON: ${(error as Error).message}`]);
   }
 
+  const features = isObject(value) ? value.features : undefined;
   const sections = isObject(value) ? value.targets : undefined;
-  if (!isObject(sections)) return none('invalid', [`The connections config file needs a "targets" object, such as ${EXAMPLE}.`]);
+  if (!isObject(sections)) return none('invalid', [`The connections config file needs a "targets" object, such as ${EXAMPLE}.`], features);
 
   const targets = Object.entries(sections).map(([name, section]) => configure(name, section, kinds));
-  return { configPath: path, config: 'loaded', problems: [], targets };
+  return { configPath: path, config: 'loaded', problems: [], targets, features };
 }
 
 function configure(name: string, section: unknown, kinds: TargetKinds): ConfiguredTarget {

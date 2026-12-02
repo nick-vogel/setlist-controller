@@ -33,6 +33,10 @@ export const SETUP_CONNECTIONS_API = '/api/setup/connections';
 // Every device in the hub's registry, as the producer's snapshot carries it. The setup screen polls it,
 // and the server answers only the laptop itself, since a device's name is no band page's business.
 export const SETUP_DEVICES_API = '/api/setup/devices';
+// Every feature flag in the server's registry and its value, with each problem with the features
+// block. The setup screen polls it, and the server answers only the laptop itself, as it does the
+// connections' status.
+export const SETUP_FLAGS_API = '/api/setup/flags';
 // The set's charts, from the set manifest (set-manifest.ts), read-only for every device. The page
 // fetches them again when the snapshot's chart revision changes.
 export const CHARTS_API = '/api/charts';

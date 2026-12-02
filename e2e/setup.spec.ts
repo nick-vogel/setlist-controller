@@ -1,5 +1,7 @@
+import { resolve } from 'node:path';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import jsqr from 'jsqr';
+import type { FlagDefinition } from '../src/server/flags.ts';
 import { SETUP_API } from '../src/shared/routes.ts';
 import type { SetupInfo } from '../src/shared/setup.ts';
 import { fakeTarget } from '../test/fake-target.ts';
@@ -44,6 +46,21 @@ test('a connections config path wider than the screen wraps, so the setup screen
   await expect(page.getByRole('region', { name: 'Connections' }).locator('code')).toHaveText(connectionsConfig);
 
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(page.viewportSize()?.width);
+});
+
+test("the setup screen lists each flag with its kind and the value the connections config's features block gives it", async ({ page }) => {
+  // A registry of its own, as a flagged epic's test passes, with a fixture that turns the release flag on.
+  const flags: FlagDefinition[] = [
+    { name: 'release_sample_feature', kind: 'release', default: false, epic: 'setlist-controller#1' },
+    { name: 'ops_sample_switch', kind: 'ops', default: false },
+  ];
+  const connectionsConfig = resolve(import.meta.dirname, '../test/fixtures/connections/features.json');
+  e2e = await startE2eRig({}, undefined, { connectionsConfig, flags });
+  await page.goto(e2e.setupUrl);
+
+  const section = page.getByRole('region', { name: 'Flags' });
+  await expect(section.getByRole('listitem', { name: 'release_sample_feature' })).toHaveText('release_sample_feature Release, setlist-controller#1 On');
+  await expect(section.getByRole('listitem', { name: 'ops_sample_switch' })).toHaveText('ops_sample_switch Ops Off');
 });
 
 test('the setup screen draws a QR code for the leader page, one for the producer page and one for the view-only page', async ({ page }) => {
