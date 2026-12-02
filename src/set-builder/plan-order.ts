@@ -1,7 +1,9 @@
 import type { PlannedLoop } from '../shared/locator-flags.ts';
+import { playedPath } from '../shared/planned-order.ts';
 import { orderNameMatches, sameName } from './name-rule.ts';
 
-// A Planning Center arrangement order walked over a song file's sections, and the planned loops it gives. The order is
+// A Planning Center arrangement order walked over a song file's sections, and the planned loops, skips and jumps it
+// gives. The order is
 // the arrangement's sequence (plan-reader.ts), such as `Intro, Verse 1, Chorus, Chorus`; the sections are the song
 // file's, in file order, less its Count Off and its end marker. An entry names a section by the order name rule
 // (orderNameMatches). A repeated name in the file is often a different part of the song (Build My Life's two Bridges),
@@ -14,8 +16,9 @@ export type StepKind = 'next' | 'skip-to' | 'back' | 'again';
 // One order entry as written, and the section it plays, by its index into the sections.
 export type OrderStep = { entry: string; section: number; kind: StepKind };
 
-// The walk's steps, one per entry, and the sections it passes over and never plays, in file order; or the first entry
-// no section of the file matches, as written.
+// The walk's steps, one per entry, and the sections it never plays, in file order: those it passes over, and those after
+// the last entry's section, so an order that leaves out the end of the file ends the song early; or the first entry no
+// section of the file matches, as written.
 export type OrderWalk = { ok: true; steps: OrderStep[]; skipped: number[] } | { ok: false; unmatched: string };
 
 // Walks the order over the sections from before the first section. An entry that repeats the one before it takes the
@@ -48,6 +51,7 @@ export function walkOrder(sections: readonly string[], order: readonly string[])
     cursor = step.section;
     previous = entry;
   }
+  for (let index = cursor + 1; index < sections.length; index++) passed.add(index);
   const played = new Set(steps.map((step) => step.section));
   return { ok: true, steps, skipped: [...passed].filter((index) => !played.has(index)).toSorted((a, b) => a - b) };
 }
@@ -59,8 +63,66 @@ export function loopNote(note: string): string | undefined {
 }
 
 // What a song's order and notes say that the build cannot follow: an order entry no section of the song is named, so
-// the song plays in file order with no counted loop, or a loop note whose name flags no section the song plays.
-export type OrderWarning = { kind: 'unmatched'; entry: string } | { kind: 'note'; name: string };
+// the song plays in file order with no counted loop, skip or jump; a loop note whose name flags no section the song
+// plays; or the first entry of an order the skip and jump flags cannot play, so the song plays in file order with its
+// loops and no skip or jump.
+export type OrderWarning = { kind: 'unmatched'; entry: string } | { kind: 'note'; name: string } | { kind: 'path'; entry: string };
+
+// The flags a section of a song carries, its planned jump's target by index into the sections.
+export type PlannedFlags = { loop?: PlannedLoop; skip?: true; jump?: number };
+
+// The flags of each section the song's order and notes flag, by section index, and the warnings. The loops are
+// plannedLoops'. Each section the walk never plays is a skip, and each step back jumps from the section of the step
+// before it to the step's section. The skips and jumps are written only when the flags play the walk's order exactly
+// (playedPath, an open loop's section matching a run of one or more steps of it), with the flags of the sections the
+// built set drops (`dropped`, as an overlap drops its song's Ending) left out, and only when a skip of the first section
+// has a Count Off to jump from (`countOff`): with none, playback starts on the first section and plays it whole.
+// Otherwise the song gets its loops alone and a warning that names the first entry the flags cannot play. An empty
+// order, or one the walk stops on, flags no skip or jump.
+export function plannedFlags({
+  sections,
+  order,
+  notes,
+  dropped = new Set(),
+  countOff = true,
+}: {
+  sections: readonly string[];
+  order: readonly string[];
+  notes: readonly string[];
+  dropped?: ReadonlySet<number>;
+  countOff?: boolean;
+}): { flags: Map<number, PlannedFlags>; warnings: OrderWarning[] } {
+  const { loops, warnings } = plannedLoops({ sections, order, notes });
+  const loopsOnly = new Map([...loops].map(([index, loop]) => [index, { loop }]));
+  const walk = order.length === 0 ? undefined : walkOrder(sections, order);
+  if (!walk?.ok) return { flags: loopsOnly, warnings };
+  const flags = new Map<number, PlannedFlags>(loopsOnly);
+  const flag = (index: number, add: PlannedFlags) => flags.set(index, { ...flags.get(index), ...add });
+  for (const index of walk.skipped) flag(index, { skip: true });
+  walk.steps.forEach((step, index) => {
+    const before = walk.steps[index - 1];
+    if (step.kind === 'back' && before) flag(before.section, { jump: step.section });
+  });
+  const held = sections.map((_, index) => (dropped.has(index) ? {} : (flags.get(index) ?? {})));
+  const path = playedPath(held.map(({ loop, ...rest }) => ({ ...rest, ...(loop && { plannedLoop: loop }) })));
+  const unplayed = !countOff && held[0]?.skip ? walk.steps[0]?.entry : firstUnplayed(walk.steps, path, held);
+  if (unplayed === undefined) return { flags: new Map([...flags].toSorted(([a], [b]) => a - b)), warnings };
+  return { flags: loopsOnly, warnings: [...warnings, { kind: 'path', entry: unplayed }] };
+}
+
+// The first entry of the steps the path does not play, the last entry when the path plays on past them, or undefined
+// when it plays them all and no more. A section with an open loop plays a run of one or more steps of it.
+function firstUnplayed(steps: readonly OrderStep[], path: readonly number[], flags: readonly PlannedFlags[]): string | undefined {
+  let at = 0;
+  for (const section of path) {
+    const step = steps[at];
+    if (step === undefined) return steps.at(-1)?.entry;
+    if (step.section !== section) return step.entry;
+    at += 1;
+    if (flags[section]?.loop?.passes === null) while (steps[at]?.section === section) at += 1;
+  }
+  return steps[at]?.entry;
+}
 
 // The planned loop of each section the song's order and notes flag, by section index, and the warnings. A section the
 // walk plays again right after itself is a counted loop of 1 + the repeats in that run, and a section looped at more
@@ -68,7 +130,7 @@ export type OrderWarning = { kind: 'unmatched'; entry: string } | { kind: 'note'
 // song plays in file order. Each loop note flags open every section the song plays under its name: the sections the
 // walk takes for an entry of that name, or, playing in file order, every section of that name by the order name rule.
 // Open replaces a count on the same section. A note whose name flags no section is a warning.
-export function plannedLoops({ sections, order, notes }: { sections: readonly string[]; order: readonly string[]; notes: readonly string[] }): {
+function plannedLoops({ sections, order, notes }: { sections: readonly string[]; order: readonly string[]; notes: readonly string[] }): {
   loops: Map<number, PlannedLoop>;
   warnings: OrderWarning[];
 } {

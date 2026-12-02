@@ -7,8 +7,8 @@ import { jumpTargetName, nextSectionName } from './section-names.ts';
 // through the current section, the jump the leader asked for while it waits for the downbeat, a
 // song's End and a count-in's target included, and the loop while one is on. During a count-in the
 // section line names the section the bars before the target sit in, as playback does, and the Next
-// line names the section after the target, in the target's song, since the band comes in on the
-// target and not on the section after the one the count plays in.
+// line names the target's planned next, in the target's song, since the band comes in on the target
+// and not on the section after the one the count plays in.
 // Under the section, the time left in the song and in the set, gaps included, when the page knows
 // them (durations.ts).
 // Every page shows it, and while Live is not connected it says so in place of all of that. With Live

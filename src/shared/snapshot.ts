@@ -16,11 +16,14 @@ export type Section = {
   // The index of the section's locator in the cue point list as Live reported it, before sorting.
   // A jump names its target by this index.
   cue: number;
-  // Whether the section is marked to be skipped (+SKIP). Absent on an active section.
-  skip?: true;
   // The planned loop the section's locator flags (locator-flags.ts), the flag stripped from the name. Absent on a
   // section with no flag, so an unflagged set reads as it did before flags.
   plannedLoop?: PlannedLoop;
+  // The section's locator flags it as one playback passes over (`+SKIP`). Absent on a section with no skip flag.
+  skip?: true;
+  // The index into the song's sections of the section a planned jump (`>>> <target>`) goes to when this one ends.
+  // Absent on a section with no jump flag.
+  jump?: number;
 };
 
 export type Song = {
@@ -43,7 +46,8 @@ export type SetWarning =
   | { kind: 'song-number-gap'; song: number; message: string }
   | { kind: 'repeated-end'; song: number; message: string }
   | { kind: 'section-after-end'; song: number; section: string; message: string }
-  | { kind: 'overlapping-songs'; song: number; other: number; message: string };
+  | { kind: 'overlapping-songs'; song: number; other: number; message: string }
+  | { kind: 'unknown-jump-target'; song: number; section: string; message: string };
 
 export type SetList = {
   songs: Song[];

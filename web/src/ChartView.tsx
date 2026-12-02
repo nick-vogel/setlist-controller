@@ -8,7 +8,7 @@ import { ChartStrip } from './ChartStrip.tsx';
 import { displayLines } from './chart-display.ts';
 import { CapoPicker } from './CapoPicker.tsx';
 import type { ChordNames, Display, FontSize, View } from './device-settings.ts';
-import { sectionState } from './section-state.ts';
+import { sectionMarks, sectionState } from './section-state.ts';
 
 // The chart view, in place of the now-playing panel and the setlist once a band member picks a part:
 // the pinned strip with the next section and its countdown, then the shown song as one block per
@@ -157,14 +157,21 @@ function SongChart({
         {chartBlocks(set, song.number, chart, beats).map((block) => {
           const { section } = block;
           // End is a point past the song's last section, so it is never marked.
-          const classes = section === 'end' ? '' : sectionState({ song: block.song, section }, now, jump, loop).classes;
+          const classes = section === 'end' ? '' : sectionState({ song: block.song, section }, now, jump, loop, block).classes;
           const isCurrent = section !== 'end' && now?.song === block.song && now.section === section;
           // The current block counts as Live counts it, in the song's own signature.
           const bars = isCurrent ? now.bars : block.bars;
           const lines = displayLines(block.lines, display);
           return (
             <li key={section} ref={isCurrent ? current : undefined} className={['chart-block', classes].filter(Boolean).join(' ')}>
-              <span className="chart-block-name">{block.name}</span>
+              <span className="chart-block-name">
+                {block.name}
+                {sectionMarks(block.skip === true, block.jump).map((mark) => (
+                  <span key={mark} className="section-mark">
+                    {mark}
+                  </span>
+                ))}
+              </span>
               {bars !== null && <span className="chart-block-bars">{bars === 1 ? '1 bar' : `${bars} bars`}</span>}
               {lines.length > 0 && <ChartLines lines={lines} />}
             </li>

@@ -233,10 +233,11 @@ describe('pnpm build-set --plan', { timeout: 30_000 }, () => {
     const planned = await readSetXml(setPath(workspace, NOVEMBER_1));
     const typed = await run([GRACE, GREAT_ARE, FALL_LIKE_RAIN, '--date', NOVEMBER_1, '--replace', projectFolder(workspace, NOVEMBER_1), ...paths(workspace)], fake, await tokenFile(workspace));
     expect(typed.stderr).toBe('');
-    // A typed build has no arrangement order, so it prints no Order line, no Loops line and no order warning, and writes
-    // the same set but for the loop flags the November 1 orders give Great Are You Lord.
+    // A typed build has no arrangement order, so it prints no Order, Loops or Skips line and no order warning, and
+    // writes the same set but for the loop and skip flags the November 1 orders give Great Are You Lord.
     expect(typed.stdout).toBe(withoutOrder(result.stdout));
-    expect(await readSetXml(setPath(workspace, NOVEMBER_1))).toBe(planned.replace(/ \+LOOP(?::\d+)?(?=")/g, ''));
+    expect(planned.match(/ \+SKIP"/g)).toHaveLength(3);
+    expect(await readSetXml(setPath(workspace, NOVEMBER_1))).toBe(planned.replace(/ \+LOOP(?::\d+)?(?=")/g, '').replaceAll(' +SKIP"', '"'));
   });
 
   it('sends the token as HTTP Basic on every request, and prints it nowhere', async () => {
@@ -337,9 +338,11 @@ const novemberSummary = (workspace: Workspace) =>
     // The synthetic Great Are You Lord has two Choruses and two Bridges, where this order plays three Choruses on with
     // each repeat right after the one before, and three Bridges, so each repeat it has no next section for is a loop.
     '   Loops: Chorus@2 +LOOP:2, Bridge@2 +LOOP:2, Chorus@3 +LOOP:2',
+    // The order plays neither of its Pre Choruses and one of its two Outros, so those skip.
+    '   Skips: Pre Chorus@1, Pre Chorus@2, Outro@2',
     '3. Fall Like Rain  bar 162  63 BPM  4/4',
     '   Order: Intro, Verse 1, Chorus, Verse 2, Pre Chorus, Chorus, Chorus, Interlude, Bridge, Bridge, Chorus, Chorus, Bridge, Bridge, Chorus, Chorus, Outro, Ending',
-    'Warning: song 3, "Fall Like Rain", has "Pre Chorus" in its Planning Center order, and no section of its song is named so, so it plays in file order with no planned loop.',
+    'Warning: song 3, "Fall Like Rain", has "Pre Chorus" in its Planning Center order, and no section of its song is named so, so it plays in file order with no planned loop, skip or jump.',
     setPath(workspace, NOVEMBER_1),
     noTemplateLine(workspace),
     '',
@@ -784,11 +787,12 @@ async function phase0Workspace(): Promise<Workspace> {
   return workspace;
 }
 
-// A plan build's summary less its Order and Loops lines and its warnings, which a typed build prints none of.
+// A plan build's summary less its Order, Loops, Skips and Jumps lines and its warnings, which a typed build prints none
+// of.
 const withoutOrder = (stdout: string) =>
   stdout
     .split('\n')
-    .filter((line) => !line.startsWith('Warning: ') && !line.startsWith('   Order: ') && !line.startsWith('   Loops: '))
+    .filter((line) => !line.startsWith('Warning: ') && !/^ {3}(Order|Loops|Skips|Jumps): /.test(line))
     .join('\n');
 
 // The summary's song lines, numbered from 1, without the set's name, its warnings and its path.
@@ -1068,10 +1072,51 @@ describe('pnpm build-set --plan, the arrangement order', { timeout: 30_000 }, ()
   it('writes a section the order plays again right after itself as a counted loop, and prints it', async () => {
     const { locators, song3 } = await build(await fallLikeRainOrder(['Intro', 'Verse 1', 'Chorus', 'Chorus']));
 
-    // The Goodness of God copy has four Choruses, so the loop names the first.
-    expect(song3.slice(0, 3)).toEqual(['3. Fall Like Rain  bar 162  63 BPM  4/4', '   Order: Intro, Verse 1, Chorus, Chorus', '   Loops: Chorus@1 +LOOP:2']);
+    // The Goodness of God copy has four Choruses, so the loop names the first; the order ends there, so the rest skip.
+    expect(song3.slice(0, 4)).toEqual([
+      '3. Fall Like Rain  bar 162  63 BPM  4/4',
+      '   Order: Intro, Verse 1, Chorus, Chorus',
+      '   Loops: Chorus@1 +LOOP:2',
+      '   Skips: Verse 2, Chorus@2, Bridge@1, Bridge@2, Interlude, Chorus@3, Vamp, Chorus@4, Tag, Ending',
+    ]);
+    expect(song3[4]).not.toMatch(/^ {3}/);
+    expect(locators.filter((name) => name.startsWith('3 - Chorus'))).toEqual(['3 - Chorus +LOOP:2', '3 - Chorus +SKIP', '3 - Chorus +SKIP', '3 - Chorus +SKIP']);
+  });
+
+  // The Goodness of God copy's sections: Intro, Verse 1, Chorus, Verse 2, Chorus, Bridge, Bridge, Interlude, Chorus,
+  // Vamp, Chorus, Tag, Ending.
+  const FULL = ['Intro', 'Verse 1', 'Chorus', 'Verse 2', 'Chorus', 'Bridge', 'Bridge', 'Interlude', 'Chorus', 'Vamp', 'Chorus', 'Tag', 'Ending'];
+
+  it('writes +SKIP on a section an edited order leaves out, and prints it', async () => {
+    const { locators, song3 } = await build(await fallLikeRainOrder(FULL.filter((entry) => entry !== 'Interlude')));
+
+    expect(song3[2]).toBe('   Skips: Interlude');
     expect(song3[3]).not.toMatch(/^ {3}/);
-    expect(locators.filter((name) => name.startsWith('3 - Chorus'))).toEqual(['3 - Chorus +LOOP:2', '3 - Chorus', '3 - Chorus', '3 - Chorus']);
+    expect(locators.filter((name) => name.startsWith('3 - ') && name.includes('+SKIP'))).toEqual(['3 - Interlude +SKIP']);
+  });
+
+  it('ends the song early for an edited order that leaves out its end', async () => {
+    const { locators, song3 } = await build(await fallLikeRainOrder(FULL.slice(0, 11)));
+
+    expect(song3[2]).toBe('   Skips: Tag, Ending');
+    expect(locators.filter((name) => name.startsWith('3 - ')).slice(-3)).toEqual(['3 - Tag +SKIP', '3 - Ending +SKIP', '3 - End']);
+  });
+
+  it('writes a planned jump back for an edited order that steps back, and prints it', async () => {
+    const { stdout, locators, song3 } = await build(await fallLikeRainOrder([...FULL.slice(0, 9), 'Bridge', ...FULL.slice(7)]));
+
+    expect(song3[2]).toBe('   Jumps: Chorus@3 >>> Bridge@2');
+    expect(locators).toContain('3 - Chorus >>> Bridge@2');
+    expect(stdout).not.toContain('its locators cannot follow it');
+  });
+
+  it('warns of an edited order its locators cannot follow, and writes no skip or jump', async () => {
+    const { stdout, locators } = await build(await fallLikeRainOrder([...FULL.slice(0, 9), 'Bridge']));
+
+    expect(stdout).toContain(
+      'Warning: song 3, "Fall Like Rain", has "Bridge" in its Planning Center order where its locators cannot follow it, so it plays in file order with no skip or jump.',
+    );
+    expect(locators.filter((name) => name.startsWith('3 - ') && (name.includes('+SKIP') || name.includes('>>>')))).toEqual([]);
   });
 
   it('writes the section a "loop <name>" note names as an open loop', async () => {
@@ -1307,8 +1352,8 @@ describe('pnpm build-set --plan --skip', { timeout: 30_000 }, () => {
     expect(songLines(result.stdout).map((line) => ends(line)[0])).toEqual(['2. Yes And Amen', '3. Fall Like Rain']);
     expect(result.stdout.split('\n').filter((line) => line.startsWith('Warning: '))).toEqual([
       'Warning: song 2, "Yes And Amen", is planned in 4/4, and its song starts in 6/8.',
-      'Warning: song 2, "Yes And Amen", has "Vamp" in its Planning Center order, and no section of its song is named so, so it plays in file order with no planned loop.',
-      'Warning: song 3, "Fall Like Rain", has "Pre Chorus" in its Planning Center order, and no section of its song is named so, so it plays in file order with no planned loop.',
+      'Warning: song 2, "Yes And Amen", has "Vamp" in its Planning Center order, and no section of its song is named so, so it plays in file order with no planned loop, skip or jump.',
+      'Warning: song 3, "Fall Like Rain", has "Pre Chorus" in its Planning Center order, and no section of its song is named so, so it plays in file order with no planned loop, skip or jump.',
     ]);
   });
 

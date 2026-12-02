@@ -19,6 +19,7 @@ import type { Clock } from './clock.ts';
 import type { LiveEvent } from './live-bridge.ts';
 import { parseSet } from './set-parser.ts';
 import { cueSlots, CUES_TRACK, GUIDE_TRACK, speaksCue, type CueSlots } from '../shared/spoken-cues.ts';
+import { plannedNext } from '../shared/planned-order.ts';
 
 // The core of the server: Live's events and the leader's commands in, one playback state out, and the
 // commands Live must carry out.
@@ -69,6 +70,10 @@ export type PlaybackController = {
   // cues; 'missing' when Live's set has none, and 'unknown' until Live has named its tracks since the
   // set was read. Kept out of PlaybackState; the server puts it on the snapshot for the setup screen.
   cuesTrack(): CuesTrack;
+  // The section the song plays after the one at that index, by its skip and jump flags and the
+  // planned jumps already made in this play of the song (plannedNext): an index into its sections, or
+  // 'end' for its End. Undefined for a song or section not in the set.
+  following(song: number, index: number): number | 'end' | undefined;
 };
 
 export type CuesTrack = number | 'missing' | 'unknown';
@@ -271,8 +276,22 @@ export function startPlaybackController(
   // reached with Live stopped or a jump waiting, until a report there with Live playing and no jump
   // waiting starts the visit.
   let visit: { section: SectionAddress; pass: number; counting: boolean } | null = null;
+  // The planned jumps the controller has made in the song the playhead is in, by the index of the
+  // section that carries each, so a step back then plays on in file order (planned-order.ts). Kept
+  // for spentSong alone, and forgotten when a report puts the playhead in another song, on Play from
+  // start, on a new set and on a lost Live.
+  const spent = new Set<number>();
+  let spentSong: number | null = null;
+  const spentIn = (song: number): ReadonlySet<number> => (song === spentSong ? spent : NONE_SPENT);
+  const forgetSpent = () => {
+    spent.clear();
+    spentSong = null;
+  };
+  // The section whose planned next's spoken cue has fired (followPlannedJump), until the playhead
+  // leaves it, moves back inside it, or the leader's command replaces the plan. Null while none has.
+  let plannedCued: SectionAddress | null = null;
 
-  const now = (at: number | null) => nowPlaying(set, at, signature);
+  const now = (at: number | null) => nowPlaying(set, at, signature, spentIn);
   // The song Play from start last jumped to, until the playhead enters it or another jump replaces it.
   let startedSong: number | null = null;
   // The playhead at `at`, in that section, brings the music back: a song's Count Off says how long it
@@ -833,15 +852,16 @@ export function startPlaybackController(
   // not the next one in the song file, which the MultiTracks guide calls wrong, and which has a cue
   // (cueSlotOf), with no count-in held and no jump already gone to Live, which a new call could only
   // follow. While a call that has fired waits, Live plays it on the bar line whatever the jump does, so
-  // the next section in the file takes its own call in its place too. A tap within LATE_TAP_MS of the
-  // bar line fires its cue on the first report past it instead, so the call plays whole in the bar
-  // after. Any other jump keeps today's timing, and the two branches below that fire a call in place
-  // of the queued one still return false, so the caller sends their jump at once.
-  const cueJump = (address: SectionAddress, section: Section) => {
+  // the next section in the file takes its own call in its place too, as it does once the planned call
+  // fired for the section playing (planCalled, the plannedCued the command cleared). A tap within
+  // LATE_TAP_MS of the bar line fires its cue on the first report past it instead, so the call plays
+  // whole in the bar after. Any other jump keeps today's timing, and the two branches below that fire
+  // a call in place of the queued one still return false, so the caller sends their jump at once.
+  const cueJump = (address: SectionAddress, section: Section, planCalled: SectionAddress | null = null) => {
     if (!playing || position === null || countIn || (waitingJump !== null && barLine !== null)) return false;
     const playingNow = now(position);
     const fileNext = playingNow && playingNow.song === address.song && playingNow.section + 1 === address.section;
-    if (fileNext && !cueWait?.fired) return false;
+    if (fileNext && !cueWait?.fired && !sameSection(planCalled, playingNow)) return false;
     const slot = cueSlotOf(address);
     if (slot === undefined || typeof cuesTrack !== 'number') return false;
     const at = nextBarLine(position);
@@ -928,7 +948,8 @@ export function startPlaybackController(
   const leavesFileOrder = (address: JumpTarget) => {
     const here = now(position);
     if (!here || here.song !== address.song) return true;
-    if (address.section === 'end') return here.next !== 'end';
+    const sections = set?.songs.find((song) => song.number === here.song)?.sections.length ?? 0;
+    if (address.section === 'end') return here.section + 1 < sections;
     return here.section + 1 !== address.section;
   };
   // Whether the playhead sits inside the loop the controller sees on, its brace's start and end both
@@ -993,6 +1014,72 @@ export function startPlaybackController(
     if (!sameSection(intended()?.section, address)) loopOn(section.time, section.end - section.time);
   };
 
+  // The section at that address while its planned next leaves the file order (plannedNext: not the
+  // next section in the file, nor End from the last section), it has a known end, and the loop the
+  // controller sees does not brace it; with its song and that next. Undefined otherwise.
+  const plannedLeave = (address: NowPlaying | null) => {
+    const song = address && set?.songs.find((candidate) => candidate.number === address.song);
+    const section = address && song?.sections[address.section];
+    if (!address || !song || !section || section.end === null) return undefined;
+    const next = plannedNext(song.sections, address.section, spentIn(song.number));
+    const fileNext = address.section + 1 < song.sections.length ? address.section + 1 : 'end';
+    const here = { song: song.number, section: address.section };
+    if (next === fileNext || sameSection(intended()?.section, here)) return undefined;
+    return { song, address: here, section, end: section.end, next };
+  };
+
+  // A report of the playhead and a planned next that leaves the file order: a skip, a planned jump or
+  // an early end. While Live plays with no jump waiting, no count-in held and no call held for a jump,
+  // in such a section, the first report in the bar before its last bar, earlier than the late window
+  // before that bar's end, fires the spoken cue of the section that plays next, as loopPassCue fires a
+  // pass's, so Live plays it in the last bar; End has no cue. The first report in the last bar sends
+  // the jump, firing the call first when none fired, as for a one-bar section or one entered late, so
+  // the call plays over the bar it lands on. A report in the bar after the section's end that playback
+  // carried there, less than a bar on from one inside it and with none in its last bar, still sends
+  // it, and Live makes it a bar late, as a late count-in's jump; one that lands a jump is the leader's
+  // or the plan's move, not playback, so it sends none. jumpTo makes it as for a tap, so the
+  // landing, a lost jump, the stop at End, the target's cues and the guide's mute follow, and a
+  // planned jump is spent once sent. A loop braced on the section holds the plan until its last pass
+  // or its release, and then the jump goes from that pass's last bar.
+  const followPlannedJump = (before: number | null, after: number, wrapping: boolean, landing: boolean) => {
+    if (wrapping) return;
+    const here = now(after);
+    let leaving = plannedLeave(here);
+    if (!leaving && !landing && before !== null && after > before && after - before < barLength()) {
+      const left = plannedLeave(now(before));
+      if (left && !sameSection(here, left.address) && after < left.end + barLength() - EPSILON) leaving = left;
+    }
+    const movedBack = before !== null && after < before - EPSILON;
+    if (!leaving || movedBack || !sameSection(plannedCued, leaving.address)) plannedCued = null;
+    if (!playing || !leaving || waitingJump || countIn || cueWait) return;
+    const { song, address, section, end, next } = leaving;
+    const bar = barLength();
+    const call = () => {
+      if (sameSection(plannedCued, address)) return;
+      const slot = next === 'end' ? undefined : cueSlotOf({ song: song.number, section: next });
+      if (slot === undefined || typeof cuesTrack !== 'number') return;
+      plannedCued = address;
+      fireCue(cuesTrack, slot);
+    };
+    if (after >= end - bar - EPSILON) {
+      if (next === 'end' && (song.endCue === null || song.end === null)) return;
+      call();
+      if (next === 'end') jumpTo({ song: song.number, section: 'end' }, { cue: song.endCue!, time: song.end! });
+      else jumpTo({ song: song.number, section: next }, song.sections[next]!);
+      if (section.jump !== undefined) spend(song.number, address.section);
+      return;
+    }
+    const callStart = Math.max(section.time, end - 2 * bar);
+    if (after >= callStart - EPSILON && after < end - bar - lateWindow() - EPSILON) call();
+  };
+
+  // Records the planned jump of the section at that index of the song as made.
+  const spend = (song: number, index: number) => {
+    if (spentSong !== song) forgetSpent();
+    spentSong = song;
+    spent.add(index);
+  };
+
   const reachedEnd = (end: Song | null) => {
     if (!playing || waitingJump || end === null || end.end === null) return false;
     if (liveLoop.on && liveLoop.length > 0 && near(liveLoop.start + liveLoop.length, end.end)) return false;
@@ -1029,6 +1116,8 @@ export function startPlaybackController(
             metronome = null;
             wrapFrom = null;
             visit = null;
+            forgetSpent();
+            plannedCued = null;
             dropMeter();
             forgetAskedLoop();
             forgetStop();
@@ -1060,8 +1149,10 @@ export function startPlaybackController(
           // may the section kept from before a report on the brace end.
           clearJump();
           wrapFrom = null;
-          // The visit names a section of the old set too.
+          // The visit names a section of the old set too, and so do the planned jumps made.
           visit = null;
+          forgetSpent();
+          plannedCued = null;
           break;
         }
         case 'position': {
@@ -1073,7 +1164,8 @@ export function startPlaybackController(
           const reached = reachedEnd(end);
           const landedEnd = landedOnEnd(event.beats);
           if (reached || landedEnd) askStop();
-          if (landed(position, event.beats)) {
+          const landing = landed(position, event.beats);
+          if (landing) {
             waitingJump = null;
             heldEnd = null;
             countIn = null;
@@ -1083,11 +1175,16 @@ export function startPlaybackController(
           const previous = position;
           position = event.beats;
           anchor = { position, at: clock.now(), tempo };
+          // A report in another song forgets the planned jumps made in the one before.
+          const song = now(position)?.song;
+          if (song !== undefined && song !== spentSong) forgetSpent();
+          if (song !== undefined) spentSong = song;
           wrapFrom = wrapping ? { from: before } : null;
           if (!wrapping) enteredCountOff(before, now(position), event.beats);
           sendCountIn();
           followCue(previous, event.beats);
           followPlannedLoop(previous, event.beats, wrapping);
+          followPlannedJump(previous, event.beats, wrapping, landing);
           loopPassCue(previous, event.beats);
           settleMeter(meterSong(position));
           break;
@@ -1186,6 +1283,12 @@ export function startPlaybackController(
       // need no Live.
       if (live !== 'connected' && command.kind !== 'set-end-toggle' && command.kind !== 'set-safe-mode') return;
       if (refuses(command)) return;
+      // The leader's command in place of the plan: a call fired for a planned next is spent, so the
+      // section's window fires one again should the playhead come back to it. Live plays a fired call
+      // still, which a tap's own call takes the place of (cueJump). A refused command replaces
+      // nothing, and the server's own toggles and the metronome leave the playhead where it is.
+      const planCalled = plannedCued;
+      if (!KEEPS_PLANNED_CALL.has(command.kind)) plannedCued = null;
       switch (command.kind) {
         case 'jump': {
           // A target that is not in the set, or no set yet, is ignored.
@@ -1198,7 +1301,7 @@ export function startPlaybackController(
             retarget(command);
             break;
           }
-          if (cueJump({ song: command.song, section: command.section }, section)) break;
+          if (cueJump({ song: command.song, section: command.section }, section, planCalled)) break;
           jumpTo({ song: command.song, section: command.section }, section);
           break;
         }
@@ -1211,6 +1314,8 @@ export function startPlaybackController(
           // jumps at once, and the jump moves its start marker, which start_playing plays from;
           // continue_playing would resume where Live last stopped and ignore the jump
           // (setlist-controller#13).
+          // The song plays again from its top, with every planned jump to make.
+          forgetSpent();
           if (playing && stopWait === null) {
             jumpTo({ song: command.song, section: 0 }, first);
             startedSong = command.song;
@@ -1312,12 +1417,15 @@ export function startPlaybackController(
             retarget(following);
             break;
           }
+          // To the planned next, which the snapshot shows as Next: the section the flags play after the
+          // one playing. Next to a planned jump's target makes that jump, so it is spent.
           const current = now(position);
           const song = current && set?.songs.find((candidate) => candidate.number === current.song);
           if (!current || !song) return;
-          const following = song.sections[current.section + 1];
-          if (following) {
-            const address = { song: song.number, section: current.section + 1 };
+          const following = current.next === 'end' ? undefined : song.sections[current.next];
+          if (following && current.next !== 'end') {
+            const address = { song: song.number, section: current.next };
+            if (song.sections[current.section]?.jump === current.next) spend(song.number, current.section);
             if (cueJump(address, following)) break;
             jumpTo(address, following);
             break;
@@ -1396,6 +1504,11 @@ export function startPlaybackController(
     meters: () => meters,
     loop: intended,
     cuesTrack: () => cuesTrack,
+    following(number, index) {
+      const song = set?.songs.find((candidate) => candidate.number === number);
+      if (!song?.sections[index]) return undefined;
+      return plannedNext(song.sections, index, spentIn(number));
+    },
   };
   // The guide's mute follows every report of Live's and every command, whichever way either returns.
   return {
@@ -1425,10 +1538,24 @@ function defaultEndToggles(set: SetList): Record<number, EndToggle> {
   );
 }
 
+// No planned jump made, for a song the playhead is not in.
+const NONE_SPENT: ReadonlySet<number> = new Set();
+
+// The commands that leave a fired planned call standing (the command case of the controller).
+const KEEPS_PLANNED_CALL: ReadonlySet<Command['kind']> = new Set([
+  'set-end-toggle',
+  'set-safe-mode',
+  'set-metronome',
+  'refresh',
+  'fade-out',
+  'fade-in',
+]);
+
 function nowPlaying(
   set: SetList | null,
   position: number | null,
   signature: { numerator: number; denominator: number },
+  spentIn: (song: number) => ReadonlySet<number>,
 ): NowPlaying | null {
   if (!set || position === null) return null;
   const at = position + EPSILON;
@@ -1456,7 +1583,8 @@ function nowPlaying(
     return {
       song: song.number,
       section: index,
-      next: index + 1 < song.sections.length ? index + 1 : 'end',
+      // The section the flags play next (plannedNext), not always the next one in the file.
+      next: plannedNext(song.sections, index, spentIn(song.number)),
       bar: Math.floor((into + EPSILON) / barLength) + 1,
       bars: length === null ? null : Math.ceil(length / barLength - EPSILON),
       fraction: length === null ? null : Math.min(1, into / length),
