@@ -1502,7 +1502,7 @@ describe('the Fade out button', () => {
   it("sits beside Stop in the leader's transport row, and not on the view-only page", () => {
     const transport = /<section class="transport"[^>]*>(.*?)<\/section>/.exec(page(true, { playing: true }))?.[1] ?? '';
     // The song has no Count Off, so the Count in after Fade out carries its reason, and Play from
-    // start, Play, Previous song and Next song come after it.
+    // start, Play, Previous song, Next song and Click come after it.
     expect(text(transport)).toBe('Stop Hold to stop Fade out Count in No Count Off Play from start Play Previous song Next song Click: On');
     expect(text(page(true, { playing: true }, 'viewer'))).not.toContain('Fade out');
   });

@@ -922,8 +922,8 @@ main.leader-page {
 }
 
 /* The leader's transport row, under the now-playing block: Stop, Fade out, Count in, Play from start,
-   Play, Previous song and Next song. On a phone the seven are wider than the screen, so the row wraps
-   onto more than one line. */
+   Play, Previous song, Next song and Click. On a phone the eight are wider than the screen, so the row
+   wraps onto more than one line. */
 .transport {
   display: flex;
   flex-wrap: wrap;
