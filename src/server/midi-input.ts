@@ -1,29 +1,45 @@
 import type { MidiInputState } from '../shared/setup.ts';
 
-// Where the server reads the foot pedal from. Production reads CoreMIDI (coremidi-input.ts, loaded by
-// native-loaders.ts alone, for main.ts); tests feed messages by hand through manualMidiInput().
+// Where the server reads MIDI from: every source on the Mac, each message with the source it came
+// from. Production reads CoreMIDI (coremidi-input.ts, loaded by native-loaders.ts alone, for
+// main.ts); tests feed messages by hand through manualMidiInput().
 export type MidiInput = {
   readonly state: MidiInputState;
-  // Each message's bytes, such as [0xb0, 0x50, 0x7f].
-  onMessage(listener: (bytes: number[]) => void): void;
+  // Every message from every source, claimed or not.
+  onMessage(listener: (message: MidiMessage) => void): void;
   close(): Promise<void>;
 };
 
+// One message in. The source is the exact CoreMIDI source name, as the MIDI monitor shows it and the
+// connections config names it, such as "MIDI Commander". The bytes are the message, such as
+// [0xb0, 0x50, 0x7f].
+export type MidiMessage = { source: string; bytes: number[] };
+
 export type ManualMidiInput = MidiInput & {
-  // Delivers a message as the pedal would.
-  send(bytes: number[]): void;
+  // Delivers a message from the named source, as a pedal or other device would.
+  send(source: string, bytes: number[]): void;
 };
 
 export function manualMidiInput(): ManualMidiInput {
-  const listeners: ((bytes: number[]) => void)[] = [];
+  const listeners: ((message: MidiMessage) => void)[] = [];
   return {
     state: { kind: 'ready' },
     onMessage: (listener) => void listeners.push(listener),
-    send(bytes) {
-      for (const listener of listeners) listener([...bytes]);
+    send(source, bytes) {
+      for (const listener of listeners) listener({ source, bytes: [...bytes] });
     },
     close: async () => {},
   };
+}
+
+// A consumer's claim on one source: the listener hears each message from the source of exactly that
+// name, and nothing from any other. With no name, it hears nothing at all, so a device nobody named
+// can never reach it.
+export function onSource(input: MidiInput, name: string | null, listener: (bytes: number[]) => void): void {
+  if (name === null) return;
+  input.onMessage((message) => {
+    if (message.source === name) listener(message.bytes);
+  });
 }
 
 // No MIDI input at all, as in development and in a server started with none.
