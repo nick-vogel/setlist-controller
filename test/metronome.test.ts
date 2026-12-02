@@ -116,3 +116,67 @@ describe("Live's metronome", () => {
     ]);
   });
 });
+
+describe("The leader's Click", () => {
+  const playingRig = async () => {
+    rig = await startRig(SET, { playing: true, position: 26, metronome: true });
+    const leader = await rig.connectLeader();
+    await leader.snapshot((snapshot) => loaded(snapshot) && snapshot.metronome === true);
+    return leader;
+  };
+
+  // The first snapshot after the press that matches, so a snapshot from before it never answers.
+  const after = async (leader: Client, press: () => void, matches: (snapshot: Snapshot) => boolean) => {
+    const from = leader.received.length;
+    press();
+    return leader.snapshot((snapshot) => leader.received.indexOf(snapshot) >= from && matches(snapshot));
+  };
+
+  it("shows Live's metronome, a change made at the laptop included", async () => {
+    const leader = await stoppedRig();
+    expect(leader.received.at(-1)?.metronome).toBe(false);
+
+    const shown = await after(leader, () => rig?.live.setMetronome(true), (snapshot) => snapshot.metronome !== false);
+
+    expect(shown.metronome).toBe(true);
+  });
+
+  it('turns the metronome off while Live plays, and Live plays on', async () => {
+    const leader = await playingRig();
+
+    await after(leader, () => leader.send({ kind: 'set-metronome', on: false }), (snapshot) => snapshot.metronome === false);
+
+    expect(rig?.live.metronome()).toBe(false);
+    expect(rig?.live.received.some(({ address }) => address === '/live/song/stop_playing')).toBe(false);
+    expect(leader.received.at(-1)?.playing).toBe(true);
+  });
+
+  it('turns the metronome on again at the next press', async () => {
+    const leader = await playingRig();
+    await after(leader, () => leader.send({ kind: 'set-metronome', on: false }), (snapshot) => snapshot.metronome === false);
+
+    await after(leader, () => leader.send({ kind: 'set-metronome', on: true }), (snapshot) => snapshot.metronome === true);
+
+    expect(rig?.live.metronome()).toBe(true);
+  });
+
+  it('keeps the first start after a set loads from turning the metronome on', async () => {
+    const leader = await stoppedRig();
+    await after(leader, () => rig?.live.setMetronome(true), (snapshot) => snapshot.metronome === true);
+    await after(leader, () => leader.send({ kind: 'set-metronome', on: false }), (snapshot) => snapshot.metronome === false);
+
+    leader.send({ kind: 'play' });
+    await vi.waitFor(() => expect(rig?.received(CONTINUE)).toHaveLength(1));
+
+    expect(rig?.received(METRONOME).map(({ args }) => args)).toEqual([[0]]);
+    expect(rig?.live.metronome()).toBe(false);
+  });
+
+  it('is not known while Live is not connected', async () => {
+    const leader = await playingRig();
+    await rig?.stopLive();
+    rig?.clock.advance(SILENT_BEFORE_LOST_MS);
+
+    expect((await leader.snapshot((snapshot) => snapshot.live === 'not-connected')).metronome).toBeNull();
+  });
+});

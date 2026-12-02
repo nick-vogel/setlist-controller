@@ -78,7 +78,8 @@ export type ControllerOutput = {
   // Asks Live to loop from start for length beats.
   loopOn(start: number, length: number): void;
   loopOff(): void;
-  metronomeOn(): void;
+  // Asks Live to turn its metronome on or off.
+  setMetronome(on: boolean): void;
   // Asks Live for its cue points, which come back as a cue-points event.
   requestCuePoints(): void;
   // Fades the music out to silence. Live plays on.
@@ -121,7 +122,7 @@ export const METER_SETTLE_MS = 50;
 // The clock times a jump tapped while stopped, which no report of the playhead may ever clear, and a
 // loop asked for, which no report of the loop may ever answer.
 export function startPlaybackController(
-  { onChange, jump, continuePlaying, startPlaying, stopPlaying, loopOn: sendLoopOn, loopOff: sendLoopOff, metronomeOn, requestCuePoints, fadeOut, fadeIn, countOff }: ControllerOutput,
+  { onChange, jump, continuePlaying, startPlaying, stopPlaying, loopOn: sendLoopOn, loopOff: sendLoopOff, setMetronome, requestCuePoints, fadeOut, fadeIn, countOff }: ControllerOutput,
   clock: Clock,
 ): PlaybackController {
   let live: PlaybackState['live'] = 'not-connected';
@@ -189,10 +190,14 @@ export function startPlaybackController(
   // reported it. Until that report the snapshot still says stopped, so Play would send Live a second
   // start behind the first. A lost start gets no report, hence the timer, as for a stop.
   let startSent: (() => void) | null = null;
+  // Live's metronome as its listener last reported it. Null while Live is not connected.
+  let metronome: boolean | null = null;
   // Whether the next start from stopped turns Live's metronome on first. A set opens with the
   // metronome off, since the .als holds no metronome state, so the first start after a set loads
   // (AbletonOSC's startup) or after Live comes back turns it on. Later starts leave it as the leader
-  // set it in Live, so a click turned off mid-song stays off (setlist-controller-archive#605).
+  // set it, at the laptop or with Click, so a click turned off mid-song stays off
+  // (setlist-controller-archive#605). A Click press before that first start is the leader's choice
+  // too, so the start leaves it (setlist-controller#50).
   let metronomeDue = true;
   // The count-in the leader pressed while Live was stopped, while it is held: the Count Off Live plays
   // through, and whether the jump to the target, which waitingJump holds, has been sent. The jump goes
@@ -315,6 +320,7 @@ export function startPlaybackController(
     endToggles,
     loop: loop(liveLoop),
     safeMode,
+    metronome,
   });
 
   // Whether Safe Mode refuses this command while Live plays: any jump or Play from start aimed at
@@ -399,7 +405,7 @@ export function startPlaybackController(
 
   const startFromStopped = (start: () => void) => {
     if (metronomeDue) {
-      metronomeOn();
+      setMetronome(true);
       metronomeDue = false;
     }
     start();
@@ -725,6 +731,7 @@ export function startPlaybackController(
             anchor = null;
             tempoReported = false;
             liveLoop.on = false;
+            metronome = null;
             wrapFrom = null;
             dropMeter();
             forgetAskedLoop();
@@ -844,6 +851,9 @@ export function startPlaybackController(
           break;
         case 'loop-length':
           liveLoop.length = event.beats;
+          break;
+        case 'metronome':
+          metronome = event.on;
           break;
       }
       onChange(snapshot());
@@ -1019,6 +1029,11 @@ export function startPlaybackController(
           if (safeMode === command.enabled) return;
           safeMode = command.enabled;
           break;
+        case 'set-metronome':
+          // Live reports the metronome back, and only then does the snapshot change.
+          metronomeDue = false;
+          setMetronome(command.on);
+          return;
       }
       onChange(snapshot());
     },

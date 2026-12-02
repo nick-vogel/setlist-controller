@@ -659,6 +659,7 @@ main.leader-page {
 .jump-target.unavailable,
 .stop.unavailable,
 .fade-out.unavailable,
+.click-toggle.unavailable,
 .song-step.unavailable,
 .play.unavailable,
 .play-from-start.unavailable,
@@ -984,10 +985,11 @@ main.leader-page {
 }
 
 /* Fade out sits beside Stop, as tall, and takes a single tap. Grey like the other controls, so the
-   red stays Stop's alone and the amber stays a waiting jump's. Previous song and Next song take the
+   red stays Stop's alone and the amber stays a waiting jump's and a click turned off. Previous song and Next song take the
    same box and grey, so the green stays for the buttons that play; Play takes the same box with that
-   green border. */
+   green border. Click takes the same box too. */
 .fade-out,
+.click-toggle,
 .play,
 .song-step {
   min-width: 12rem;
@@ -1006,9 +1008,18 @@ main.leader-page {
 }
 
 .fade-out:active,
+.click-toggle:active,
 .play:active,
 .song-step:active {
   background: #3a3a3a;
+}
+
+/* Click: Off is a choice away from the default, as Safe Mode: Off is, and takes its amber, so the
+   leader sees it at a glance. */
+.click-toggle.off {
+  border-color: #f0b429;
+  background: #2a1f05;
+  color: #f0b429;
 }
 
 .play {
@@ -2107,7 +2118,8 @@ main.leader-page {
 }
 
 .timeline-transport .count-in,
-.timeline-transport .fade-out {
+.timeline-transport .fade-out,
+.timeline-transport .click-toggle {
   min-width: 0;
   min-height: 4.5rem;
   padding: 0.75rem 1rem;

@@ -141,6 +141,7 @@ const SNAPSHOT: Snapshot = {
   songTimings: {},
   power: { source: 'ac', percent: 100 },
   safeMode: true,
+  metronome: true,
 };
 const PRODUCER_SNAPSHOT: ProducerSnapshot = { ...SNAPSHOT, connections: [], connectionProblems: [], devices: [], activeMessages: [] };
 

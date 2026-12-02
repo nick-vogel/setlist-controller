@@ -212,7 +212,7 @@ export async function startServer(options: ServerOptions): Promise<Server> {
     },
     loopOn: (start, length) => live.loopOn(start, length),
     loopOff: () => live.loopOff(),
-    metronomeOn: () => live.metronomeOn(),
+    setMetronome: (on) => live.setMetronome(on),
     requestCuePoints: () => live.requestCuePoints(),
     // Every Fade out the controller accepts pauses the targets that follow the track timing, whatever
     // the fade then does with it, since the band is leaving the track timing either way.

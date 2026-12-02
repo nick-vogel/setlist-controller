@@ -45,7 +45,7 @@ describe('the setlist', () => {
     expect(rig?.received('/live/song/get/cue_points')).toHaveLength(1);
   });
 
-  it('registers the playhead, transport, tempo, time signature and loop listeners at startup', async () => {
+  it('registers the playhead, transport, tempo, time signature, loop and metronome listeners at startup', async () => {
     await setFrom('1 - Intro', '1 - End');
 
     await vi.waitFor(() =>
@@ -60,6 +60,7 @@ describe('the setlist', () => {
         '/live/song/start_listen/loop_start',
         '/live/song/start_listen/loop_length',
         '/live/song/start_listen/loop',
+        '/live/song/start_listen/metronome',
       ]),
     );
   });
