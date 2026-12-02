@@ -79,3 +79,10 @@ None. This round made no code change.
 
 ## Approach decisions
 - None recorded this round. The doc's one finding is deferred, so no mechanism was chosen.
+
+## Remediation: 2026-12-02, LOW tail
+Nick asked for the LOW finding after the first closure.
+
+| Finding | Commit | Proof | Comments added | Verify verdict |
+| --- | --- | --- | --- | --- |
+| 1 (LOW) | `10491ac` setlist-controller#50 pre-PR review 1 finding 1: the transport row comments name Click | read against the `web/src/App.tsx` transport row and the `test/pages.test.ts` expected text | 0 | fixed (comment hygiene, no executable proof) |
