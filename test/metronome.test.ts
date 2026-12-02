@@ -160,13 +160,13 @@ describe("The leader's Click", () => {
     expect(rig?.live.metronome()).toBe(true);
   });
 
-  it('keeps the first start after a set loads from turning the metronome on', async () => {
+  it.each(PRESSES)('keeps the first $press after a set loads from turning the metronome on', async ({ command, sends }) => {
     const leader = await stoppedRig();
     await after(leader, () => rig?.live.setMetronome(true), (snapshot) => snapshot.metronome === true);
     await after(leader, () => leader.send({ kind: 'set-metronome', on: false }), (snapshot) => snapshot.metronome === false);
 
-    leader.send({ kind: 'play' });
-    await vi.waitFor(() => expect(rig?.received(CONTINUE)).toHaveLength(1));
+    leader.send(command);
+    await vi.waitFor(() => expect(rig?.received(sends)).toHaveLength(1));
 
     expect(rig?.received(METRONOME).map(({ args }) => args)).toEqual([[0]]);
     expect(rig?.live.metronome()).toBe(false);

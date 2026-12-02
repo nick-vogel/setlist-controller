@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { CuePoint } from '../src/fake-live/fake-live.ts';
 import type { Snapshot } from '../src/shared/snapshot.ts';
-import { loaded, startRig, type Rig } from './harness.ts';
+import { EVERY_START_LISTEN, loaded, type Rig, startRig } from './harness.ts';
 
 let rig: Rig | undefined;
 
@@ -28,17 +28,6 @@ const received = (address: string) => rig?.received(address) ?? [];
 const startListens = () =>
   (rig?.live.received ?? []).filter((message) => message.address.startsWith('/live/song/start_listen')).map((message) => message.address);
 
-const EVERY_START_LISTEN = [
-  '/live/song/start_listen/current_song_time',
-  '/live/song/start_listen/is_playing',
-  '/live/song/start_listen/tempo',
-  '/live/song/start_listen/signature_numerator',
-  '/live/song/start_listen/signature_denominator',
-  '/live/song/start_listen/loop_start',
-  '/live/song/start_listen/loop_length',
-  '/live/song/start_listen/loop',
-  '/live/song/start_listen/metronome',
-];
 
 describe('the Live connection', () => {
   it('reports Live connected once it answers', async () => {

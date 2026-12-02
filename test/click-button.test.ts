@@ -69,9 +69,9 @@ describe('the Click button', () => {
     expect(clickButton('leader', { playing: false, now: null })?.disabled).toBe(false);
   });
 
-  it('is disabled while the server or Live is not connected', () => {
-    expect(clickButton('leader', {}, 'setlist', false)?.disabled).toBe(true);
-    expect(clickButton('leader', { live: 'not-connected', metronome: null })?.disabled).toBe(true);
+  it('reads Click alone, disabled, while the server or Live is not connected', () => {
+    expect(clickButton('leader', {}, 'setlist', false)).toEqual({ label: 'Click', pressed: null, disabled: true });
+    expect(clickButton('leader', { live: 'not-connected', metronome: null })).toEqual({ label: 'Click', pressed: null, disabled: true });
   });
 
   it('asks for the metronome the other way from how Live has it', () => {
