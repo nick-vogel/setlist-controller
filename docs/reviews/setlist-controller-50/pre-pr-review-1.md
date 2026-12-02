@@ -68,3 +68,14 @@ tests added: 14 (6 in `test/click-button.test.ts` including 2 `it.each` view var
 
 ## Verdict
 **Ready with follow-ups** — zero CRITICAL, HIGH, or MEDIUM defects found. Gate before merging: run the sandbox-blocked checks (`pnpm test`, `pnpm test:e2e`, and `pnpm check:private`) outside the sandbox and confirm green. Finding 1 (LOW, two stale comments) can be fixed in a quick batch commit before opening the PR or tracked as a follow-up.
+
+## Remediation: 2026-12-02
+| Finding | Commit | Proof | Comments added | Verify verdict |
+| --- | --- | --- | --- | --- |
+| 1 (LOW) | deferred | none | 0 | deferred: LOW, not opted in (the round works CRITICAL, HIGH and MEDIUM only) |
+
+### Known regressions, deferred
+None. This round made no code change.
+
+## Approach decisions
+- None recorded this round. The doc's one finding is deferred, so no mechanism was chosen.
