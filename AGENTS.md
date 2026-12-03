@@ -23,5 +23,4 @@ release flag on in the production connections config, is blocked by setlist-cont
 release copy) and setlist-controller#56 (the runtime config in SOPS), with native blocked-by links. The session that
 writes that epic's tickets adds the links. Until then, production runs with every flag off.
 
-**First per-ticket epic: none yet.** The session that writes the first per-ticket epic's tickets writes its issue
-number here, as `setlist-controller#<n>`, in that epic's first ticket.
+**First per-ticket epic: setlist-controller#98.**

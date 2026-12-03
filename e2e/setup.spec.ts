@@ -63,6 +63,19 @@ test("the setup screen lists each flag with its kind and the value the connectio
   await expect(section.getByRole('listitem', { name: 'ops_sample_switch' })).toHaveText('ops_sample_switch Ops Off');
 });
 
+test('the setup screen lists release_lights_failover from the real registry, off with no features block and on when the block turns it on', async ({ page }) => {
+  e2e = await startE2eRig();
+  await page.goto(e2e.setupUrl);
+  const flag = () => page.getByRole('region', { name: 'Flags' }).getByRole('listitem', { name: 'release_lights_failover' });
+  await expect(flag()).toHaveText('release_lights_failover Release, setlist-controller#98 Off');
+  await e2e.close();
+
+  const connectionsConfig = resolve(import.meta.dirname, '../test/fixtures/connections/features-lights-failover.json');
+  e2e = await startE2eRig({}, undefined, { connectionsConfig });
+  await page.goto(e2e.setupUrl);
+  await expect(flag()).toHaveText('release_lights_failover Release, setlist-controller#98 On');
+});
+
 test('the setup screen draws a QR code for the leader page, one for the producer page and one for the view-only page', async ({ page }) => {
   e2e = await startE2eRig();
   await page.goto(e2e.setupUrl);
