@@ -27,10 +27,14 @@ export type Command =
   | { kind: 'set-metronome'; on: boolean }
   // Loop the current section, or release the loop when one is on.
   | { kind: 'loop' }
-  // Jump to the next section in the current song, or to its End from its last section.
-  | { kind: 'next' }
+  // Jump to the next section in the current song, or to its End from its last section. Timeline view
+  // sends `across`, which lets Next leave the song: from the last section of a song with no End cue,
+  // or from a song's End, it goes to the next song's first section (section-step.ts).
+  | { kind: 'next'; across?: true }
   // Jump to the previous section in the current song, or back to the start of its first section.
-  | { kind: 'previous' }
+  // Timeline view sends `across`, which lets Previous leave the song: on its first section, or from
+  // its End, it goes to the last section of the song before (section-step.ts).
+  | { kind: 'previous'; across?: true }
   // Read the set from Live again, at once.
   | { kind: 'refresh' }
   // Fade the music to silence over 6 seconds. Live plays on.
@@ -47,13 +51,17 @@ export function parseCommand(data: unknown): Command | null {
     return null;
   }
   if (typeof value !== 'object' || value === null) return null;
-  const { kind, song, section, toggle, enabled, on, beat } = value as Record<string, unknown>;
+  const { kind, song, section, toggle, enabled, on, beat, across } = value as Record<string, unknown>;
   // A count-in names a section, never a song's End, which is not one.
   if ((kind === 'jump' || kind === 'count-in') && Number.isInteger(song) && Number.isInteger(section)) {
     return { kind, song: song as number, section: section as number };
   }
   if (kind === 'play-from-start' && Number.isInteger(song)) {
     return { kind, song: song as number };
+  }
+  // Only an `across` of exactly true is kept, so anything else steps inside the song.
+  if ((kind === 'next' || kind === 'previous') && across === true) {
+    return { kind, across };
   }
   if (kind === 'play' || kind === 'stop' || kind === 'loop' || kind === 'next' || kind === 'previous' || kind === 'refresh' || kind === 'fade-out' || kind === 'fade-in') {
     return { kind };

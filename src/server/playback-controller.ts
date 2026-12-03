@@ -1,6 +1,7 @@
 import type { Command } from '../shared/command.ts';
 import { COUNT_OFF, countInFor, isPad } from '../shared/count-in.ts';
 import { activeSong } from '../shared/safe-mode.ts';
+import { stepTarget } from '../shared/section-step.ts';
 import {
   sameSection,
   gapAfter,
@@ -337,15 +338,43 @@ export function startPlaybackController(
   });
 
   // Whether Safe Mode refuses this command while Live plays: any jump or Play from start aimed at
-  // another song is blocked while safeMode is true and Live is playing. Play from start after a
-  // Stop whose report has not arrived yet starts Live from stopped rather than jumping while
-  // playing, so stopWait clears the guard for it.
+  // another song is blocked while safeMode is true and Live is playing, and so is a Previous or Next
+  // from Timeline view that would cross into another song. A held count-in keeps Previous and Next
+  // inside its song, so they are never refused then. Play from start after a Stop whose report has
+  // not arrived yet starts Live from stopped rather than jumping while playing, so stopWait clears
+  // the guard for it.
   const refuses = (command: Command): boolean => {
     if (!safeMode || !playing) return false;
     const song = activeSong(countIn !== null, waitingJump, now(position));
     if (command.kind === 'jump') return command.song !== song;
     if (command.kind === 'play-from-start') return stopWait === null && command.song !== song;
+    if ((command.kind === 'next' || command.kind === 'previous') && command.across && !heldCountIn()) {
+      const target = set ? stepTarget(set, now(position), position, command.kind, true) : null;
+      return target !== null && target.song !== song;
+    }
     return false;
+  };
+
+  // Whether a count-in holds its target, which Previous and Next move inside its song.
+  const heldCountIn = () => countIn !== null && waitingJump !== null && waitingJump.section !== 'end';
+
+  // Jumps where Previous or Next goes from the section playing (section-step.ts). A step that goes
+  // nowhere is ignored, and so is one to a section or End the set does not have.
+  const step = (direction: 'next' | 'previous', across: boolean) => {
+    const target = set ? stepTarget(set, now(position), position, direction, across) : null;
+    if (!target) return false;
+    if (target.section !== 'end') {
+      const section = sectionAt(set, target);
+      if (!section) return false;
+      jumpTo(target, section);
+      return true;
+    }
+    // The jump to End, where the end toggle decides, waits as a jump to a section does, and replaces
+    // any that waited, as in Live.
+    const song = set?.songs.find((candidate) => candidate.number === target.song);
+    if (!song || song.endCue === null || song.end === null) return false;
+    jumpTo(target, { cue: song.endCue, time: song.end });
+    return true;
   };
 
   // The loop while it is on, and the section its brace matches.
@@ -1014,10 +1043,12 @@ export function startPlaybackController(
           return;
         }
         // Both count from the section playing, not from a waiting jump, so a second press before the
-        // downbeat asks for the same section again. Neither leaves the song, and with no section
-        // playing both are ignored. During a count-in both count from its target instead, and move it
-        // one section, to one a count-in can land on, or are ignored: Next never reaches a Pad or End,
-        // and Previous never the Count Off.
+        // downbeat asks for the same section again. With no section playing both are ignored, but from
+        // a song's End. A bare Previous or Next never leaves the song; one from Timeline view, with
+        // `across`, crosses into the neighbouring song by the rule in section-step.ts, which Safe Mode
+        // refuses while Live plays (refuses). During a count-in both count from its target instead, with
+        // or without `across`, and move it one section, to one a count-in can land on, or are ignored:
+        // Next never reaches a Pad or End, Previous never the Count Off, and neither another song.
         case 'next': {
           if (countIn && waitingJump && waitingJump.section !== 'end') {
             const following = { song: waitingJump.song, section: waitingJump.section + 1 };
@@ -1025,18 +1056,7 @@ export function startPlaybackController(
             retarget(following);
             break;
           }
-          const current = now(position);
-          const song = current && set?.songs.find((candidate) => candidate.number === current.song);
-          if (!current || !song) return;
-          const following = song.sections[current.section + 1];
-          if (following) {
-            jumpTo({ song: song.number, section: current.section + 1 }, following);
-            break;
-          }
-          // From the last section to the song's End, where the end toggle decides. The jump to End
-          // waits as a jump to a section does, and replaces any that waited, as in Live.
-          if (song.endCue === null || song.end === null) return;
-          jumpTo({ song: song.number, section: 'end' }, { cue: song.endCue, time: song.end });
+          if (!step('next', command.across === true)) return;
           break;
         }
         case 'previous': {
@@ -1046,13 +1066,7 @@ export function startPlaybackController(
             retarget(before);
             break;
           }
-          const current = now(position);
-          if (!current) return;
-          // On the first section, back to its own start.
-          const address = { song: current.song, section: Math.max(0, current.section - 1) };
-          const section = sectionAt(set, address);
-          if (!section) return;
-          jumpTo(address, section);
+          if (!step('previous', command.across === true)) return;
           break;
         }
         case 'refresh':
