@@ -354,7 +354,7 @@ export function TimelineView({
   const jumpTarget = jump && (jump.section === 'end' ? 'End' : sectionAt(set, jump)?.name);
   const loopedSection = loop?.section && sectionAt(set, loop.section);
 
-  const { looping, canPrevious, canNext, canLoop } = sectionControlState(set, now, jump, countIn, loop);
+  const { looping, canPrevious, canNext, canLoop } = sectionControlState(set, now, jump, countIn, loop, { position, playing, safeMode });
 
   return (
     <div className="timeline-view">
@@ -591,7 +591,7 @@ export function TimelineView({
           type="button"
           className={['section-control', !(liveReady && canPrevious) && 'unavailable'].filter(Boolean).join(' ')}
           disabled={!(liveReady && canPrevious)}
-          onClick={() => send({ kind: 'previous' })}
+          onClick={() => send({ kind: 'previous', across: true })}
         >
           Previous
         </button>
@@ -608,7 +608,7 @@ export function TimelineView({
           type="button"
           className={['section-control', !(liveReady && canNext) && 'unavailable'].filter(Boolean).join(' ')}
           disabled={!(liveReady && canNext)}
-          onClick={() => send({ kind: 'next' })}
+          onClick={() => send({ kind: 'next', across: true })}
         >
           Next
         </button>
