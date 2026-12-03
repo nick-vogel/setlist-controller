@@ -20,8 +20,10 @@ the epic reaches `main` through one pull request.
 
 **No production flip before #54 and #56.** The first per-ticket epic's production flip ticket, the one that turns its
 release flag on in the production connections config, is blocked by setlist-controller#54 (run production from a
-release copy) and setlist-controller#56 (the runtime config in SOPS), with native blocked-by links. The session that
-writes that epic's tickets adds the links. Until then, production runs with every flag off.
+release copy) and setlist-controller#189 (the config in the repository), with native blocked-by links. #189 is the one
+ticket of setlist-controller#56 (keep the runtime config in the repo and the secrets in SOPS) that blocks the flip, since
+the flip is an edit of the repository's config that the install script copies to the Mac. The session that writes that
+epic's tickets adds the links. Until then, production runs with every flag off.
 
 **First per-ticket epic: none yet.** The session that writes the first per-ticket epic's tickets writes its issue
 number here, as `setlist-controller#<n>`, in that epic's first ticket.

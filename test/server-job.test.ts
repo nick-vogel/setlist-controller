@@ -116,7 +116,7 @@ describe.skipIf(process.platform !== 'darwin')('the install and uninstall script
 
   type Scratch = Awaited<ReturnType<typeof scratchCheckout>>;
   // Every file the scripts run.
-  const SCRIPT_FILES = ['scripts/install-launcher.sh', 'scripts/uninstall-launcher.sh', 'scripts/launcher-common.sh', 'src/install', 'src/launcher'];
+  const SCRIPT_FILES = ['scripts/install-launcher.sh', 'scripts/install-config.sh', 'scripts/uninstall-launcher.sh', 'scripts/launcher-common.sh', 'src/install', 'src/launcher', 'src/check-config', 'src/server', 'src/shared', 'config'];
 
   async function copyScriptFiles(to: string) {
     for (const file of SCRIPT_FILES) {
@@ -408,18 +408,46 @@ describe.skipIf(process.platform !== 'darwin')('the install and uninstall script
     expect(existsSync(oldJob(rig.home))).toBe(false);
   });
 
-  it('renames connections.json to connections-dev.json when no Dev file exists, and creates neither when neither exists', async ({ onTestFinished }) => {
+  it("replaces connections.json and its Dev targets with the repository's connections-dev.json", async ({ onTestFinished }) => {
     const rig = await fakeRig(onTestFinished, 'install-launcher');
     const scratch = await scratchCheckout(rig);
-    await run(scratch, 'scripts/install-launcher.sh', rig);
-    const connections = (await readdir(settings(rig.home))).filter((file) => file.startsWith('connections'));
-    expect(connections).toEqual([]);
-
+    await mkdir(settings(rig.home), { recursive: true });
     await writeFile(join(settings(rig.home), 'connections.json'), '{"targets": {}}');
+
     await run(scratch, 'scripts/install-launcher.sh', rig);
 
     expect(existsSync(join(settings(rig.home), 'connections.json'))).toBe(false);
-    expect(readFileSync(join(settings(rig.home), 'connections-dev.json'), 'utf8')).toBe('{"targets": {}}');
+    expect(readFileSync(join(settings(rig.home), 'connections-dev.json'), 'utf8')).toBe(readFileSync(join(REPO_ROOT, 'config/connections-dev.json'), 'utf8'));
+  });
+
+  it("installs the repository's three config files with the release", async ({ onTestFinished }) => {
+    const rig = await fakeRig(onTestFinished, 'install-launcher');
+    const scratch = await scratchCheckout(rig);
+
+    await run(scratch, 'scripts/install-launcher.sh', rig);
+
+    for (const file of ['connections-production.json', 'connections-dev.json', 'pedal.json']) {
+      expect(readFileSync(join(settings(rig.home), file), 'utf8'), file).toBe(readFileSync(join(scratch.checkout, 'config', file), 'utf8'));
+    }
+  });
+
+  it('stops before it changes anything, naming the file, when the config fails pnpm check:config', async ({ onTestFinished }) => {
+    const rig = await fakeRig(onTestFinished, 'install-launcher');
+    const scratch = await scratchCheckout(rig);
+    await run(scratch, 'scripts/install-launcher.sh', rig);
+    await writeFile(rig.loaded, '');
+    await writeFile(join(scratch.checkout, 'config/pedal.json'), '{ "switches": { "4": { "message": "B0 53 7F" } } }');
+    await scratch.commit();
+    const before = await tree(rig.home, (file) => !file.startsWith('Applications/'));
+
+    const result = await failedRun(scratch, rig);
+
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain(join(scratch.checkout, 'config/pedal.json'));
+    // No install, no build and no stop of the running job.
+    expect(result.recorded).toEqual([]);
+    expect(existsSync(rig.loaded)).toBe(true);
+    expect(await tree(rig.home, (file) => !file.startsWith('Applications/'))).toStrictEqual(before);
   });
 
   it('stops before it changes anything, naming both paths, when connections.json and connections-dev.json both exist', async ({ onTestFinished }) => {

@@ -20,6 +20,14 @@ on names real people and a real organization. None of that may land here.
   (`test/fixture-sets-public.test.ts`).
 - **An author or committer address other than a GitHub noreply address.**
 
+## The config folder
+
+The `config` folder holds the real stage config: `connections-production.json`, `connections-dev.json` and `pedal.json`
+are the files the install script copies to the playback Mac (`docs/install.md`, section 4). Their hosts are addresses
+only, each in an RFC 1918 range, in `127.0.0.0/8` or in an RFC 5737 range, never a host name, and `pnpm check:config`
+fails any other. The `name` of an `eos.hosts` entry is a label the check does not read, so it follows the rule above:
+no place, organization or person.
+
 ## Recorded fixtures
 
 A recording from a real Planning Center or ProPresenter goes through its scrub script before it is committed
