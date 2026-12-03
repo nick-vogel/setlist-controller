@@ -20,6 +20,7 @@ Read by the merge owner session before the first gate. Source: GitHub settings o
 - **Post-merge run:** none. A push to `main` starts no workflow.
 - **After the merge:** in the main checkout, `git pull --ff-only` and `pnpm install --frozen-lockfile`, then
   `scripts/install-launcher.sh`. The Production server runs the release the script builds from `main`
-  (`releases/current`, docs/install.md section 4), so the stage runs a merge only after the script installs it. The script stops the server, so first check
-  `launchctl list | grep com.nlvogel.setlist-controller`. When the server runs, ask Nick to quit the app and wait for
-  his word before the script runs. After the script, tell Nick to open the app again.
+  (`releases/current`, docs/install.md section 4), so the stage runs a merge only after the script installs it. The
+  script stops the server, so first check `launchctl list | grep com.nlvogel.setlist-controller`. When the server runs,
+  ask Nick to quit the app and wait for his word before the script runs. After the script, tell Nick to open the app
+  again.
