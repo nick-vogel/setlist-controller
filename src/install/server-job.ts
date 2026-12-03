@@ -15,6 +15,12 @@ function settingsFolder(home: string): string {
   return join(home, 'Library/Application Support/setlist-controller');
 }
 
+// The release the Production job and the app run: a symlink in the releases folder, which the install script moves to
+// each new release it builds from main (setlist-controller#54).
+export function currentReleasePath(home: string): string {
+  return join(settingsFolder(home), 'releases/current');
+}
+
 export function serverJobPath(home: string, connections: ConnectionsChoice): string {
   return join(settingsFolder(home), `${SERVER_JOB_LABEL}.${connections}.plist`);
 }
@@ -44,22 +50,24 @@ export type ServerJob = {
 };
 
 export type ServerJobOptions = {
-  // The repository's absolute path on the stage MacBook.
-  repoRoot: string;
+  // The repository's absolute path on the stage MacBook, which the Dev job runs from.
+  checkout: string;
   // The node binary's absolute path, captured at install time, since launchd gives the job no shell PATH.
   nodePath: string;
-  // The operator's home folder, for the log folder and the connections file.
+  // The operator's home folder, for the log folder, the connections file and the releases.
   home: string;
   connections: ConnectionsChoice;
 };
 
-export function serverJob({ repoRoot, nodePath, home, connections }: ServerJobOptions): ServerJob {
+export function serverJob({ checkout, nodePath, home, connections }: ServerJobOptions): ServerJob {
   if (!isAbsolute(nodePath)) throw new Error(`The node path must be absolute, since launchd has no PATH: ${nodePath}`);
+  // Production never runs the checkout, so a pull, a branch switch or a build there cannot change what the stage runs.
+  const root = connections === 'production' ? currentReleasePath(home) : checkout;
   return {
     Label: SERVER_JOB_LABEL,
     // Node 24 runs the TypeScript entry directly, as `pnpm start` does.
-    ProgramArguments: [nodePath, join(repoRoot, 'src/server/main.ts'), '--connections-config', connectionsConfigPath(home, connections)],
-    WorkingDirectory: repoRoot,
+    ProgramArguments: [nodePath, join(root, 'src/server/main.ts'), '--connections-config', connectionsConfigPath(home, connections)],
+    WorkingDirectory: root,
     // Starts the server when the launcher's start loads the job.
     RunAtLoad: true,
     // Starts it again whenever it exits while the job is loaded, a crash included.

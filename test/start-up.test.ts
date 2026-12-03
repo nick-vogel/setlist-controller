@@ -299,7 +299,7 @@ describe('the start-up log', () => {
     // The server the launchd job starts passes no --lateness-log, and pnpm lateness with no --log reads the same
     // constant, so the constant must name cue-lateness.log beside the job's server.log, where
     // docs/install.md tells Nick to find it. Only the path is computed; nothing reads or writes there.
-    const job = serverJob({ repoRoot: REPO_ROOT, nodePath: process.execPath, home: homedir(), connections: 'production' });
+    const job = serverJob({ checkout: REPO_ROOT, nodePath: process.execPath, home: homedir(), connections: 'production' });
     expect(DEFAULT_LATENESS_LOG).toBe(join(dirname(job.StandardOutPath), 'cue-lateness.log'));
   });
 });
