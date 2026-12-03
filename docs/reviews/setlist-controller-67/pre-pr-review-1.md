@@ -26,6 +26,7 @@
 
 ## Approach decisions
 - Flag name typing: `FlagName` derives from the real registry (`FLAGS` declared `as const satisfies readonly FlagDefinition[]`), `Flags` is generic in the names it reads with `FlagName` as its default, and `readFlags` infers its registry's names; the server types its one reader as `Flags`, so a call site can only read a flag the real registry holds, while a test registry keeps its own names. This overturns the reason recorded for "what the read function returns for a name the registry does not hold" ("the name is typed `release_*` or `ops_*` so most typos fail typecheck"); the runtime rule it records (off, never a throw) stands. Precedent: the template-literal name types the branch already uses on `ReleaseFlag` and `OpsFlag`.
+- Flag name guard test: the repro is kept in the suite as a type test in `test/flags.test.ts` ("takes on the server's reader only a name the real registry holds ..."), `expectTypeOf<'release_chart_veiw'>().not.toExtend<Parameters<Flags['read']>[0]>()`, so `pnpm typecheck` goes red when the reader's name type widens again. Precedent: the `expectTypeOf` pins in `test/atem-switcher.test.ts`.
 
 ## Confirmed Issues
 ### 1. A misspelt or removed flag name at a call site compiles and reads off — MEDIUM
@@ -160,3 +161,18 @@ No tautology shapes beyond those.
 
 ## Verdict
 Not ready as-is, ready after one small fix. Gate: finding 1 (MEDIUM) before the PR opens; findings 2 and 3 (LOW) are cheap and belong in the same remediation. Finding A is a pre-existing follow-up for Nick. No prior review findings to close.
+
+## Remediation — 2026-12-02
+| Finding | Commit | Proof | Comments added | Verify verdict |
+| --- | --- | --- | --- | --- |
+| 1 (MEDIUM) | `66e663c` setlist-controller#67 pre-PR review 1 finding 1: A misspelt or removed flag name at a call site compiled and read off | red→green: `node --test docs/reviews/setlist-controller-67/repro/review-1-flag-name.mjs`, and the new type test red under `pnpm typecheck` (TS2554 at `test/flags.test.ts:116`) before the fix, green after; `pnpm typecheck`, `pnpm lint`, `pnpm exec vitest run test/flags.test.ts test/setup-screen.test.ts test/pages.test.ts test/connections-config.test.ts` (277 passed, 6 skipped) | 0 | proved by execution |
+| 2 (LOW) | — deferred | — | — | LOW tail, left for Nick (eng-pipeline#34) |
+| 3 (LOW) | — deferred | — | — | LOW tail, left for Nick (eng-pipeline#34) |
+
+The diff is type-only (erasable syntax), so the server's run-time code is unchanged; `e2e/setup.spec.ts` was typechecked with it and not re-run.
+
+### Known regressions, deferred
+None.
+
+### Rework briefs
+None.
