@@ -1,14 +1,13 @@
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { leaderPagePath, producerPagePath, SETUP_PAGE } from '../shared/routes.ts';
 import { SET_MANIFEST_FILE } from '../shared/set-manifest.ts';
 import { startAdvertising, type Advertiser, type Register } from './advertise.ts';
 import { realClock } from './clock.ts';
-import type { TargetKind, TargetKinds } from './connections-config.ts';
-import { eosKind } from './eos.ts';
+import type { TargetKind } from './connections-config.ts';
 import { DEFAULT_LATENESS_LOG } from './lateness-log.ts';
 import { readLeaderSecret, readProducerSecret } from './leader-secret.ts';
-import { proPresenterKind } from './propresenter.ts';
+import { targetKinds } from './target-kinds.ts';
 import type { MidiInput } from './midi-input.ts';
 import type { PowerSource } from './power.ts';
 import { DEFAULTS, startServer, type Server } from './server.ts';
@@ -57,15 +56,7 @@ export async function startUp(args: string[], natives: Natives): Promise<{ serve
     );
   }
 
-  // The kinds of connection target the connections config file may name, by their key in the file.
-  // Each target's epic registers its kind here. The lights need no native package, so their kind is
-  // built here, not loaded.
-  const TARGET_KINDS: TargetKinds = {
-    atem: await natives.loadAtemKind(),
-    eos: eosKind(),
-    // The slide timing file of the copy the server runs, the release for Production (slide-timing.ts).
-    propresenter: proPresenterKind({ statePath: join(appSupport, 'propresenter-picks.json'), slideTimingPath: resolve(import.meta.dirname, '../../config/slide-timing.json') }),
-  };
+  const TARGET_KINDS = targetKinds({ atem: await natives.loadAtemKind(), appSupport });
 
   const leaderSecret = await readLeaderSecret(appSupport);
   const producerSecret = await readProducerSecret(appSupport);
