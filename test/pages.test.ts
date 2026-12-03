@@ -7,7 +7,7 @@ import { MESSAGE_PRESETS } from '../src/shared/messages.ts';
 import { controls, leaderPagePath, leaderSocketPath, pageRole, producerPagePath, producerSocketPath, type Role } from '../src/shared/routes.ts';
 import { activeSong } from '../src/shared/safe-mode.ts';
 import type { SetCharts } from '../src/shared/set-manifest.ts';
-import type { ConnectionsStatus, PedalStatus } from '../src/shared/setup.ts';
+import type { ConnectionsStatus, FlagsStatus, PedalStatus } from '../src/shared/setup.ts';
 import type { Connection, ProducerSnapshot, SetList, Snapshot } from '../src/shared/snapshot.ts';
 import { Page } from '../web/src/App.tsx';
 import { CHORD_NAMES, DISPLAYS, FONT_SIZES, PARTS, VIEWS, type ChordNames, type Display, type FontSize, type Part, type View } from '../web/src/device-settings.ts';
@@ -16,6 +16,7 @@ import { ConnectionsSetup } from '../web/src/ConnectionsSetup.tsx';
 import { AUTO_LOCK_TIP } from '../web/src/AutoLockTip.tsx';
 import { CountInButton } from '../web/src/CountInButton.tsx';
 import { FadeOutButton } from '../web/src/FadeOutButton.tsx';
+import { FlagsSetup } from '../web/src/FlagsSetup.tsx';
 import { NowPlaying } from '../web/src/NowPlaying.tsx';
 import { PedalSetup } from '../web/src/PedalSetup.tsx';
 import { PlayButton } from '../web/src/PlayButton.tsx';
@@ -842,6 +843,52 @@ describe("the setup screen's connections section", () => {
     const markup = setupOf({ configPath: '/config/connections.json', config: 'invalid', problems: ['The file is not valid JSON.'], connections: [] });
 
     expect(text(markup)).toBe('Connections Connections config rejected. File: /config/connections.json The file is not valid JSON.');
+  });
+});
+
+describe("the setup screen's flags section", () => {
+  const flagsOf = (status: FlagsStatus) => renderToStaticMarkup(createElement(FlagsSetup, { status }));
+  const RELEASE = { name: 'release_sample_feature', kind: 'release', value: true, epic: 'setlist-controller#1' } as const;
+  const OPS = { name: 'ops_sample_switch', kind: 'ops', value: false } as const;
+
+  it('holds the flags section, loading the flags, after the connections and before the devices', () => {
+    for (const snapshot of [null, SNAPSHOT]) {
+      const markup = renderToStaticMarkup(createElement(Setup, { snapshot, connected: true }));
+      expect(markup).toContain('<h2 id="setup-flags">Flags</h2>');
+      expect(text(markup)).toContain('Loading the flags.');
+      expect(markup.indexOf('id="setup-connections"')).toBeLessThan(markup.indexOf('id="setup-flags"'));
+      expect(markup.indexOf('id="setup-flags"')).toBeLessThan(markup.indexOf('id="devices"'));
+    }
+  });
+
+  it('lists every flag with its name, its kind and its value, and a release flag its epic', () => {
+    const markup = flagsOf({ flags: [RELEASE, OPS], problems: [] });
+
+    expect(text(markup)).toBe('Flags release_sample_feature Release, setlist-controller#1 On ops_sample_switch Ops Off');
+    expect([...markup.matchAll(/<li class="flag (on|off)" aria-label="([^"]*)">/g)].map(([, value, name]) => `${name} ${value}`)).toEqual([
+      'release_sample_feature on',
+      'ops_sample_switch off',
+    ]);
+    expect(markup).not.toContain('flag-problems');
+  });
+
+  it('lists each problem with the features block under the flags', () => {
+    const problems = ['"release_retired_feature" in the "features" block is not a flag this server knows, so it is not used.', 'A second problem.'];
+    const markup = flagsOf({ flags: [OPS], problems });
+
+    expect(text(markup)).toBe(`Flags ops_sample_switch Ops Off ${problems.join(' ')}`.replaceAll('"', '&quot;'));
+    expect([...markup.matchAll(/<li class="flag-problem">([^<]*)<\/li>/g)].map(([, problem = '']) => problem.replaceAll('&quot;', '"'))).toEqual(problems);
+  });
+
+  it('says so when the registry holds no flag, with any problem still listed', () => {
+    expect(text(flagsOf({ flags: [], problems: [] }))).toBe('Flags No flags are defined.');
+    expect(text(flagsOf({ flags: [], problems: ['A problem.'] }))).toBe('Flags No flags are defined. A problem.');
+  });
+
+  it('sets a flag name in a monospaced face that wraps anywhere, so a long name never widens the page', () => {
+    const name: Element[] = [{ tag: 'ul', classes: ['setup-flags'] }, { tag: 'li', classes: ['flag', 'on'] }, { tag: 'code', classes: ['flag-name'] }];
+    expect(stylesheet.value(name, 'font-family')).toMatch(/monospace/);
+    expect(stylesheet.value(name, 'overflow-wrap')).toBe('anywhere');
   });
 });
 
