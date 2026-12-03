@@ -32,6 +32,19 @@ export type Natives = {
 // usage error, before it loads a native package.
 export class StartUpUsageError extends Error {}
 
+// The kinds of connection target the connections config file may name, by their key in the file.
+// Each target's epic registers its kind here, and pnpm check:config reads the files through the same
+// registry (src/check-config/main.ts). The lights need no native package, so their kind is built
+// here; the ATEM's is handed in, since it loads one.
+export function targetKinds({ atem, appSupport }: { atem: TargetKind; appSupport: string }): TargetKinds {
+  return {
+    atem,
+    eos: eosKind(),
+    // The slide timing file of the copy the server runs, the release for Production (slide-timing.ts).
+    propresenter: proPresenterKind({ statePath: join(appSupport, 'propresenter-picks.json'), slideTimingPath: resolve(import.meta.dirname, '../../config/slide-timing.json') }),
+  };
+}
+
 // Starts the server as main.ts does, from the command line's arguments, and logs where it is. The
 // caller closes what it returns.
 export async function startUp(args: string[], natives: Natives): Promise<{ server: Server; advertiser: Advertiser }> {
@@ -57,15 +70,7 @@ export async function startUp(args: string[], natives: Natives): Promise<{ serve
     );
   }
 
-  // The kinds of connection target the connections config file may name, by their key in the file.
-  // Each target's epic registers its kind here. The lights need no native package, so their kind is
-  // built here, not loaded.
-  const TARGET_KINDS: TargetKinds = {
-    atem: await natives.loadAtemKind(),
-    eos: eosKind(),
-    // The slide timing file of the copy the server runs, the release for Production (slide-timing.ts).
-    propresenter: proPresenterKind({ statePath: join(appSupport, 'propresenter-picks.json'), slideTimingPath: resolve(import.meta.dirname, '../../config/slide-timing.json') }),
-  };
+  const TARGET_KINDS = targetKinds({ atem: await natives.loadAtemKind(), appSupport });
 
   const leaderSecret = await readLeaderSecret(appSupport);
   const producerSecret = await readProducerSecret(appSupport);
