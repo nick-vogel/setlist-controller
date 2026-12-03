@@ -194,9 +194,17 @@ export function startFakeLive({
   // leaves it where that start began. The stop point is where playback last stopped, which
   // continue_playing resumes from whatever moved while stopped. A set current_song_time while stopped
   // moves neither (setlist-controller-archive#619, Live 12.4.16). Whether a jump while playing moves
-  // the start marker is unconfirmed; here it does not.
+  // the start marker is unconfirmed, nor whether a set while playing does; here neither does.
   let startMarker = position;
   let stopPoint = position;
+  // AbletonOSC acts on what it receives on Live's tick, and a set current_song_time that comes in the
+  // same tick as a jump while stopped and a start_playing after it is ignored: Live plays from the
+  // jump's locator (setlist-controller-archive#619, Live 12.4.16). The fake Live takes everything it
+  // receives in one turn of its event loop as one tick, so messages sent back to back share one. A jump
+  // while stopped opens jumpTick, and a setImmediate closes it once that turn's messages are read;
+  // startedInJumpTick is whether a start_playing has come inside it.
+  let jumpTick = false;
+  let startedInJumpTick = false;
   const listening = new Set<string>();
   // AbletonOSC sends listener updates to whoever sent it the most recent message.
   let lastSender: RemoteInfo | undefined;
@@ -281,9 +289,19 @@ export function startFakeLive({
     if (!cuePoint) return;
     if (!transport.playing) {
       moveWhileStopped(cuePoint.time);
+      openJumpTick();
       return;
     }
     pending = { target: cuePoint.time, barLine: barLineAfter(transport.position) };
+  };
+
+  const openJumpTick = () => {
+    if (jumpTick) return;
+    jumpTick = true;
+    setImmediate(() => {
+      jumpTick = false;
+      startedInJumpTick = false;
+    });
   };
 
   // While stopped, the playhead and the start marker move together, and the stop point stays.
@@ -392,17 +410,21 @@ export function startFakeLive({
       if (!transport.playing) playFrom(stopPoint);
     } else if (message.address === '/live/song/start_playing') {
       // Plays from the start marker, and while playing restarts there at once. Sends no reply.
+      if (jumpTick) startedInJumpTick = true;
       playFrom(startMarker);
     } else if (message.address === '/live/song/set/current_song_time') {
       // Moves the playhead at once and reports it, and sends no reply. While stopped it moves the
       // playhead alone: the start marker, the stop point and the loop brace stay where they were, so
       // neither start_playing nor continue_playing plays from it. While playing, right after a
-      // start_playing included, playback moves there at once, with no wait for the bar line
-      // (setlist-controller-archive#619, Live 12.4.16). Live's same-tick quirks are not modelled: a
-      // set to the beat Live already sits on right after start_playing, a set beside
-      // continue_playing, and a set across into another song's bar grid.
+      // start_playing included, playback moves there at once, with no wait for the bar line. In the
+      // tick of a jump while stopped, after the start_playing, it is ignored: not applied, not
+      // reported, and playback goes on from the jump's locator (setlist-controller-archive#619, Live
+      // 12.4.16). Live's other same-tick quirks are not modelled: a set to the beat Live already sits
+      // on right after start_playing, which Live ignores; a set beside continue_playing; and a set
+      // across into another song's bar grid before Live has switched to it, which Live quantizes.
       const [beats] = message.args;
       if (typeof beats !== 'number') return;
+      if (startedInJumpTick) return;
       change({ position: beats });
     } else if (message.address === '/live/song/stop_playing') {
       // Records the stop point, which continue_playing resumes from. Where Live leaves the playhead

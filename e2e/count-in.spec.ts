@@ -91,8 +91,9 @@ test('a press after a tap while stopped counts in to the tapped section, and eve
   await watcher.snapshot((snapshot) => snapshot.position === 40);
   await countIn(leader, 'Build My Life').click();
 
-  // Live plays the bar before the Bridge, from beat 36 in the Verse: a jump to the Verse, then the start
-  // and the set to 36 together. The fake Live's playhead stays there until the test moves it.
+  // Live plays the bar before the Bridge, from beat 36 in the Verse: a jump to the Verse, then, once
+  // Live reports it, the start and the set to 36 together. The fake Live's playhead stays there until
+  // the test moves it.
   await expect.poll(() => e2e?.rig.received(SET_TIME).map((message) => message.args)).toEqual([[36]]);
   await expect.poll(() => e2e?.rig.received(START).length).toBe(1);
   const counting = await watcher.snapshot((snapshot) => snapshot.countIn && snapshot.position === 36);

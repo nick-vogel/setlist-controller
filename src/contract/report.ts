@@ -7,6 +7,7 @@ import {
   PLAYS_FROM_LOCATOR,
   PLAYS_FROM_SET_TIME,
   PLAYS_FROM_SET_TIME_AFTER_JUMP,
+  PLAYS_FROM_SET_TIME_IN_JUMP_TICK,
   RENAME_IN_PLACE,
   RENAME_RESTORES,
   RESUMES_AT_STOP_POINT,
@@ -49,7 +50,12 @@ const BEHAVIOURS: { label: string; step: string; observation: string; fake: stri
   { label: 'A jump then start_playing plays from the locator', ...PLAYS_FROM_LOCATOR, fake: 'yes' },
   { label: 'A set current_song_time while stopped then start_playing plays from that beat', ...PLAYS_FROM_SET_TIME, fake: 'no' },
   {
-    label: 'A jump while stopped, then start_playing and set current_song_time together, plays from that beat',
+    label: 'A jump while stopped, start_playing and set current_song_time in one tick play from that beat',
+    ...PLAYS_FROM_SET_TIME_IN_JUMP_TICK,
+    fake: 'no',
+  },
+  {
+    label: 'A jump while stopped, then start_playing and set current_song_time together once Live reports the jump, plays from that beat',
     ...PLAYS_FROM_SET_TIME_AFTER_JUMP,
     fake: 'yes',
   },
@@ -61,7 +67,11 @@ const BEHAVIOURS: { label: string; step: string; observation: string; fake: stri
   { label: 'A set current_song_time while stopped leaves the loop on', ...SET_LEAVES_LOOP_ON, fake: 'yes' },
   { label: 'continue_playing after a stopped set current_song_time resumes at the stop point', ...CONTINUE_IGNORES_SET, fake: 'yes' },
   { label: 'start_playing after a stopped set current_song_time ignores the sought beat', ...START_IGNORES_SET, fake: 'yes' },
-  { label: 'A jump while stopped, then start_playing and set current_song_time in one tick, plays from the sought bar', ...PARKED_PLAYS_FROM_BAR, fake: 'yes' },
+  {
+    label: 'A jump while stopped, then in a later tick start_playing and set current_song_time together, plays from the sought bar',
+    ...PARKED_PLAYS_FROM_BAR,
+    fake: 'yes',
+  },
   { label: 'A locator renamed with cue_point/set/name keeps its index and beat, and get/cue_points reads the new name at once', ...RENAME_IN_PLACE, fake: 'yes' },
   { label: 'A second cue_point/set/name puts the first name back', ...RENAME_RESTORES, fake: 'yes' },
 ];

@@ -346,7 +346,7 @@ test('MD transport bar: single-tap Pause stops Live (while Setlist Stop still ho
 
   // While stopped on Song 1 Verse, Count in starts playback from the bar before the Verse, at 20 in 4/4 with Live's
   // count-in setting at None, which counts 1 bar, and highlights Verse. Beat 20 is in the Intro, so it jumps to the
-  // Intro's locator first, then starts Live and sets the playhead to 20 together.
+  // Intro's locator first, then, once Live reports the jump, starts Live and sets the playhead to 20 together.
   rig.live.setPosition(24);
   await watcher.snapshot((snapshot) => !snapshot.playing && snapshot.position === 24);
   const jumpsBefore = rig.received(JUMP).length;

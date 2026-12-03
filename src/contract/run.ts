@@ -1,5 +1,6 @@
 import { createSocket, type Socket } from 'node:dgram';
 import { setTimeout as delay } from 'node:timers/promises';
+import { COUNT_IN_LANDING_MS } from '../server/playback-controller.ts';
 import * as abletonosc from '../shared/abletonosc.ts';
 import { CLIP_SLOT_IS_PLAYING, CUE_POINTS, LISTENED_PROPERTIES, listenReply, METRONOME, PROBE, TRACK_DATA, TRACK_MUTE, TRACK_NAMES, TRACK_VOLUME, type OutMessage } from '../shared/abletonosc.ts';
 import { decode, encode, type OscArgument, type OscOutArgument } from '../shared/osc.ts';
@@ -67,6 +68,7 @@ export const UNOBSERVED = 'unobserved';
 export const LOCATORS = { step: 'cue-points', observation: 'locators' } as const;
 export const PLAYS_FROM_LOCATOR = { step: 'jump-then-start', observation: 'plays from the locator' } as const;
 export const PLAYS_FROM_SET_TIME = { step: 'set-time-then-start', observation: 'plays from the beat set' } as const;
+export const PLAYS_FROM_SET_TIME_IN_JUMP_TICK = { step: 'jump-start-and-set-in-one-tick', observation: 'plays from the beat set' } as const;
 export const PLAYS_FROM_SET_TIME_AFTER_JUMP = { step: 'jump-then-start-and-set', observation: 'plays from the beat set' } as const;
 export const RESUMES_AT_STOP_POINT = { step: 'continue-after-stop', observation: 'resumes at the stop point' } as const;
 export const SECOND_JUMP_REPLACES = { step: 'second-jump-replaces', observation: 'second jump replaces the waiting one' } as const;
@@ -86,6 +88,8 @@ const REPLY_TIMEOUT_MS = 2000;
 // Two bars at the test set's tempo.
 const MID_BAR_TIMEOUT_MS = 4000;
 const POLL_MS = 10;
+// Live's song time is float32, so a report on a locator may arrive a hair off it.
+const LANDING_TOLERANCE_BEATS = 1e-4;
 // How far the playhead may sit from the last report before a stop and still read "at stop point". At
 // 120 BPM a report can be a tick old and the stop can land a tick later, about 0.4 beats in all, and a
 // slow tick adds more; a playhead that went back to a locator or the start moves many beats.
@@ -278,6 +282,7 @@ const STEPS: ((run: Session) => Promise<void>)[] = [
   loopOffStep,
   jumpWhileStoppedStep,
   setTimeThenStartStep,
+  jumpStartAndSetInOneTickStep,
   jumpThenStartAndSetStep,
   jumpThenStartStep,
   clipSlotFireStep,
@@ -596,47 +601,81 @@ async function setTimeThenStartStep(run: Session): Promise<void> {
   run.send(abletonosc.startPlaying());
   run.started = true;
   await run.sleep(1000);
-  const after = run.positions(sentAt);
-  const last = after.at(-1)?.beats;
-  current.observations['playing'] = run.latestPlaying();
-  current.observations['section'] = last === undefined ? UNOBSERVED : sectionAt(last);
-  // Every playhead report after the sends is in the bar from the beat set: it played from there, not
-  // from the Verse's locator or from where the playhead stood before.
-  current.observations[PLAYS_FROM_SET_TIME.observation] =
-    after.length === 0
-      ? UNOBSERVED
-      : yesNo(run.latestPlaying() === 'yes' && after.every(({ beats }) => beats >= SET_TIME_BEATS && beats < SET_TIME_BEATS + BEATS_PER_BAR));
+  observePlaysFromSetTime(run, current, sentAt, PLAYS_FROM_SET_TIME.observation);
   run.send(abletonosc.stopPlaying());
   await run.sleep(SETTLE_MS);
 }
 
-// The controller's count-in while stopped: a jump to the locator of the section that holds the bar its
-// count starts on, which moves Live's start marker there, then start_playing and a set
+// Records whether Live plays, the section of its last playhead report since sentAt, and under the
+// observation given, whether every playhead report since sentAt is in the bar from the beat set: it
+// played from there, not from the Verse's locator or from where the playhead stood before.
+function observePlaysFromSetTime(run: Session, current: StepRecord, sentAt: number, observation: string) {
+  const after = run.positions(sentAt);
+  const last = after.at(-1)?.beats;
+  current.observations['playing'] = run.latestPlaying();
+  current.observations['section'] = last === undefined ? UNOBSERVED : sectionAt(last);
+  current.observations[observation] =
+    after.length === 0
+      ? UNOBSERVED
+      : yesNo(run.latestPlaying() === 'yes' && after.every(({ beats }) => beats >= SET_TIME_BEATS && beats < SET_TIME_BEATS + BEATS_PER_BAR));
+}
+
+// Moves Live's start marker to the Chorus's locator, away from the Verse's, so the jump to the Verse
+// that follows is a move Live reports.
+async function parkOnChorus(run: Session) {
+  run.send(abletonosc.jump(CUE.chorus));
+  await run.sleep(SETTLE_MS);
+}
+
+// Live's same-tick trap: a jump to the Verse's locator while stopped, start_playing and a set
+// current_song_time to bar 2 of the Verse, back to back, all in one AbletonOSC tick. Real Live applies
+// the jump and ignores the set, and plays from the locator (setlist-controller-archive#619, Live
+// 12.4.16), as the fake Live models it. Live is stopped from the step before, and stops again after.
+async function jumpStartAndSetInOneTickStep(run: Session): Promise<void> {
+  const current = run.begin(
+    PLAYS_FROM_SET_TIME_IN_JUMP_TICK.step,
+    'Jump to Verse while stopped, start playing and move the playhead to bar 2 of the Verse, all in one tick',
+  );
+  await parkOnChorus(run);
+  const sentAt = run.now();
+  run.send(abletonosc.jump(CUE.verse));
+  run.send(abletonosc.startPlaying());
+  run.send(abletonosc.setSongTime(SET_TIME_BEATS));
+  run.started = true;
+  await run.sleep(1000);
+  observePlaysFromSetTime(run, current, sentAt, PLAYS_FROM_SET_TIME_IN_JUMP_TICK.observation);
+  run.send(abletonosc.stopPlaying());
+  await run.sleep(SETTLE_MS);
+}
+
+// The controller's count-in while stopped, as it sends it: a jump to the locator of the section that
+// holds the bar its count starts on, which moves Live's start marker there, then, once Live reports
+// the playhead on that locator or COUNT_IN_LANDING_MS passes with no report, start_playing and a set
 // current_song_time to that bar back to back, with nothing between them, so Live plays from the bar
-// (setlist-controller#97). Live is stopped from the step before, and stops again after, so the next
-// step starts from stopped as it did.
+// (setlist-controller#97). The jump to the Chorus first makes the jump to the Verse a move Live
+// reports. Live is stopped from the step before, and stops again after, so the next step starts from
+// stopped as it did.
 async function jumpThenStartAndSetStep(run: Session): Promise<void> {
   const current = run.begin(
     PLAYS_FROM_SET_TIME_AFTER_JUMP.step,
-    'Jump to Verse while stopped, then start playing and move the playhead to bar 2 of the Verse together',
+    'Jump to Verse while stopped, then, once Live reports it, start playing and move the playhead to bar 2 of the Verse together',
   );
+  await parkOnChorus(run);
+  const jumpedAt = run.now();
   run.send(abletonosc.jump(CUE.verse));
-  await run.sleep(SETTLE_MS);
+  const verse = cueTime(CUE.verse);
+  const reported = await run.waitFor(
+    () => run.positions(jumpedAt).some(({ beats }) => Math.abs(beats - verse) < LANDING_TOLERANCE_BEATS),
+    COUNT_IN_LANDING_MS,
+  );
+  // Whether the start went on Live's report of the jump, or on the bound with none.
+  current.observations['landing reported'] = yesNo(reported);
   const sentAt = run.now();
   run.send(abletonosc.startPlaying());
   run.send(abletonosc.setSongTime(SET_TIME_BEATS));
   run.started = true;
   await run.sleep(1000);
-  const after = run.positions(sentAt);
-  const last = after.at(-1)?.beats;
-  current.observations['playing'] = run.latestPlaying();
-  current.observations['section'] = last === undefined ? UNOBSERVED : sectionAt(last);
-  // Every playhead report after the sends is in the bar from the beat set, as set-time-then-start
-  // judges it.
-  current.observations[PLAYS_FROM_SET_TIME_AFTER_JUMP.observation] =
-    after.length === 0
-      ? UNOBSERVED
-      : yesNo(run.latestPlaying() === 'yes' && after.every(({ beats }) => beats >= SET_TIME_BEATS && beats < SET_TIME_BEATS + BEATS_PER_BAR));
+  observePlaysFromSetTime(run, current, sentAt, PLAYS_FROM_SET_TIME_AFTER_JUMP.observation);
   run.send(abletonosc.stopPlaying());
   await run.sleep(SETTLE_MS);
 }

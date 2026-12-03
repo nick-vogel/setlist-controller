@@ -1,0 +1,16 @@
+{
+  "targets": {
+    "propresenter": {
+      "host": "127.0.0.1"
+    },
+    "eos": {
+      "host": "127.0.0.1",
+      "cueList": 1
+    },
+    "atem": {
+      "host": "192.168.10.240",
+      "pro": 2,
+      "camera": 1
+    }
+  }
+}
