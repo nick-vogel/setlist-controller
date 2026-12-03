@@ -66,6 +66,7 @@ export const UNOBSERVED = 'unobserved';
 export const LOCATORS = { step: 'cue-points', observation: 'locators' } as const;
 export const PLAYS_FROM_LOCATOR = { step: 'jump-then-start', observation: 'plays from the locator' } as const;
 export const PLAYS_FROM_SET_TIME = { step: 'set-time-then-start', observation: 'plays from the beat set' } as const;
+export const PLAYS_FROM_SET_TIME_AFTER_JUMP = { step: 'jump-then-start-and-set', observation: 'plays from the beat set' } as const;
 export const RESUMES_AT_STOP_POINT = { step: 'continue-after-stop', observation: 'resumes at the stop point' } as const;
 export const SECOND_JUMP_REPLACES = { step: 'second-jump-replaces', observation: 'second jump replaces the waiting one' } as const;
 export const PLAYHEAD_AFTER_STOP = { step: 'stop', observation: 'playhead after stop' } as const;
@@ -262,6 +263,7 @@ const STEPS: ((run: Session) => Promise<void>)[] = [
   loopOffStep,
   jumpWhileStoppedStep,
   setTimeThenStartStep,
+  jumpThenStartAndSetStep,
   jumpThenStartStep,
   clipSlotFireStep,
   continueAfterStopStep,
@@ -522,10 +524,11 @@ async function jumpWhileStoppedStep(run: Session): Promise<void> {
   current.observations['playing'] = run.latestPlaying();
 }
 
-// The controller's count-in while stopped: a move of the playhead to the bar its count starts on,
-// which is no locator, then start_playing, back to back. The move while stopped moves Live's start
-// marker, as a jump does, which start_playing plays from. Live stops again after, so the next step
-// starts from stopped as it did.
+// Whether a move of the playhead while stopped moves Live's start marker, as a jump does: a set
+// current_song_time to bar 2 of the Verse while stopped, then start_playing, back to back. Real Live
+// says it does not (setlist-controller-archive#619, Live 12.4.16): the set moves the playhead alone,
+// and start_playing plays from the Verse's locator, where the step before left the start marker. Live
+// stops again after, so the next step starts from stopped as it did.
 const SET_TIME_BEATS = 20;
 
 async function setTimeThenStartStep(run: Session): Promise<void> {
@@ -542,6 +545,37 @@ async function setTimeThenStartStep(run: Session): Promise<void> {
   // Every playhead report after the sends is in the bar from the beat set: it played from there, not
   // from the Verse's locator or from where the playhead stood before.
   current.observations[PLAYS_FROM_SET_TIME.observation] =
+    after.length === 0
+      ? UNOBSERVED
+      : yesNo(run.latestPlaying() === 'yes' && after.every(({ beats }) => beats >= SET_TIME_BEATS && beats < SET_TIME_BEATS + BEATS_PER_BAR));
+  run.send(abletonosc.stopPlaying());
+  await run.sleep(SETTLE_MS);
+}
+
+// The controller's count-in while stopped: a jump to the locator of the section that holds the bar its
+// count starts on, which moves Live's start marker there, then start_playing and a set
+// current_song_time to that bar back to back, with nothing between them, so Live plays from the bar
+// (setlist-controller#97). Live is stopped from the step before, and stops again after, so the next
+// step starts from stopped as it did.
+async function jumpThenStartAndSetStep(run: Session): Promise<void> {
+  const current = run.begin(
+    PLAYS_FROM_SET_TIME_AFTER_JUMP.step,
+    'Jump to Verse while stopped, then start playing and move the playhead to bar 2 of the Verse together',
+  );
+  run.send(abletonosc.jump(CUE.verse));
+  await run.sleep(SETTLE_MS);
+  const sentAt = run.now();
+  run.send(abletonosc.startPlaying());
+  run.send(abletonosc.setSongTime(SET_TIME_BEATS));
+  run.started = true;
+  await run.sleep(1000);
+  const after = run.positions(sentAt);
+  const last = after.at(-1)?.beats;
+  current.observations['playing'] = run.latestPlaying();
+  current.observations['section'] = last === undefined ? UNOBSERVED : sectionAt(last);
+  // Every playhead report after the sends is in the bar from the beat set, as set-time-then-start
+  // judges it.
+  current.observations[PLAYS_FROM_SET_TIME_AFTER_JUMP.observation] =
     after.length === 0
       ? UNOBSERVED
       : yesNo(run.latestPlaying() === 'yes' && after.every(({ beats }) => beats >= SET_TIME_BEATS && beats < SET_TIME_BEATS + BEATS_PER_BAR));

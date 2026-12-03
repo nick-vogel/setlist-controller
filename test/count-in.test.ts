@@ -31,6 +31,7 @@ const BRIDGE = 3;
 const PAD = 4;
 const COUNT_OFF_CUE = 0;
 const INTRO_CUE = 1;
+const VERSE_CUE = 2;
 const BRIDGE_CUE = 3;
 // Song 2's Verse, the cue a barrier jumps to.
 const SONG_2_VERSE_CUE = 7;
@@ -114,7 +115,10 @@ async function liveHasJumps(count: number) {
 }
 
 describe('count in from stopped', () => {
-  it('moves Live to the bar before the target and starts it, with no jump, and shows every client the target as a count-in', async () => {
+  // A set of the playhead while stopped moves neither Live's start marker nor what start_playing plays
+  // from (setlist-controller-archive#619, Live 12.4.16). The jump to the Verse moves the start marker,
+  // and the set straight after start_playing moves the start into the count.
+  it("jumps to the section the count starts in, then starts Live and moves it to the count's first bar together, and shows every client the target as a count-in", async () => {
     rig = await startRig(SET, { playing: false, position: 40 });
     const viewer = await rig.connectViewer();
     const producer = await rig.connectProducer();
@@ -126,8 +130,9 @@ describe('count in from stopped', () => {
     // Live's count-in setting is None, which counts 1 bar: from beat 36, in the Verse.
     await vi.waitFor(() =>
       expect(transport()).toEqual([
-        { address: SET_TIME, args: [36], types: 'f' },
+        { address: JUMP, args: [VERSE_CUE], types: 'i' },
         { address: START, args: [], types: '' },
+        { address: SET_TIME, args: [36], types: 'f' },
       ]),
     );
     for (const client of [leader, producer, viewer]) {
@@ -135,16 +140,29 @@ describe('count in from stopped', () => {
       expect(shown.jump).toEqual({ song: 1, section: BRIDGE });
       expect(shown.countIn).toBe(true);
     }
+
+    // Live plays from the count's first bar, and playback carries it onto the Bridge with no further
+    // jump.
+    const counting = await viewer.snapshot((snapshot) => at(36)(snapshot) && snapshot.playing);
+    expect(counting).toMatchObject({ countIn: true, jump: { song: 1, section: BRIDGE } });
+    rig.live.advance(5 * BEAT_MS);
+    const landed = await viewer.snapshot(at(41));
+    expect(landed.now?.section).toBe(BRIDGE);
+    expect(landed).toMatchObject({ countIn: false, jump: null });
+    await rig.advanceConnected(PROBE_INTERVAL_MS);
+    expect(rig.received(JUMP).map((message) => message.args)).toEqual([[VERSE_CUE]]);
   });
 });
 
 describe("the count's length", () => {
+  // Every count starts in the Verse, so the count-in jumps to its locator first. 4 Bars starts on that
+  // locator, where start_playing plays from, so no set follows.
   it.each([
-    { setting: 'None', countInDuration: 0, from: 36 },
-    { setting: '1 Bar', countInDuration: 1, from: 36 },
-    { setting: '2 Bars', countInDuration: 2, from: 32 },
-    { setting: '4 Bars', countInDuration: 3, from: 24 },
-  ])("is Live's count-in setting, $setting, counted back from the Bridge", async ({ countInDuration, from }) => {
+    { setting: 'None', countInDuration: 0, set: [{ address: SET_TIME, args: [36], types: 'f' }] },
+    { setting: '1 Bar', countInDuration: 1, set: [{ address: SET_TIME, args: [36], types: 'f' }] },
+    { setting: '2 Bars', countInDuration: 2, set: [{ address: SET_TIME, args: [32], types: 'f' }] },
+    { setting: '4 Bars', countInDuration: 3, set: [] },
+  ])("is Live's count-in setting, $setting, counted back from the Bridge", async ({ countInDuration, set }) => {
     rig = await startRig(SET, { playing: false, position: 40, countInDuration });
     const leader = await rig.connectLeader();
     await leader.snapshot(at(40));
@@ -153,10 +171,7 @@ describe("the count's length", () => {
     leader.send(countIn(BRIDGE));
 
     await vi.waitFor(() =>
-      expect(transport()).toEqual([
-        { address: SET_TIME, args: [from], types: 'f' },
-        { address: START, args: [], types: '' },
-      ]),
+      expect(transport()).toEqual([{ address: JUMP, args: [VERSE_CUE], types: 'i' }, { address: START, args: [], types: '' }, ...set]),
     );
   });
 
@@ -184,14 +199,17 @@ describe("the count's start", () => {
 
     leader.send(countIn(2));
 
-    await vi.waitFor(() => expect(rig?.received(SET_TIME).map((message) => message.args)).toEqual([[0]]));
+    // The count starts on the Count Off's locator, so the jump there is the whole move.
+    await vi.waitFor(() => expect(rig?.received(JUMP).map((message) => message.args)).toEqual([[COUNT_OFF_CUE]]));
+    expect(rig.received(SET_TIME)).toEqual([]);
     const counting = await viewer.snapshot((snapshot) => at(0)(snapshot) && snapshot.playing);
     expect(counting).toMatchObject({ countIn: true, jump: { song: 1, section: 2 } });
     expect(counting.now?.section).toBe(COUNT_OFF);
   });
 
   // 4 bars before song 2's Verse would be beat 12, inside song 1. The count starts on song 2's Count
-  // Off instead, on song 1's End.
+  // Off instead, on song 1's End, and the count-in jumps to song 2's Count Off locator, not song 1's
+  // End on the same beat.
   it("never starts inside the song before, when the song's Count Off sits on that song's End", async () => {
     rig = await startRig(CLAMP_OVERLAP_SET, { playing: false, position: 36, countInDuration: 3 });
     const viewer = await rig.connectViewer();
@@ -201,7 +219,8 @@ describe("the count's start", () => {
 
     leader.send({ kind: 'count-in', song: 2, section: 2 });
 
-    await vi.waitFor(() => expect(rig?.received(SET_TIME).map((message) => message.args)).toEqual([[16]]));
+    await vi.waitFor(() => expect(rig?.received(JUMP).map((message) => message.args)).toEqual([[2]]));
+    expect(rig.received(SET_TIME)).toEqual([]);
     const counting = await viewer.snapshot((snapshot) => at(16)(snapshot) && snapshot.playing);
     expect(counting).toMatchObject({ countIn: true, jump: { song: 2, section: 2 } });
     expect(counting.now).toMatchObject({ song: 2, section: 0 });
@@ -220,7 +239,9 @@ describe("the count's start", () => {
 
     leader.send({ kind: 'count-in', song: 2, section: 2 });
 
+    // The count starts in song 2's Intro, on beat 39.
     await vi.waitFor(() => expect(rig?.received(SET_TIME).map((message) => message.args)).toEqual([[45]]));
+    expect(rig.received(JUMP).map((message) => message.args)).toEqual([[5]]);
     const counting = await viewer.snapshot((snapshot) => at(45)(snapshot) && snapshot.playing);
     expect(counting).toMatchObject({ countIn: true, jump: { song: 2, section: 2 } });
   });
@@ -230,7 +251,7 @@ describe('the landing', () => {
   it.each([
     { meter: '4/4', set: SET, signature: { numerator: 4, denominator: 4 }, bar: 4, bridge: 40, bridgeBars: 2, verse: 2 },
     { meter: '6/8', set: SIX_EIGHT_SET, signature: { numerator: 6, denominator: 8 }, bar: 3, bridge: 30, bridgeBars: 4, verse: 2 },
-  ])('Live plays the 2 bars before the target and lands on its downbeat by playback, with no jump, in $meter', async ({ set, signature, bar, bridge, bridgeBars, verse }) => {
+  ])("Live plays the 2 bars before the target and lands on its downbeat by playback, with no jump past the count-in's own, in $meter", async ({ set, signature, bar, bridge, bridgeBars, verse }) => {
     rig = await startRig(set, { playing: false, position: bridge, signature, countInDuration: 2 });
     const viewer = await rig.connectViewer();
     const leader = await rig.connectLeader();
@@ -252,7 +273,7 @@ describe('the landing', () => {
     }
     // The probe goes to Live after anything the server sent on those reports.
     await rig.advanceConnected(PROBE_INTERVAL_MS);
-    expect(rig.received(JUMP)).toEqual([]);
+    expect(rig.received(JUMP).map((message) => message.args)).toEqual([[VERSE_CUE]]);
 
     // Across the Bridge's downbeat by a beat, and on from there.
     rig.live.advance((bar / 2 + 1) * BEAT_MS);
@@ -264,7 +285,7 @@ describe('the landing', () => {
     rig.live.advance(BEAT_MS);
     expect((await viewer.snapshot(at(bridge + 2))).now?.section).toBe(BRIDGE);
     await rig.advanceConnected(PROBE_INTERVAL_MS);
-    expect(rig.received(JUMP)).toEqual([]);
+    expect(rig.received(JUMP).map((message) => message.args)).toEqual([[VERSE_CUE]]);
   });
 
   it("lands on the first report inside the target when none came in the count's last bar", async () => {
@@ -281,7 +302,7 @@ describe('the landing', () => {
     expect(landed.now?.section).toBe(BRIDGE);
     expect(landed).toMatchObject({ countIn: false, jump: null });
     await rig.advanceConnected(PROBE_INTERVAL_MS);
-    expect(rig.received(JUMP)).toEqual([]);
+    expect(rig.received(JUMP).map((message) => message.args)).toEqual([[VERSE_CUE]]);
   });
 });
 
@@ -303,7 +324,8 @@ describe("the jump to a target the leader moved the count-in to", () => {
     leader.send({ kind: 'jump', song: 1, section: INTRO });
     await viewer.snapshot((snapshot) => snapshot.countIn && snapshot.jump?.section === INTRO);
     await rig.advanceConnected(PROBE_INTERVAL_MS);
-    expect(rig.received(JUMP)).toEqual([]);
+    // The count-in's own jump to the Verse, which holds the count, and none to the Intro yet.
+    expect(rig.received(JUMP).map((message) => message.args)).toEqual([[VERSE_CUE]]);
     return { rig, viewer };
   }
 
@@ -313,9 +335,9 @@ describe("the jump to a target the leader moved the count-in to", () => {
     // No report across the whole of the count's last bar: the next one is half a beat into the Bridge.
     rig.live.advance(5 * BEAT_MS);
     const late = await viewer.snapshot(at(40.5));
-    await liveHasJumps(1);
+    await liveHasJumps(2);
     expect(late).toMatchObject({ countIn: true, jump: { song: 1, section: INTRO } });
-    expect(rig.received(JUMP).map((message) => message.args)).toEqual([[INTRO_CUE]]);
+    expect(rig.received(JUMP).map((message) => message.args)).toEqual([[VERSE_CUE], [INTRO_CUE]]);
 
     // Live makes it on the bar line at beat 44, and plays on in the Intro.
     rig.live.advance(4 * BEAT_MS);
@@ -331,10 +353,10 @@ describe("the jump to a target the leader moved the count-in to", () => {
 
     rig.live.advance(8.375 * BEAT_MS);
     const short = await viewer.snapshot(at(43.875));
-    await liveHasJumps(1);
+    await liveHasJumps(2);
 
     expect(short).toMatchObject({ countIn: true, jump: { song: 1, section: INTRO } });
-    expect(rig.received(JUMP).map((message) => message.args)).toEqual([[INTRO_CUE]]);
+    expect(rig.received(JUMP).map((message) => message.args)).toEqual([[VERSE_CUE], [INTRO_CUE]]);
   });
 
   // A first report an eighth of a beat past the bar after the count, in the Bridge, is the playhead
@@ -347,11 +369,12 @@ describe("the jump to a target the leader moved the count-in to", () => {
     await rig.advanceConnected(PROBE_INTERVAL_MS);
 
     expect(past).toMatchObject({ countIn: false, jump: null });
-    expect(rig.received(JUMP)).toEqual([]);
+    expect(rig.received(JUMP).map((message) => message.args)).toEqual([[VERSE_CUE]]);
   });
 
-  // The move to the count's start is lost, and no report has come yet to tell. A tap to a new target
-  // in that gap sends no jump at once from the stale stopped position, which would cut the count.
+  // The set to the count's start is lost, and no report has come yet to tell: Live plays on from the
+  // Verse's locator, where the count-in's jump left the playhead. A tap to a new target in that gap
+  // sends no jump at once from the stale position, which would cut the count.
   it("is not sent for a target tapped before the first report after a lost move to the count's start", async () => {
     rig = await startRig(SET, { playing: false, position: 48 });
     const viewer = await rig.connectViewer();
@@ -365,7 +388,8 @@ describe("the jump to a target the leader moved the count-in to", () => {
     leader.send({ kind: 'jump', song: 1, section: 2 });
     await rig.advanceConnected(PROBE_INTERVAL_MS);
 
-    expect(rig.received(JUMP).map((message) => message.args)).not.toContainEqual([2]);
+    // The count-in's own jump to the Verse, and none for the tap on it.
+    expect(rig.received(JUMP).map((message) => message.args)).toEqual([[VERSE_CUE]]);
   });
 });
 
@@ -385,7 +409,7 @@ describe('a count-in the playhead is moved out of', () => {
     await rig.advanceConnected(PROBE_INTERVAL_MS);
 
     expect(moved).toMatchObject({ countIn: false, jump: null });
-    expect(rig.received(JUMP)).toEqual([]);
+    expect(rig.received(JUMP).map((message) => message.args)).toEqual([[VERSE_CUE]]);
   });
 
   it('ends once the playhead is moved to before the count, into its own Count Off, during the count', async () => {
@@ -414,7 +438,8 @@ describe('a count-in the playhead is moved out of', () => {
 
     expect(moved).toMatchObject({ countIn: false, jump: null });
     expect(later).toMatchObject({ countIn: false, jump: null });
-    expect(rig.received(JUMP)).toEqual([]);
+    // The count-in's own jump to song 2's Intro, which holds the count.
+    expect(rig.received(JUMP).map((message) => message.args)).toEqual([[3]]);
   });
 });
 
@@ -642,7 +667,7 @@ describe('the lost-jump timer', () => {
     await viewer.snapshot((snapshot) => snapshot.playing);
     await leader.flush();
     expect(viewer.received.at(-1)).toMatchObject({ playing: true, countIn: false, jump: null });
-    expect(rig.received(JUMP)).toEqual([]);
+    expect(rig.received(JUMP).map((message) => message.args)).toEqual([[VERSE_CUE]]);
     expect(rig.received(SET_TIME).map((message) => message.args)).toEqual([[36]]);
   });
 });
@@ -730,16 +755,17 @@ describe('a count-in that ends before it lands', () => {
 
 });
 
-// AbletonOSC takes the move to the count's start over UDP, so it can be lost while start_playing
-// still reaches Live, which then plays on from its start marker, where it was stopped. A report
-// outside the count while Live plays, before any report in the count, is proof of that, and ends the
-// count-in, so the mark comes down and the stop at End still fires.
+// AbletonOSC takes the set of the playhead to the count's start over UDP, so it can be lost while the
+// jump and start_playing still reach Live, which then plays on from the Verse's locator, where the
+// count-in's jump moved its start marker. A report past that landing while Live plays, before any
+// report in the count, is proof of that, and ends the count-in, so the mark comes down and the stop at
+// End still fires.
 describe("a count-in whose move to the count's start is lost", () => {
   it.each([
     { what: 'stopped before the target, on the Verse', from: 24 },
     { what: 'stopped on the target, the Bridge', from: 40 },
     { what: 'stopped after the target, on the Pad', from: 48 },
-  ])('ends on the first report outside the count, and Live stops at End, $what', async ({ from }) => {
+  ])('ends on the first report past the landing, and Live stops at End, $what', async ({ from }) => {
     rig = await startRig(SET, { playing: false, position: from });
     const viewer = await rig.connectViewer();
     const leader = await rig.connectLeader();
@@ -749,17 +775,17 @@ describe("a count-in whose move to the count's start is lost", () => {
 
     rig.live.loseNext(SET_TIME);
     leader.send(countIn(BRIDGE));
-    await viewer.snapshot((snapshot) => snapshot.playing && snapshot.countIn);
+    await viewer.snapshot((snapshot) => at(24)(snapshot) && snapshot.playing && snapshot.countIn);
     await vi.waitFor(() => expect(rig?.live.lost.filter(({ address }) => address === SET_TIME)).toHaveLength(1));
 
     rig.live.advance(2 * BEAT_MS);
-    const ended = await viewer.snapshot(at(from + 2));
+    const ended = await viewer.snapshot(at(26));
     expect(ended.jump).toBeNull();
     expect(ended.countIn).toBe(false);
 
     // Two beats at a time, less than a bar, as playback reports it, on to song 1's End at 56. Plain
     // playback into the Bridge is no landing, so nothing waits and no page reads a count-in.
-    for (let beats = from + 4; beats < 56; beats += 2) {
+    for (let beats = 28; beats < 56; beats += 2) {
       rig.live.advance(2 * BEAT_MS);
       const shown = await viewer.snapshot(at(beats));
       expect(shown.jump).toBeNull();
@@ -769,12 +795,48 @@ describe("a count-in whose move to the count's start is lost", () => {
     rig.live.advance(2 * BEAT_MS);
     await vi.waitFor(() => expect(rig?.received(STOP)).toHaveLength(1));
     await viewer.snapshot((snapshot) => at(56)(snapshot) && !snapshot.playing);
+    expect(rig.received(JUMP).map((message) => message.args)).toEqual([[VERSE_CUE]]);
+  });
+});
+
+// The count-in's jump while stopped is lost too, as a UDP datagram may be. Live's start marker stays
+// where its last start began, the Intro here, and start_playing plays from there. The fake Live
+// reports that move before the start, so the server still has Live stopped when it comes, which is no
+// proof. The set straight after the start moves Live into the count, and the count lands on the
+// target by playback.
+describe("a count-in whose jump to the count's section is lost", () => {
+  it('plays the count from the set, lands on the target by playback, and leaves nothing waiting', async () => {
+    rig = await startRig(SET, { playing: true, position: 8 });
+    const viewer = await rig.connectViewer();
+    const leader = await rig.connectLeader();
+    await leader.snapshot(at(8));
+    // Live played from the Intro and stopped on the Pad, so its start marker is the Intro's locator.
+    rig.live.advance(40 * BEAT_MS);
+    await viewer.snapshot(at(48));
+    rig.live.setPlaying(false);
+    await viewer.snapshot((snapshot) => at(48)(snapshot) && !snapshot.playing);
+
+    rig.live.loseNext(JUMP);
+    leader.send(countIn(BRIDGE));
+    await vi.waitFor(() => expect(rig?.live.lost.map(({ address }) => address)).toEqual([JUMP]));
+    const counting = await viewer.snapshot((snapshot) => at(36)(snapshot) && snapshot.playing);
+    expect(counting).toMatchObject({ countIn: true, jump: { song: 1, section: BRIDGE } });
+
+    rig.live.advance(5 * BEAT_MS);
+    const landed = await viewer.snapshot(at(41));
+    expect(landed.now?.section).toBe(BRIDGE);
+    expect(landed).toMatchObject({ countIn: false, jump: null });
+    await rig.advanceConnected(PROBE_INTERVAL_MS);
+    await leader.flush();
+    expect(viewer.received.at(-1)).toMatchObject({ countIn: false, jump: null });
+    expect(rig.received(JUMP)).toEqual([]);
   });
 });
 
 // A tap while stopped moves Live at once, and the report of the move can still be on its way when
 // Count in is pressed. That report reaches the server while it still has Live stopped, so it is no
-// proof the move to the count's start was lost: Live is counting.
+// proof a move to the count's start was lost: Live is counting. The count-in's own jump to the Verse,
+// which holds its count, follows the tap's.
 describe('a count-in pressed while the report of a tap is still on its way', () => {
   it.each([
     { what: "song 1's Verse", tap: { song: 1, section: 2 }, cue: 2 },
@@ -804,12 +866,13 @@ describe('a count-in pressed while the report of a tap is still on its way', () 
     const landed = await viewer.snapshot(at(41));
     expect(landed.now?.section).toBe(BRIDGE);
     expect(landed).toMatchObject({ countIn: false, jump: null });
-    expect(rig.received(JUMP).map((message) => message.args)).toEqual([[cue]]);
+    expect(rig.received(JUMP).map((message) => message.args)).toEqual([[cue], [VERSE_CUE]]);
   });
 
   // Live stopped on the Bridge. Tap the Verse, tap the Bridge again, and press Count in to the Bridge,
-  // all within one report round trip. The replies arrive 24, 40, 36, and the stale one of the tap back
-  // to the Bridge moves the playhead forward into the count-in's own target.
+  // all within one report round trip. The replies arrive 24, 40, 24 for the count-in's jump, and 36,
+  // and the stale one of the tap back to the Bridge moves the playhead forward into the count-in's own
+  // target.
   it('holds a count-in whose target is the section a stale tap report moves the playhead forward into', async () => {
     rig = await startRig(SET, { playing: false, position: 40 });
     const viewer = await rig.connectViewer();
@@ -823,7 +886,7 @@ describe('a count-in pressed while the report of a tap is still on its way', () 
     await vi.waitFor(() => expect(rig?.received(JUMP).map((message) => message.args)).toEqual([[2], [BRIDGE_CUE]]));
     leader.send(countIn(BRIDGE));
     await vi.waitFor(() => expect(rig?.received(SET_TIME).map((message) => message.args)).toEqual([[36]]));
-    expect(rig.received(JUMP).map((message) => message.args)).toEqual([[2], [BRIDGE_CUE]]);
+    expect(rig.received(JUMP).map((message) => message.args)).toEqual([[2], [BRIDGE_CUE], [VERSE_CUE]]);
 
     rig.live.releaseReplies();
     const counting = await viewer.snapshot((snapshot) => at(36)(snapshot) && snapshot.playing);
@@ -831,7 +894,7 @@ describe('a count-in pressed while the report of a tap is still on its way', () 
   });
 
   // The backward form. Live stopped on the Bridge. Tap the Pad, tap the Bridge again, and press Count
-  // in to the Bridge. The replies arrive 48, 40, 36.
+  // in to the Bridge. The replies arrive 48, 40, 24 for the count-in's jump, and 36.
   it('holds a count-in whose target a stale tap report moves the playhead back into from later', async () => {
     rig = await startRig(SET, { playing: false, position: 40 });
     const viewer = await rig.connectViewer();
@@ -845,7 +908,7 @@ describe('a count-in pressed while the report of a tap is still on its way', () 
     await vi.waitFor(() => expect(rig?.received(JUMP).map((message) => message.args)).toEqual([[4], [BRIDGE_CUE]]));
     leader.send(countIn(BRIDGE));
     await vi.waitFor(() => expect(rig?.received(SET_TIME).map((message) => message.args)).toEqual([[36]]));
-    expect(rig.received(JUMP).map((message) => message.args)).toEqual([[4], [BRIDGE_CUE]]);
+    expect(rig.received(JUMP).map((message) => message.args)).toEqual([[4], [BRIDGE_CUE], [VERSE_CUE]]);
 
     rig.live.releaseReplies();
     const counting = await viewer.snapshot((snapshot) => at(36)(snapshot) && snapshot.playing);

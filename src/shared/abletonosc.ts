@@ -67,10 +67,11 @@ export const startPlaying = (): OutMessage => ({ address: '/live/song/start_play
 
 export const stopPlaying = (): OutMessage => ({ address: '/live/song/stop_playing', args: [] });
 
-// Moves the playhead to that beat, a float, which need not be a locator. While stopped it moves the
-// start marker too, as a jump does, so start_playing plays from it. Sends no reply; the playhead's
-// listener reports the move.
-export const setSongTime = (beats: number): OutMessage => ({ address: '/live/song/set/current_song_time', args: [beats] });
+// Moves Live's playhead to the beat, a float, and sends no reply; the playhead listener reports it.
+// While stopped it moves the playhead alone: neither start_playing nor continue_playing plays from it,
+// and an arrangement loop stays on. Sent straight after start_playing, in the same tick, it moves the
+// start to the beat (setlist-controller-archive#619, Live 12.4.16).
+export const setSongTime = (beat: number): OutMessage => ({ address: '/live/song/set/current_song_time', args: [beat] });
 
 // AbletonOSC sets each property to its argument as python-osc decodes it. The brace takes floats in
 // beats. Live's loop is a bool, which takes a Python int but not a float, so 1 and 0 go out as

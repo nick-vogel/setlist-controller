@@ -390,10 +390,11 @@ describe('the lights armed', () => {
 
     // A count-in to song 2's Chorus starts Live on the bar before it, 84, in Verse 1, and a tap on
     // Verse 1 moves the held count-in onto it, the section after the Count Off. The count is in its
-    // last bar, so the jump to Verse 1 goes at once, and Live makes it where the count ends, 88.
+    // last bar, so the jump to Verse 1 goes at once, after the count-in's own jump to Verse 1, and Live
+    // makes it where the count ends, 88.
     await lead(countIn(2, 2), (snapshot) => snapshot.playing && near(snapshot.position, 84));
     await lead({ kind: 'jump', song: 2, section: 1 }, (snapshot) => snapshot.jump?.song === 2 && snapshot.jump.section === 1);
-    await vi.waitFor(() => expect(rig!.received(JUMP)).toHaveLength(1));
+    await vi.waitFor(() => expect(rig!.received(JUMP)).toHaveLength(2));
     await play(2, 86);
     expect(await firesSoFar(fake, press)).toEqual([]);
     await play(3, 73);
@@ -412,7 +413,8 @@ describe('the lights armed', () => {
     await play(3, 89);
 
     expect(await firesSoFar(fake, press)).toEqual([]);
-    expect(rig!.received(JUMP)).toEqual([]);
+    // The count-in's own jump to song 2's Verse 1, where its count starts, and none to the Chorus.
+    expect(rig!.received(JUMP).map((message) => message.args)).toEqual([[6]]);
   });
 
   it.each([

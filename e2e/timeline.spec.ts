@@ -340,12 +340,15 @@ test('MD transport bar: single-tap Pause stops Live (while Setlist Stop still ho
   await expect(transport.getByRole('button', { name: 'Pause' })).toBeDisabled();
 
   // While stopped on Song 1 Verse, Count in starts playback from the bar before the Verse, at 20 in 4/4 with Live's
-  // count-in setting at None, which counts 1 bar, and highlights Verse.
+  // count-in setting at None, which counts 1 bar, and highlights Verse. Beat 20 is in the Intro, so it jumps to the
+  // Intro's locator first, then starts Live and sets the playhead to 20 together.
   rig.live.setPosition(24);
   await watcher.snapshot((snapshot) => !snapshot.playing && snapshot.position === 24);
+  const jumpsBefore = rig.received(JUMP).length;
   await transport.getByRole('button', { name: 'Count in' }).click();
   await expect.poll(() => rig.received(SET_TIME).at(-1)?.args).toEqual([20]);
   await expect.poll(() => rig.received(START).length).toBe(1);
+  expect(rig.received(JUMP).slice(jumpsBefore).map((message) => message.args)).toEqual([[1]]); // Song 1 Intro
   await watcher.snapshot((snapshot) => snapshot.countIn && snapshot.jump?.song === 1 && snapshot.jump.section === SONG_1_VERSE_SECTION);
   const countInTarget = page.locator('.timeline-section[data-song="1"][data-section="2"]');
   await expect(countInTarget).toHaveCSS('outline-style', 'dashed');

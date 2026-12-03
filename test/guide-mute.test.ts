@@ -295,7 +295,8 @@ describe('the file order', () => {
 
     const lastBar = await advance(leader, 12.25, 44.25);
     expect(lastBar.jump?.section).toBe(CHORUS);
-    await vi.waitFor(() => expect(rig?.received(JUMP)).toHaveLength(1));
+    // The count-in's own jump to the Chorus, where its count starts, then the moved target's.
+    await vi.waitFor(() => expect(rig?.received(JUMP)).toHaveLength(2));
     await settled();
     expect(guideMuted()).toBe(true);
   });

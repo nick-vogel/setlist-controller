@@ -210,18 +210,19 @@ describe('a count-in to a later section', () => {
     await play(4, 45);
 
     expect(target.cues).toEqual([{ song: 1, title: null, section: BRIDGE, name: 'Bridge', cause: 'count-in' }]);
-    expect(rig!.received(JUMP)).toEqual([]);
+    // The count-in's own jump to the Verse, where the count starts, and none to the Bridge.
+    expect(rig!.received(JUMP).map((message) => message.args)).toEqual([[VERSE]]);
   });
 
-  // Which of the move and the start Live reports first is unconfirmed. Losing the move to the count's
-  // start has Live start on the Bridge, where it sat; the move after stands in for the move reported
-  // late, as cue-causes.test.ts does for Play from start.
-  it("delivers no cue for the section Live sat on when Live reports the start before the move to the count's start", async () => {
+  // Which of the start and the set into the count Live reports first is unconfirmed. Losing the set
+  // has Live start on the Verse's locator, where the count-in's jump moved it; the move after stands in
+  // for the set reported late, as cue-causes.test.ts does for Play from start.
+  it("delivers no cue for the section the count starts in when Live reports the start on its locator before the set into the count", async () => {
     const armed = await armedRig(SET, { playing: false, position: 40 });
     const { target, lead, moveTo } = armed;
     rig!.live.loseNext(SET_TIME);
 
-    await lead(countIn(1, BRIDGE), (snapshot) => snapshot.playing && near(snapshot.position, 40));
+    await lead(countIn(1, BRIDGE), (snapshot) => snapshot.playing && near(snapshot.position, 24));
     expect(target.cues).toEqual([]);
     await moveTo(36);
     expect(target.cues).toEqual([]);
@@ -230,17 +231,19 @@ describe('a count-in to a later section', () => {
     expect(target.cues).toEqual([{ song: 1, title: null, section: BRIDGE, name: 'Bridge', cause: 'count-in' }]);
   });
 
-  // 4 bars before song 2's Verse is song 2's Count Off, on song 1's End.
+  // 4 bars before song 2's Verse is song 2's Count Off, on song 1's End. The count starts on that
+  // locator, so the count-in's jump to it is the whole move, and no set follows.
   it.each([
-    { what: 'Live reports the move first', from: 40, losesMove: false },
-    { what: "Live reports the start first, from song 1's Intro", from: 8, losesMove: true },
-  ])("delivers no End and no Count Off when the count starts on a Count Off on the previous song's End, when $what", async ({ from, losesMove }) => {
-    const { target, lead, play, moveTo, leader } = await armedRig(OVERLAP_SET, { playing: false, position: from, countInDuration: 3 });
+    { what: "song 2's Bridge", from: 40 },
+    { what: "song 1's Intro", from: 8 },
+  ])("delivers no End and no Count Off when the count starts on a Count Off on the previous song's End, from Live stopped on $what", async ({ from }) => {
+    const { target, lead, play, leader } = await armedRig(OVERLAP_SET, { playing: false, position: from, countInDuration: 3 });
     await heardCountIn(rig!, leader, from + 1);
-    if (losesMove) rig!.live.loseNext(SET_TIME);
 
-    await lead(countIn(2, VERSE), (snapshot) => snapshot.playing && near(snapshot.position, losesMove ? from + 1 : 16));
-    if (losesMove) await moveTo(16);
+    await lead(countIn(2, VERSE), (snapshot) => snapshot.playing && near(snapshot.position, 16));
+    // Song 2's Count Off, not song 1's End on the same beat.
+    expect(rig!.received(JUMP).map((message) => message.args)).toEqual([[2]]);
+    expect(rig!.received(SET_TIME)).toEqual([]);
     expect(target.cues).toEqual([]);
     // The count runs from 16 to 32, through the Count Off and the Intro.
     for (let beats = 18; beats < 32; beats += 2) await play(2, beats);
@@ -251,17 +254,17 @@ describe('a count-in to a later section', () => {
   });
 
   // A stop at the laptop drops Play from start's waiting jump, and no command tells the cues of it.
-  it("delivers no Count Off as Play from start after a Play from start Live dropped, when Live reports the start before the move to the count's start", async () => {
-    const { target, lead, liveHas, play, moveTo, setPlaying, leader } = await armedRig(OVERLAP_SET, { playing: true, position: 4, countInDuration: 3 });
+  // The count starts on song 2's Count Off, which the count-in's jump moves Live to.
+  it('delivers no Count Off as Play from start after a Play from start Live dropped', async () => {
+    const { target, lead, liveHas, play, setPlaying, leader } = await armedRig(OVERLAP_SET, { playing: true, position: 4, countInDuration: 3 });
     await lead({ kind: 'set-safe-mode', enabled: false }, (snapshot) => !snapshot.safeMode);
     await heardCountIn(rig!, leader, 5);
     await lead({ kind: 'play-from-start', song: 2 }, (snapshot) => snapshot.jump?.song === 2);
     await liveHas(JUMP, 1);
     await setPlaying(false);
-    rig!.live.loseNext(SET_TIME);
 
-    await lead(countIn(2, VERSE), (snapshot) => snapshot.playing && near(snapshot.position, 4));
-    await moveTo(16);
+    await lead(countIn(2, VERSE), (snapshot) => snapshot.playing && near(snapshot.position, 16));
+    await liveHas(JUMP, 2);
     expect(target.cues).toEqual([]);
     for (let beats = 18; beats < 32; beats += 2) await play(2, beats);
     await play(3, 33);
@@ -442,7 +445,8 @@ describe('a count-in after a Fade out', () => {
       await liveHas(counted ? SET_TIME : JUMP, 1);
       await play(2, from + 2);
       await lead({ kind: 'jump', song: 2, section: 1 }, (snapshot) => snapshot.jump?.song === 2);
-      await liveHas(JUMP, counted ? 1 : 2);
+      // The count-in's own jump and the tap's, or Play from start's and the tap's.
+      await liveHas(JUMP, 2);
       const landed = await play(3, 73);
 
       expect(rowOf(landed, 'fading')).toMatchObject({ arm: 'armed', pause: null });
@@ -464,7 +468,7 @@ describe('a count-in after a Fade out', () => {
       await liveHas(counted ? SET_TIME : JUMP, 1);
       await play(2, from + 2);
       await lead({ kind: 'jump', song: 1, section: INTRO }, (snapshot) => snapshot.jump?.song === 1);
-      await liveHas(JUMP, counted ? 1 : 2);
+      await liveHas(JUMP, 2);
       const landed = await play(3, 9);
 
       expect(rowOf(landed, 'fading')).toMatchObject({ arm: 'armed', pause: null });
@@ -491,11 +495,12 @@ describe('the music coming back over a count-in', () => {
   function controller() {
     const words: { ms: number; countIn: boolean | undefined }[] = [];
     const moves: number[] = [];
+    const jumps: number[] = [];
     const noop = () => {};
     const played = startPlaybackController(
       {
         onChange: noop,
-        jump: noop,
+        jump: (cue) => jumps.push(cue),
         continuePlaying: noop,
         startPlaying: noop,
         stopPlaying: noop,
@@ -519,17 +524,19 @@ describe('the music coming back over a count-in', () => {
     // The first report puts the playhead on song 1's first locator, and song 1 has no Count Off.
     expect(words).toEqual([{ ms: 0, countIn: undefined }]);
     words.length = 0;
-    return { played, words, moves };
+    return { played, words, moves, jumps };
   }
 
   // An AbletonOSC without the local patch never reports count_in_duration, which is the Live this
   // Mac runs until the patch goes in: the count is then 1 bar, as for None.
   it('counts 1 bar when Live never reports its count-in setting', () => {
-    const { played, words, moves } = controller();
+    const { played, words, moves, jumps } = controller();
 
     played.command({ kind: 'count-in', song: 2, section: 2 });
 
-    expect(moves).toEqual([72]);
+    // The bar before the Verse starts on song 2's Intro locator, so the jump there is the whole move.
+    expect(jumps).toEqual([3]);
+    expect(moves).toEqual([]);
     expect(words).toEqual([{ ms: 2000, countIn: true }]);
   });
 
@@ -550,6 +557,96 @@ describe('the music coming back over a count-in', () => {
     played.fromLive({ kind: 'position', beats: 76.5 });
 
     expect(words).toEqual([{ ms, countIn: true }]);
+    expect(played.snapshot()).toMatchObject({ countIn: false, jump: null });
+  });
+});
+
+// The count-in jumps a stopped Live to the locator of the section its count starts in, then sends
+// start_playing and the set into the count together. start_playing plays from that locator, the
+// landing, so Live may report the playhead there while playing before the set's report puts it in the
+// count. That report is no proof a move was lost, and no section entry: the count-in holds, and the
+// fade comes back once, over the whole count. Read at the controller's inputs, since the fake Live
+// reports the jump's move while stopped and never the landing while playing.
+describe("the start's report on the locator the count-in jumped to", () => {
+  // Song 2's Count Off is 2 bars and its Intro 1, so 2 bars before its Verse at 76 is beat 68, inside
+  // its Count Off, whose locator at 64 is the landing.
+  const INSIDE_COUNT_OFF_SET: CuePoint[] = [
+    { name: '1 - Intro', time: 0 },
+    { name: '1 - End', time: 32 },
+    { name: '2 - Count Off', time: 64 },
+    { name: '2 - Intro', time: 72 },
+    { name: '2 - Verse', time: 76 },
+    { name: '2 - End', time: 92 },
+  ];
+  const SONG_2_COUNT_OFF_CUE = 2;
+
+  function countingIn() {
+    const words: { ms: number; countIn: boolean | undefined }[] = [];
+    const moves: number[] = [];
+    const jumps: number[] = [];
+    const noop = () => {};
+    const played = startPlaybackController(
+      {
+        onChange: noop,
+        jump: (cue) => jumps.push(cue),
+        continuePlaying: noop,
+        startPlaying: noop,
+        stopPlaying: noop,
+        setSongTime: (beats) => moves.push(beats),
+        loopOn: noop,
+        loopOff: noop,
+        setMetronome: noop,
+        requestCuePoints: noop,
+        fadeOut: noop,
+        fadeIn: noop,
+        countOff: (ms, countIn) => words.push({ ms, countIn }),
+        fireCue: noop,
+        muteGuide: noop,
+      },
+      manualClock(),
+    );
+    played.fromLive({ kind: 'connection', connected: true });
+    played.fromLive({ kind: 'cue-points', cuePoints: INSIDE_COUNT_OFF_SET });
+    played.fromLive({ kind: 'playing', playing: false });
+    played.fromLive({ kind: 'position', beats: 16 });
+    played.fromLive({ kind: 'count-in-length', bars: 2 });
+    words.length = 0;
+
+    played.command({ kind: 'count-in', song: 2, section: 2 });
+    expect(jumps).toEqual([SONG_2_COUNT_OFF_CUE]);
+    expect(moves).toEqual([68]);
+    expect(words).toEqual([{ ms: 4000, countIn: true }]);
+    return { played, words, jumps };
+  }
+
+  it('holds the count-in through a report on the landing while playing, and the count lands on the target by playback', () => {
+    const { played, words, jumps } = countingIn();
+
+    // The start's report on the Count Off's locator, then the set's in the count.
+    played.fromLive({ kind: 'playing', playing: true });
+    played.fromLive({ kind: 'position', beats: 64 });
+    expect(played.snapshot()).toMatchObject({ countIn: true, jump: { song: 2, section: 2 } });
+    played.fromLive({ kind: 'position', beats: 68 });
+    expect(played.snapshot()).toMatchObject({ countIn: true, jump: { song: 2, section: 2 } });
+    for (let beats = 69; beats < 76; beats += 1) played.fromLive({ kind: 'position', beats });
+    expect(played.snapshot()).toMatchObject({ countIn: true, jump: { song: 2, section: 2 } });
+    played.fromLive({ kind: 'position', beats: 76.5 });
+
+    expect(played.snapshot()).toMatchObject({ countIn: false, jump: null });
+    // One fade back in, the count-in's, and none for the Count Off the landing sits on.
+    expect(words).toEqual([{ ms: 4000, countIn: true }]);
+    expect(jumps).toEqual([SONG_2_COUNT_OFF_CUE]);
+  });
+
+  // A lost set leaves Live playing on from the landing, so the first report past it, short of the
+  // count, is proof, and the count-in ends.
+  it('ends the count-in on a report past the landing while playing, before any report in the count', () => {
+    const { played } = countingIn();
+
+    played.fromLive({ kind: 'playing', playing: true });
+    played.fromLive({ kind: 'position', beats: 64 });
+    played.fromLive({ kind: 'position', beats: 65 });
+
     expect(played.snapshot()).toMatchObject({ countIn: false, jump: null });
   });
 });

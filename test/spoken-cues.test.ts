@@ -284,11 +284,12 @@ describe('a jump with no spoken cue keeps today timing', () => {
     leader.send(tap(TAG));
     await leader.snapshot((snapshot) => snapshot.countIn && snapshot.jump?.section === TAG);
     await settled();
-    expect(jumps()).toEqual([]);
+    // The count-in's own jump to the Chorus, where its count starts, and none to the Tag yet.
+    expect(jumps()).toEqual([CHORUS_CUE]);
     expect(fires()).toEqual([]);
     // The count's last bar sends the jump to the Tag, still with no call.
     await advance(leader, 2, 44);
-    await vi.waitFor(() => expect(jumps()).toEqual([TAG_CUE]));
+    await vi.waitFor(() => expect(jumps()).toEqual([CHORUS_CUE, TAG_CUE]));
     const landed = await advance(leader, 4.5, 56.5);
     expect(landed.now?.section).toBe(TAG);
     await settled();
@@ -309,7 +310,8 @@ describe('a jump with no spoken cue keeps today timing', () => {
     // another song while Live plays.
     leader.send({ kind: 'set-safe-mode', enabled: false });
     leader.send(tap(2, 2));
-    await vi.waitFor(() => expect(jumps()).toEqual([SONG_2_VERSE_CUE]));
+    // After the count-in's own jump to the Chorus, where its count starts.
+    await vi.waitFor(() => expect(jumps()).toEqual([CHORUS_CUE, SONG_2_VERSE_CUE]));
     const landed = await advance(leader, 3.25, 88.25);
     expect(landed.now).toMatchObject({ song: 2, section: 2 });
     await settled();
