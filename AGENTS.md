@@ -25,5 +25,4 @@ ticket of setlist-controller#56 (keep the runtime config in the repo and the sec
 the flip is an edit of the repository's config that the install script copies to the Mac. The session that writes that
 epic's tickets adds the links. Until then, production runs with every flag off.
 
-**First per-ticket epic: none yet.** The session that writes the first per-ticket epic's tickets writes its issue
-number here, as `setlist-controller#<n>`, in that epic's first ticket.
+**First per-ticket epic: setlist-controller#98.**
