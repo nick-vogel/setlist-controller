@@ -4,8 +4,9 @@ import { nameKey } from '../shared/match-name.ts';
 // The slide timing file: per-song exceptions to how ProPresenter's slides follow the set
 // (propresenter.ts), for a song whose words do not fit the even split of a section's bars or whose
 // section has no group of its name. It lives at config/slide-timing.json in this repository, beside
-// the stem map, and start-up hands its path to the ProPresenter kind; a test hands its own. A missing
-// file means no exceptions.
+// the stem map, and start-up hands the ProPresenter kind the path in the copy the server runs: the
+// release for Production, so an edit reaches the stage only through an install from main
+// (setlist-controller#54); a test hands its own. A missing file means no exceptions.
 //
 //   {
 //     "Ancient Gates": [{ "section": "Verse 3", "occurrence": 1, "changes": [3, 6] }],

@@ -339,7 +339,7 @@ The block is read even from a file with no `targets` object, whose targets the s
 
 ### The slide timing file
 
-ProPresenter's slides follow two rules: the nth section of a name shows the nth group of that name, and a group's slides go on an even split of the section's bars. A song that needs something else takes per-song exceptions in the slide timing file, `config/slide-timing.json` in this repository, beside the stem map. The repository's file holds the entries the 8 November set needed, for Holy Forever and Worthy Of It All. A file of `{}` means no exceptions, and so does a missing file.
+ProPresenter's slides follow two rules: the nth section of a name shows the nth group of that name, and a group's slides go on an even split of the section's bars. A song that needs something else takes per-song exceptions in the slide timing file, `config/slide-timing.json` in this repository, beside the stem map. The repository's file holds the entries the 8 November set needed, for Holy Forever and Worthy Of It All. A file of `{}` means no exceptions, and so does a missing file. The server reads the file from the copy it runs: the Production server from its release (section 4), the Dev server from the checkout. An edit to the checkout's file reaches the stage only once it is merged to `main` and installed, and an uncommitted edit stops the install script.
 
 ```json
 {

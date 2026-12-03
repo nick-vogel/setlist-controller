@@ -93,8 +93,8 @@ touch "$RELEASE"
 ln -sfh "$SHA" "$RELEASES/.current.next"
 mv -fh "$RELEASES/.current.next" "$CURRENT"
 
-# The KEEP_RELEASES newest releases stay, so the one before current is on disk to go back to. current is kept whatever its date,
-# since a clock set back makes a new release older than the ones before it.
+# The KEEP_RELEASES newest releases stay, so the one before current is on disk to go back to. current is kept whatever
+# its date, since a clock set back makes a new release older than the ones before it.
 KEPT=1
 for NAME in $(ls -t "$RELEASES"); do
   [[ "$NAME" =~ ^[0-9a-f]{40,64}$ && "$NAME" != "$SHA" ]] || continue
