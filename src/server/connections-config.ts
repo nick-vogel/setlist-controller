@@ -14,6 +14,14 @@ import type { Target } from './target.ts';
 // that target alone: it shows as not configured, with the problem, and every other target starts.
 // This is deliberately softer than the pedal config, where any problem rejects the whole file. Only
 // a problem with the file itself, such as a file that is not JSON, starts no target.
+//
+// Beside "targets", an optional "midi" entry names the MIDI source each consumer hears, by its exact
+// CoreMIDI name as the setup screen's MIDI monitor shows it:
+//
+//   { "midi": { "pedal": "MIDI Commander" }, "targets": { ... } }
+//
+// With no source named, the pedal hears nothing. A bad MIDI entry names no source and disables no
+// target: its problems show in the setup screen's pedal section.
 
 // One kind of target, such as ProPresenter. Its factory checks the section and builds the adapter,
 // whose name is the kind, or says what is wrong with the section, as sentences for the setup screen.
@@ -39,17 +47,24 @@ export type ConnectionsConfig = {
   problems: string[];
   // In the file's order.
   targets: ConfiguredTarget[];
+  midi: MidiSources;
   // The file's "features" block as it stands, for the flags (flags.ts) to read. Undefined when the
   // file has no block, or is missing, unreadable, or not a JSON object. A file with a block and no
   // "targets" object still gives its block: the flags do not depend on the targets.
   features?: unknown;
 };
 
+// The MIDI source each consumer hears, by its exact CoreMIDI name, or null for none, and each problem
+// with the file's MIDI entry, as sentences for the setup screen.
+export type MidiSources = { pedal: string | null; problems: string[] };
+
+const noSources = (): MidiSources => ({ pedal: null, problems: [] });
+
 const EXAMPLE = '{ "targets": { "propresenter": { ... } } }';
 
 // Never throws: a missing or broken file is a status for the panels, not a reason to stop.
 export async function loadConnectionsConfig(path: string, kinds: TargetKinds): Promise<ConnectionsConfig> {
-  const none = (config: 'missing' | 'invalid', problems: string[] = [], features?: unknown): ConnectionsConfig => ({ configPath: path, config, problems, targets: [], features });
+  const none = (config: 'missing' | 'invalid', problems: string[] = [], features?: unknown): ConnectionsConfig => ({ configPath: path, config, problems, targets: [], midi: noSources(), features });
 
   let text: string;
   try {
@@ -71,7 +86,24 @@ export async function loadConnectionsConfig(path: string, kinds: TargetKinds): P
   if (!isObject(sections)) return none('invalid', [`The connections config file needs a "targets" object, such as ${EXAMPLE}.`], features);
 
   const targets = Object.entries(sections).map(([name, section]) => configure(name, section, kinds));
-  return { configPath: path, config: 'loaded', problems: [], targets, features };
+  return { configPath: path, config: 'loaded', problems: [], targets, midi: midiSources((value as Record<string, unknown>).midi), features };
+}
+
+// The file's MIDI entry, when it has one. A pedal name that is not a name names no source; a key the
+// entry does not take is a problem, and the pedal's source is still read.
+function midiSources(entry: unknown): MidiSources {
+  if (entry === undefined) return noSources();
+  if (!isObject(entry)) return { pedal: null, problems: ['The "midi" entry needs to be an object, such as { "pedal": "MIDI Commander" }.'] };
+  const problems: string[] = [];
+  let pedal: string | null = null;
+  if (Object.hasOwn(entry, 'pedal')) {
+    if (typeof entry.pedal === 'string' && entry.pedal.trim() !== '') pedal = entry.pedal;
+    else problems.push('The "midi" entry\'s "pedal" needs to be the pedal\'s MIDI source name, such as "MIDI Commander".');
+  }
+  for (const key of Object.keys(entry)) {
+    if (key !== 'pedal') problems.push(`"${key}" is not part of the "midi" entry, which names only the "pedal" source.`);
+  }
+  return { pedal, problems };
 }
 
 function configure(name: string, section: unknown, kinds: TargetKinds): ConfiguredTarget {

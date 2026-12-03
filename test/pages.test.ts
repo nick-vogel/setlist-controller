@@ -501,6 +501,8 @@ const NO_PEDAL: PedalStatus = {
   problems: ['No pedal config file was given. The pedal does nothing.'],
   mappings: [],
   input: { kind: 'none' },
+  source: null,
+  sourceProblems: [],
   monitor: [],
 };
 const SNAPSHOT: Snapshot = {
@@ -578,6 +580,8 @@ describe("the setup screen's pedal section", () => {
       { switch: 3, message: 'B0 52 7F', action: 'previous' },
     ],
     input: { kind: 'ready' },
+    source: 'MIDI Commander',
+    sourceProblems: [],
     monitor: [],
   };
   // The setup screen reads the pedal status on its own route, so the section is drawn from it directly.
@@ -644,19 +648,45 @@ describe("the setup screen's pedal section", () => {
     );
   });
 
-  it('shows the MIDI monitor newest first, each message as hex, in words, and the action it ran', () => {
+  it("names the MIDI source the pedal hears, or says it hears nothing when none is named", () => {
+    expect(text(pedalMarkup(LOADED))).toContain('Pedal source: MIDI Commander.');
+    expect(text(pedalMarkup(NO_PEDAL))).toContain('No pedal source is named in the connections config, so the pedal hears nothing.');
+    expect(text(pedalMarkup(NO_PEDAL))).not.toContain('Pedal source:');
+  });
+
+  it("lists each problem with the connections config's MIDI entry", () => {
+    // The text helper does not unescape entities, so these carry no quotes.
+    const sourceProblems = ['The MIDI entry needs to be an object.', 'There is a second problem.'];
+    const markup = pedalMarkup({ ...NO_PEDAL, sourceProblems });
+
+    expect(items(markup, 'pedal-source-problems')).toEqual(sourceProblems);
+    expect(pedalMarkup(LOADED)).not.toContain('pedal-source-problems');
+  });
+
+  it('shows the MIDI monitor newest first, each message with its source, as hex, in words, and the action it ran', () => {
     const markup = pedalMarkup({
       ...LOADED,
       monitor: [
-        { id: 1, message: 'B0 50 7F', description: 'Control change 80, value 127, channel 1', action: 'loop' },
-        { id: 2, message: 'B0 50 00', description: 'Control change 80, value 0, channel 1', action: null },
+        { id: 1, source: 'MIDI Commander', message: 'B0 50 7F', description: 'Control change 80, value 127, channel 1', action: 'loop' },
+        { id: 2, source: 'MIDI Commander', message: 'B0 50 00', description: 'Control change 80, value 0, channel 1', action: null },
+        { id: 3, source: 'IAC Driver Bus 1', message: 'B0 50 7F', description: 'Control change 80, value 127, channel 1', action: null },
       ],
     });
 
     expect(items(markup, 'midi-monitor')).toEqual([
-      'B0 50 00 Control change 80, value 0, channel 1 unmapped',
-      'B0 50 7F Control change 80, value 127, channel 1 Loop',
+      'IAC Driver Bus 1 B0 50 7F Control change 80, value 127, channel 1 ignored',
+      'MIDI Commander B0 50 00 Control change 80, value 0, channel 1 unmapped',
+      'MIDI Commander B0 50 7F Control change 80, value 127, channel 1 Loop',
     ]);
+  });
+
+  it('marks every message ignored when the pedal hears no source', () => {
+    const markup = pedalMarkup({
+      ...NO_PEDAL,
+      monitor: [{ id: 1, source: 'MIDI Commander', message: 'B0 50 7F', description: 'Control change 80, value 127, channel 1', action: null }],
+    });
+
+    expect(items(markup, 'midi-monitor')).toEqual(['MIDI Commander B0 50 7F Control change 80, value 127, channel 1 ignored']);
   });
 
   it('asks for a press while the MIDI monitor is empty', () => {
