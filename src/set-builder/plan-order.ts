@@ -109,24 +109,24 @@ export function plannedFlags({
   const held = sections.slice(0, heldCount).map((_, index) => flags.get(index) ?? {});
   const tail = walk.steps.findIndex((step) => step.section >= heldCount);
   const returns = tail !== -1 && walk.steps.slice(tail).some((step) => step.section < heldCount);
-  const steps = tail === -1 || returns ? walk.steps : walk.steps.slice(0, tail);
+  const steps = tail === -1 ? walk.steps : walk.steps.slice(0, tail);
+  const handOff = tail === -1 ? steps.at(-1) : walk.steps[tail];
   const path = playedPath(held.map(({ loop, ...rest }) => ({ ...rest, ...(loop && { plannedLoop: loop }) })));
   const unplayed =
     !countOff && held[0]?.skip ? walk.steps[0]?.entry
-    : returns ? walk.steps[tail]?.entry
     : steps.length === 0 ? walk.steps[0]?.entry
-    : firstUnplayed(steps, path, held);
+    : (firstUnplayed(steps, path, held, handOff) ?? (returns ? handOff?.entry : undefined));
   if (unplayed === undefined) return { flags: new Map([...flags].toSorted(([a], [b]) => a - b)), warnings };
   return { flags: loopsOnly, warnings: [...warnings, { kind: 'path', entry: unplayed }] };
 }
 
-// The first entry of the steps the path does not play, the last entry when the path plays on past them, or undefined
+// The first entry of the steps the path does not play, `after`'s entry when the path plays on past them, or undefined
 // when it plays them all and no more. A section with an open loop plays a run of one or more steps of it.
-function firstUnplayed(steps: readonly OrderStep[], path: readonly number[], flags: readonly PlannedFlags[]): string | undefined {
+function firstUnplayed(steps: readonly OrderStep[], path: readonly number[], flags: readonly PlannedFlags[], after: OrderStep | undefined): string | undefined {
   let at = 0;
   for (const section of path) {
     const step = steps[at];
-    if (step === undefined) return steps.at(-1)?.entry;
+    if (step === undefined) return after?.entry;
     if (step.section !== section) return step.entry;
     at += 1;
     if (flags[section]?.loop?.passes === null) while (steps[at]?.section === section) at += 1;

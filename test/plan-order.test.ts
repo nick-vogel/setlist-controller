@@ -289,4 +289,12 @@ describe('the planned skips and jumps', () => {
       warnings: [],
     });
   });
+
+  it('names the first entry an overlap song cannot play, in the sections it holds or where it hands off', () => {
+    const sections = ['Intro', 'Verse', 'Pre Chorus', 'Chorus', 'Ending', 'Tag'];
+    const warnings = (order: string[]) => plannedFlags({ sections, order, notes: [], dropped: new Set([4, 5]) }).warnings;
+    expect(warnings(['Intro', 'Verse', 'Chorus', 'Verse', 'Ending'])).toEqual([{ kind: 'path', entry: 'Ending' }]);
+    expect(warnings(['Intro', 'Chorus', 'Verse', 'Pre Chorus', 'Ending', 'Chorus'])).toEqual([{ kind: 'path', entry: 'Chorus' }]);
+    expect(warnings(['Ending', 'Tag'])).toEqual([{ kind: 'path', entry: 'Ending' }]);
+  });
 });
