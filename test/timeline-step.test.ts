@@ -260,9 +260,11 @@ describe('across, during a held count-in', () => {
       expect(target(section)(leader.received.at(-1)!)).toBe(true);
     };
 
-    // Count in to song 2's Chorus, its last section, which has no End after it.
+    // Count in to song 2's Chorus, its last section, which has no End after it. Live's count-in setting
+    // is None, which counts 1 bar, so the count is the Intro's last bar, from 92: Live jumps to the
+    // Intro's locator, which holds it, and plays from 92.
     leader.send({ kind: 'count-in', song: 2, section: 2 });
-    await leader.snapshot((snapshot) => at(72)(snapshot) && snapshot.playing && snapshot.countIn);
+    await leader.snapshot((snapshot) => at(92)(snapshot) && snapshot.playing && snapshot.countIn);
     await liveHasJumps(1);
 
     await ignored('next', 2);
@@ -272,10 +274,10 @@ describe('across, during a held count-in', () => {
     leader.send(across('next'));
     await leader.snapshot(target(2));
 
-    // On through the Count Off: the jump to the Chorus goes in its last bar, from 76, and lands at 80.
-    rig.live.advance(4 * BEAT_MS);
-    await leader.snapshot(at(76));
-    await liveHasJumps(2);
+    // Previous sent the jump to the Intro at once, in the count's last bar, and Next replaced it with
+    // the jump to the Chorus, which Live lands at 96 as the count ends.
+    await liveHasJumps(3);
+    expect(jumps()).toEqual([CUES.songTwoIntro, CUES.songTwoIntro, CUES.songTwoChorus]);
     rig.live.advance(6 * BEAT_MS);
     const landed = await leader.snapshot(at(98));
     expect(landed.now).toMatchObject({ song: 2, section: 2 });
@@ -284,8 +286,8 @@ describe('across, during a held count-in', () => {
     leader.send({ kind: 'set-safe-mode', enabled: false });
     await leader.snapshot((snapshot) => !snapshot.safeMode);
     leader.send(across('next'));
-    await liveHasJumps(3);
-    expect(jumps()).toEqual([CUES.songTwoCountOff, CUES.songTwoChorus, CUES.songThreeIntro]);
+    await liveHasJumps(4);
+    expect(jumps()).toEqual([CUES.songTwoIntro, CUES.songTwoIntro, CUES.songTwoChorus, CUES.songThreeIntro]);
   });
 });
 
@@ -323,6 +325,7 @@ const BASE: ProducerSnapshot = {
   songMeters: { 1: 4, 2: 4, 3: 4 },
   songTimings: {},
   power: { source: 'ac', percent: 100 },
+  cuesTrack: 'found',
   connections: [],
   connectionProblems: [],
   devices: [],
