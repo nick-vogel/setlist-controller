@@ -1,4 +1,17 @@
-import { LOCATORS, PLAYHEAD_AFTER_STOP, PLAYS_FROM_LOCATOR, RESUMES_AT_STOP_POINT, SECOND_JUMP_REPLACES, type RunRecord, type Value } from './run.ts';
+import {
+  CONTINUE_IGNORES_SET,
+  LOCATORS,
+  PARKED_PLAYS_FROM_BAR,
+  PLAYHEAD_AFTER_STOP,
+  PLAYS_FROM_LOCATOR,
+  RESUMES_AT_STOP_POINT,
+  SECOND_JUMP_REPLACES,
+  SET_LEAVES_LOOP_ON,
+  SET_REPORTED,
+  START_IGNORES_SET,
+  type RunRecord,
+  type Value,
+} from './run.ts';
 import { isTestSet, locatorLine, TEST_SET, TEST_SET_SIGNATURE, TEST_SET_TEMPO, TEST_SET_TRACKS, trackLine } from './test-set.ts';
 
 // The two outputs of one run: the comparison file, which compare mode diffs, and the readable report.
@@ -32,6 +45,11 @@ const BEHAVIOURS: { label: string; step: string; observation: string; fake: stri
   { label: 'continue_playing after a stop and a jump resumes at the stop point', ...RESUMES_AT_STOP_POINT, fake: 'yes' },
   { label: 'A second quantized jump replaces a waiting one', ...SECOND_JUMP_REPLACES, fake: 'yes' },
   { label: 'Where Live leaves the playhead after stop_playing', ...PLAYHEAD_AFTER_STOP, fake: 'at stop point' },
+  { label: 'A set current_song_time while stopped is reported at once', ...SET_REPORTED, fake: 'yes' },
+  { label: 'A set current_song_time while stopped leaves the loop on', ...SET_LEAVES_LOOP_ON, fake: 'yes' },
+  { label: 'continue_playing after a stopped set current_song_time resumes at the stop point', ...CONTINUE_IGNORES_SET, fake: 'yes' },
+  { label: 'start_playing after a stopped set current_song_time ignores the sought beat', ...START_IGNORES_SET, fake: 'yes' },
+  { label: 'A jump while stopped, then start_playing and set current_song_time in one tick, plays from the sought bar', ...PARKED_PLAYS_FROM_BAR, fake: 'yes' },
 ];
 
 export function toReport(run: RunRecord): string {

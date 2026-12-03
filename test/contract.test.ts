@@ -29,6 +29,7 @@ const GET_VOLUME = '/live/track/get/volume';
 const SET_VOLUME = '/live/track/set/volume';
 const GET_METRONOME = '/live/song/get/metronome';
 const SET_METRONOME = '/live/song/set/metronome';
+const SET_SONG_TIME = '/live/song/set/current_song_time';
 
 // The contract run against the in-process fake Live, as `main.ts run --target fake` starts it, and
 // interrupted once the fake Live has received a message that matches, by default once the run has
@@ -100,6 +101,37 @@ describe('the contract check', () => {
     expect(observed('jump-then-start', 'plays from the locator')).toBe('yes');
     expect(observed('continue-after-stop', 'resumes at the stop point')).toBe('yes');
   }, 10_000);
+
+  it('records how a set current_song_time while stopped behaves, as the fake Live assumes from setlist-controller-archive#619', async () => {
+    // The parked seek step starts Live in the Chorus again once it has recorded what it saw: the third
+    // start_playing after the first set current_song_time. Every seek step has recorded its own by then.
+    const { running, interrupt } = await interruptedRun(
+      (message) => {
+        const received = live?.received ?? [];
+        const firstSet = received.findIndex((candidate) => candidate.address === SET_SONG_TIME);
+        return firstSet >= 0 && message.address === START && received.slice(firstSet).filter((candidate) => candidate.address === START).length >= 3;
+      },
+      TEST_SET_TRACKS,
+      25_000,
+    );
+
+    interrupt();
+    const record = await running;
+
+    const observed = (step: string, observation: string) => record.steps.find((candidate) => candidate.name === step)?.observations[observation];
+    expect(observed('set-while-stopped', 'reports the sought beat at once')).toBe('yes');
+    expect(observed('set-while-stopped', 'leaves the loop on')).toBe('yes');
+    expect(observed('set-while-stopped', 'continue_playing resumes at the stop point')).toBe('yes');
+    expect(observed('start-after-set', 'start_playing ignores the sought beat')).toBe('yes');
+    expect(observed('parked-seek', 'plays from the sought bar')).toBe('yes');
+    // The parked seek: the jump while stopped, then the start and the set back to back.
+    const parked = live?.received.filter((message) => [JUMP, START, SET_SONG_TIME].includes(message.address)).slice(-5, -2);
+    expect(parked?.map((message) => [message.address, ...message.args])).toEqual([
+      [JUMP, 1],
+      [START],
+      [SET_SONG_TIME, 24],
+    ]);
+  }, 30_000);
 
   it("covers the fade's track messages, and leaves every volume as it found it", async () => {
     const { running, interrupt } = await interruptedRun();

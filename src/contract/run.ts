@@ -63,6 +63,11 @@ export const PLAYS_FROM_LOCATOR = { step: 'jump-then-start', observation: 'plays
 export const RESUMES_AT_STOP_POINT = { step: 'continue-after-stop', observation: 'resumes at the stop point' } as const;
 export const SECOND_JUMP_REPLACES = { step: 'second-jump-replaces', observation: 'second jump replaces the waiting one' } as const;
 export const PLAYHEAD_AFTER_STOP = { step: 'stop', observation: 'playhead after stop' } as const;
+export const SET_REPORTED = { step: 'set-while-stopped', observation: 'reports the sought beat at once' } as const;
+export const SET_LEAVES_LOOP_ON = { step: 'set-while-stopped', observation: 'leaves the loop on' } as const;
+export const CONTINUE_IGNORES_SET = { step: 'set-while-stopped', observation: 'continue_playing resumes at the stop point' } as const;
+export const START_IGNORES_SET = { step: 'start-after-set', observation: 'start_playing ignores the sought beat' } as const;
+export const PARKED_PLAYS_FROM_BAR = { step: 'parked-seek', observation: 'plays from the sought bar' } as const;
 
 // Longer than AbletonOSC's ~100 ms tick, so a message sent has been handled and its reports are in.
 const SETTLE_MS = 500;
@@ -76,6 +81,8 @@ const POLL_MS = 10;
 const STOP_TOLERANCE_BEATS = 1;
 // The volume the track step sets each track to: exact in float32, and none of the fake Live's.
 const PROBE_VOLUME = 0.25;
+// The beat the seek steps seek to while stopped: bar 3 of the Verse, as a bar seek parks there.
+const SOUGHT_BEAT = 24;
 
 class Abort extends Error {}
 
@@ -252,6 +259,9 @@ const STEPS: ((run: Session) => Promise<void>)[] = [
   jumpWhileStoppedStep,
   jumpThenStartStep,
   continueAfterStopStep,
+  setWhileStoppedStep,
+  startAfterSetStep,
+  parkedSeekStep,
   jumpWhilePlayingStep,
   secondJumpReplacesStep,
   loopStep,
@@ -515,6 +525,100 @@ async function continueAfterStopStep(run: Session): Promise<void> {
     after.length === 0 || stopPoint === undefined
       ? UNOBSERVED
       : yesNo(run.latestPlaying() === 'yes' && after.every(({ at, beats }) => atStopPoint(at, beats)));
+}
+
+// Whether a beat sits in the sought bar, bar 3 of the Verse, or a hair before it, as a float32 report
+// of its first beat may be.
+const inSoughtBar = (beats: number) => beats >= SOUGHT_BEAT - 0.01 && beats < SOUGHT_BEAT + BEATS_PER_BAR;
+
+async function setWhileStoppedStep(run: Session): Promise<void> {
+  // A bar seek while stopped, which setlist-controller-archive#619 found on Live 12.4.16: a stopped
+  // set current_song_time is reported at once, leaves an arrangement loop on, and continue_playing
+  // after it resumes at the stop point, not the sought beat. The Tag is braced and looped across the
+  // set, then the brace goes back. Live plays on from the stop point in the Chorus afterwards.
+  const current = run.begin(SET_REPORTED.step, 'Stop, jump to Verse, loop the Tag, set the playhead to bar 3 of the Verse, then continue playing');
+  const stopPoint = run.latestPosition();
+  run.send(abletonosc.stopPlaying());
+  await run.sleep(SETTLE_MS);
+  run.send(abletonosc.jump(CUE.verse));
+  const tag = cueTime(CUE.tag);
+  run.braceMoved = true;
+  for (const message of abletonosc.loopOn(tag, cueTime(CUE.end) - tag)) run.send(message);
+  await run.sleep(SETTLE_MS);
+  const setAt = run.now();
+  run.send(abletonosc.setSongTime(SOUGHT_BEAT));
+  await run.sleep(SETTLE_MS);
+  const reported = run.positions(setAt);
+  current.observations[SET_REPORTED.observation] = yesNo(reported.some(({ beats }) => Math.abs(beats - SOUGHT_BEAT) < 0.01));
+  const loopReports = run.reportsOn(listenReply('loop'));
+  current.observations[SET_LEAVES_LOOP_ON.observation] = yesNo(
+    loopReports.at(-1)?.args[0] === true && run.reportsOn(listenReply('loop'), setAt).every(({ args }) => args[0] === true),
+  );
+  run.send(abletonosc.loopOff());
+  for (const message of abletonosc.loopBrace(TEST_SET_LOOP.start, TEST_SET_LOOP.length)) run.send(message);
+  await run.sleep(SETTLE_MS);
+  run.braceMoved = false;
+
+  const continuedAt = run.now();
+  run.send(abletonosc.continuePlaying());
+  await run.sleep(1000);
+  const after = run.positions(continuedAt);
+  // Every playhead report after the send sits at the stop point, or on from it by the time played
+  // since, and none is in the sought bar.
+  const beatsPerMs = run.latestTempo() / 60000;
+  const atStopPoint = (at: number, beats: number) =>
+    stopPoint !== undefined &&
+    beats >= stopPoint - STOP_TOLERANCE_BEATS &&
+    beats <= stopPoint + STOP_TOLERANCE_BEATS + (at - continuedAt) * beatsPerMs &&
+    !inSoughtBar(beats);
+  current.observations[CONTINUE_IGNORES_SET.observation] =
+    after.length === 0 || stopPoint === undefined
+      ? UNOBSERVED
+      : yesNo(run.latestPlaying() === 'yes' && after.every(({ at, beats }) => atStopPoint(at, beats)));
+}
+
+async function startAfterSetStep(run: Session): Promise<void> {
+  // start_playing after a stopped set current_song_time plays from Live's start marker, which the set
+  // never moved, and not from the sought beat (setlist-controller-archive#619). Live plays on from
+  // the start marker afterwards.
+  const current = run.begin(START_IGNORES_SET.step, 'Stop, set the playhead to bar 3 of the Verse, then start playing');
+  run.send(abletonosc.stopPlaying());
+  await run.sleep(SETTLE_MS);
+  run.send(abletonosc.setSongTime(SOUGHT_BEAT));
+  await run.sleep(SETTLE_MS);
+  const startedAt = run.now();
+  run.send(abletonosc.startPlaying());
+  await run.sleep(1000);
+  const after = run.positions(startedAt);
+  current.observations['playing'] = run.latestPlaying();
+  current.observations[START_IGNORES_SET.observation] =
+    after.length === 0 ? UNOBSERVED : yesNo(run.latestPlaying() === 'yes' && after.every(({ beats }) => !inSoughtBar(beats)));
+}
+
+async function parkedSeekStep(run: Session): Promise<void> {
+  // The controller's Play from a parked bar: a jump to the sought bar's section while stopped, then
+  // start_playing and set current_song_time to the bar back to back, in one tick
+  // (setlist-controller-archive#619). Live then plays in the Chorus again, as the next step needs.
+  const current = run.begin(PARKED_PLAYS_FROM_BAR.step, 'Stop, jump to Verse, then start playing and set the playhead to bar 3 of the Verse');
+  run.send(abletonosc.stopPlaying());
+  await run.sleep(SETTLE_MS);
+  run.send(abletonosc.jump(CUE.verse));
+  await run.sleep(SETTLE_MS);
+  const startedAt = run.now();
+  run.send(abletonosc.startPlaying());
+  run.send(abletonosc.setSongTime(SOUGHT_BEAT));
+  await run.sleep(1000);
+  const after = run.positions(startedAt);
+  current.observations['playing'] = run.latestPlaying();
+  // Every playhead report after the sends is in the sought bar: it played from there, not from the
+  // Verse locator the jump moved the start marker to.
+  current.observations[PARKED_PLAYS_FROM_BAR.observation] =
+    after.length === 0 ? UNOBSERVED : yesNo(run.latestPlaying() === 'yes' && after.every(({ beats }) => inSoughtBar(beats)));
+
+  run.send(abletonosc.stopPlaying());
+  await run.sleep(SETTLE_MS);
+  run.send(abletonosc.jump(CUE.chorus));
+  run.send(abletonosc.startPlaying());
 }
 
 async function jumpWhilePlayingStep(run: Session): Promise<void> {
