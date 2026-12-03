@@ -12,8 +12,10 @@ on names real people and a real organization. None of that may land here.
   Alder or Birch (`test/fixtures/propresenter/README.md`).
 - **Sermon titles, sermon series and the labels of a real library's media.** A dated title can be matched against an
   archive. Stand-ins are `Message <n>`, `Series One` and `Sample Message A`.
-- **Real network details**: a stage network's addresses, a router's or a school's network name, a real machine's host
-  name. Write documentation addresses from RFC 5737 (`192.0.2.x`) and names such as `production-mac.local`.
+- **Real network details that point to a place**: a router's or a school's network name, a real machine's host name,
+  and a public IP address. A private-range address (RFC 1918, such as `192.168.x.x`) may stay, the stage network's
+  own included: nobody reaches it from the internet, and it names no one. Write a new example address from RFC 5737
+  (`192.0.2.x`) and names such as `production-mac.local`.
 - **Another person's home folder**, in any path, including one inside a binary file such as a Live set
   (`test/fixture-sets-public.test.ts`).
 - **An author or committer address other than a GitHub noreply address.**
