@@ -12,6 +12,11 @@ PRODUCTION_PLIST="$SUPPORT/$LABEL.production.plist"
 DEV_PLIST="$SUPPORT/$LABEL.dev.plist"
 # The one definition from before the app asked which connections to use. The scripts only delete it.
 OLD_JOB_PLIST="$SUPPORT/$LABEL.plist"
+# The releases the install script builds from main, and the one the Production job and the applet run, by the path
+# currentReleasePath in src/install/server-job.ts names.
+RELEASES="$SUPPORT/releases"
+CURRENT="$RELEASES/current"
+KEEP_RELEASES=5
 APP="$HOME/Applications/Setlist Controller.app"
 # Where the login agent from before the launcher lived. The scripts only delete it.
 OLD_PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"

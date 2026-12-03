@@ -1,6 +1,6 @@
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, readFileSync, realpathSync } from 'node:fs';
-import { cp, mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
+import { existsSync, readFileSync, readlinkSync, realpathSync } from 'node:fs';
+import { cp, mkdir, readdir, readFile, rm, utimes, writeFile } from 'node:fs/promises';
 import { dirname, join, relative } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { appletSource, CANCEL_BUTTON, DEV_BUTTON, KEEP_RUNNING_BUTTON, PRODUCTION_BUTTON, STOP_BUTTON } from '../src/install/applet.ts';
@@ -16,7 +16,8 @@ const SUPPORT = '/Users/operator/Library/Application Support/setlist-controller'
 
 // Nothing here loads the job. plutil reads and writes stdin and stdout only, so no plist is written anywhere.
 describe('the launchd job', () => {
-  const job = serverJob({ repoRoot: REPO_ROOT, nodePath: NODE, home: HOME, connections: 'production' });
+  const job = serverJob({ checkout: REPO_ROOT, nodePath: NODE, home: HOME, connections: 'production' });
+  const dev = serverJob({ checkout: REPO_ROOT, nodePath: NODE, home: HOME, connections: 'dev' });
   // The JSON the install script pipes to plutil, exactly as printed.
   const printedJson = (env: NodeJS.ProcessEnv, connections = 'production') =>
     execFileSync(process.execPath, [join(REPO_ROOT, 'src/install/print-server-job.ts'), connections], { env, encoding: 'utf8' });
@@ -24,20 +25,25 @@ describe('the launchd job', () => {
   const hasPlutil = existsSync('/usr/bin/plutil');
   const plutil = (args: string[], input: string) => execFileSync('/usr/bin/plutil', args, { input, encoding: 'utf8' });
 
-  it('runs the server with an absolute node path, since launchd gives the job no shell PATH', () => {
-    const [node, entry] = job.ProgramArguments;
+  // setlist-controller#54: the stage ran the dev checkout, so a pull, a branch switch or a build there changed what the
+  // next restart ran.
+  it('runs the Production server from releases/current, its program and its working directory, never the checkout', () => {
+    expect(job.ProgramArguments.slice(0, 2)).toEqual([NODE, `${SUPPORT}/releases/current/src/server/main.ts`]);
+    expect(job.WorkingDirectory).toBe(`${SUPPORT}/releases/current`);
+  });
+
+  it('runs the Dev server from the checkout, with an absolute node path, since launchd gives the job no shell PATH', () => {
+    const [node, entry] = dev.ProgramArguments;
     expect(node).toBe(NODE);
     expect(entry).toBe(join(REPO_ROOT, 'src/server/main.ts'));
     expect(existsSync(entry ?? '')).toBe(true);
-    expect(job.WorkingDirectory).toBe(REPO_ROOT);
-    expect(job.Label).toBe('com.nlvogel.setlist-controller');
+    expect(dev.WorkingDirectory).toBe(REPO_ROOT);
   });
 
   it('passes the server the connections file of its choice from the settings folder, under the one label', () => {
-    const dev = serverJob({ repoRoot: REPO_ROOT, nodePath: NODE, home: HOME, connections: 'dev' });
     expect(job.ProgramArguments.slice(2)).toEqual(['--connections-config', `${SUPPORT}/connections-production.json`]);
     expect(dev.ProgramArguments.slice(2)).toEqual(['--connections-config', `${SUPPORT}/connections-dev.json`]);
-    expect(dev.Label).toBe(job.Label);
+    expect([job.Label, dev.Label]).toEqual(['com.nlvogel.setlist-controller', 'com.nlvogel.setlist-controller']);
   });
 
   it('prints the node path SETLIST_NODE names, a symlink kept as is, or its own node without it', () => {
@@ -47,7 +53,7 @@ describe('the launchd job', () => {
 
   it('prints the whole definition the install script hands to plutil, every key and every value type', () => {
     expect(JSON.parse(printedJson({ ...without, SETLIST_NODE: NODE, HOME }))).toStrictEqual(job);
-    expect(JSON.parse(printedJson({ ...without, SETLIST_NODE: NODE, HOME }, 'dev'))).toStrictEqual(serverJob({ repoRoot: REPO_ROOT, nodePath: NODE, home: HOME, connections: 'dev' }));
+    expect(JSON.parse(printedJson({ ...without, SETLIST_NODE: NODE, HOME }, 'dev'))).toStrictEqual(dev);
   });
 
   it('refuses to print a definition without a choice of connections, or with one it does not know', () => {
@@ -64,7 +70,7 @@ describe('the launchd job', () => {
   });
 
   it('refuses a node path that is not absolute', () => {
-    expect(() => serverJob({ repoRoot: REPO_ROOT, nodePath: 'node', home: HOME, connections: 'production' })).toThrow(/absolute/);
+    expect(() => serverJob({ checkout: REPO_ROOT, nodePath: 'node', home: HOME, connections: 'production' })).toThrow(/absolute/);
   });
 
   it('lives in the app support folder, one file for each choice, so login never loads it, and starts the server when the launcher loads it', () => {
@@ -88,74 +94,143 @@ describe('the launchd job', () => {
 
 // The install and uninstall scripts, run as Nick runs them, with the fakes first on PATH and HOME inside the worktree's
 // dist, so neither loads, starts or unloads a real launchd job, builds, or writes under ~/Library or ~/Applications.
-// plutil, osacompile and node are the real ones, so the definition and the applet are what the stage MacBook gets.
-// macOS only: the scripts refuse to run anywhere else, and osacompile ships with macOS.
-describe.skipIf(process.platform !== 'darwin')('the install and uninstall scripts', () => {
+// They run from a scratch main checkout, whose origin is a bare repository beside it, since the install builds its
+// release from the checkout's HEAD and refuses one with changes or off origin/main. git, plutil, osacompile and node are
+// the real ones, so the release, the definition and the applet are what the stage MacBook gets. macOS only: the scripts
+// refuse to run anywhere else, and osacompile ships with macOS.
+// An install takes 2 to 3 seconds on the dev Mac (2026-12-03), most of it osacompile, and the pruning tests run six.
+describe.skipIf(process.platform !== 'darwin')('the install and uninstall scripts', { timeout: 60_000 }, () => {
   const service = `gui/${process.getuid?.() ?? 0}/${SERVER_JOB_LABEL}`;
   const oldAgent = (home: string) => join(home, 'Library/LaunchAgents/com.nlvogel.setlist-controller.plist');
   const settings = (home: string) => join(home, 'Library/Application Support/setlist-controller');
+  const releases = (home: string) => join(settings(home), 'releases');
+  const currentRelease = (home: string) => readlinkSync(join(releases(home), 'current'));
+  // Every entry in the releases folder, so a leftover build folder shows too.
+  const releaseEntries = async (home: string) => (await readdir(releases(home))).sort();
   // The one job file from before the choice of connections, which read the server's default connections.json.
   const oldJob = (home: string) => join(settings(home), 'com.nlvogel.setlist-controller.plist');
   const jobFile = (home: string, connections: string) => join(settings(home), `com.nlvogel.setlist-controller.${connections}.plist`);
   const applet = (home: string) => join(home, 'Applications/Setlist Controller.app');
+  const appletText = (home: string) => execFileSync('/usr/bin/osadecompile', [join(applet(home), 'Contents/Resources/Scripts/main.scpt')], { encoding: 'utf8' });
   const plistJson = (path: string) => JSON.parse(execFileSync('/usr/bin/plutil', ['-convert', 'json', '-o', '-', path], { encoding: 'utf8' })) as Record<string, unknown>;
 
-  async function run(script: string, rig: FakeRig) {
+  type Stage = Awaited<ReturnType<typeof stageCheckout>>;
+
+  // A git hook that runs the tests sets GIT_DIR and its kin, which would point every git here at this repository. The
+  // ceiling stops git at the rig's folder, so a git in a scratch folder whose .git is gone, as when a timed-out test's
+  // cleanup removes it, never finds this repository above it and commits to it.
+  function scratchGitEnv(rig: FakeRig): NodeJS.ProcessEnv {
+    const env = Object.fromEntries(Object.entries(rig.env).filter(([name]) => !name.startsWith('GIT_')));
+    return { ...env, GIT_CEILING_DIRECTORIES: dirname(dirname(rig.home)) };
+  }
+
+  // The main checkout, beside the rig's home so the home holds only what the install writes, with every file the scripts
+  // run and one commit on main, pushed.
+  async function stageCheckout(rig: FakeRig) {
+    const env = scratchGitEnv(rig);
+    const git = (...args: string[]) =>
+      execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.com', '-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=/dev/null', ...args], { env, encoding: 'utf8', stdio: 'pipe' }).trim();
+    const origin = join(dirname(rig.home), 'origin.git');
+    const checkout = join(dirname(rig.home), 'checkout');
+    git('init', '-q', '--bare', '-b', 'main', origin);
+    git('init', '-q', '-b', 'main', checkout);
+    git('-C', checkout, 'remote', 'add', 'origin', origin);
+    for (const file of ['scripts/install-launcher.sh', 'scripts/uninstall-launcher.sh', 'scripts/launcher-common.sh', 'src/install', 'src/launcher']) {
+      await mkdir(dirname(join(checkout, file)), { recursive: true });
+      await cp(join(REPO_ROOT, file), join(checkout, file), { recursive: true });
+    }
+    let commits = 0;
+    // A new commit, pushed to origin's main unless the test says otherwise, and its sha.
+    const commit = async ({ push = true } = {}) => {
+      commits += 1;
+      await writeFile(join(checkout, 'release.txt'), `release ${commits}\n`);
+      git('-C', checkout, 'add', '-A');
+      git('-C', checkout, 'commit', '-q', '-m', `release ${commits}`);
+      if (push) git('-C', checkout, 'push', '-q', 'origin', 'HEAD:main');
+      return git('-C', checkout, 'rev-parse', 'HEAD');
+    };
+    const first = await commit();
+    return { checkout, origin, env, git, commit, first };
+  }
+
+  async function run(stage: Stage, script: string, rig: FakeRig) {
     await rig.clearRecord();
-    execFileSync(join(REPO_ROOT, script), { env: rig.env, cwd: rig.home, encoding: 'utf8', stdio: 'pipe' });
+    execFileSync(join(stage.checkout, script), { env: stage.env, cwd: rig.home, encoding: 'utf8', stdio: 'pipe' });
     return rig.recorded();
   }
 
   // A run that exits non-zero, with what it printed on stderr and the commands the fakes ran.
-  async function failedRun(script: string, rig: FakeRig) {
+  async function failedRun(stage: Stage, rig: FakeRig, env: NodeJS.ProcessEnv = {}) {
     await rig.clearRecord();
-    const result = spawnSync(join(REPO_ROOT, script), { env: rig.env, cwd: rig.home, encoding: 'utf8' });
+    const result = spawnSync(join(stage.checkout, 'scripts/install-launcher.sh'), { env: { ...stage.env, ...env }, cwd: rig.home, encoding: 'utf8' });
     return { status: result.status, stderr: result.stderr, recorded: await rig.recorded() };
   }
 
-  // Every file under the home folder, by its path from there, with the text of each job file, the only files whose
-  // bytes matter: osacompile stamps the applet's files.
-  async function tree(home: string) {
-    const files = (await readdir(home, { recursive: true, withFileTypes: true })).filter((entry) => entry.isFile()).map((entry) => relative(home, join(entry.parentPath, entry.name)));
-    return { files: files.sort(), production: await readFile(jobFile(home, 'production'), 'utf8'), dev: await readFile(jobFile(home, 'dev'), 'utf8') };
+  // Every file under a folder, by its path from there, with the text of each one whose bytes matter: osacompile stamps
+  // the applet's files.
+  async function tree(folder: string, bytes: (file: string) => boolean = () => true) {
+    const files = (await readdir(folder, { recursive: true, withFileTypes: true })).filter((entry) => entry.isFile()).map((entry) => relative(folder, join(entry.parentPath, entry.name)));
+    const sorted = files.sort();
+    return Object.fromEntries(await Promise.all(sorted.map(async (file) => [file, bytes(file) ? await readFile(join(folder, file), 'utf8') : ''] as const)));
   }
 
-  it('removes the old login agent, writes both job files and the applet, never starts the server, and gives the same result twice', async ({ onTestFinished }) => {
+  it('removes the old login agent, builds the release, writes both job files and the applet, never starts the server, and reuses the release on a second run of the same commit', async ({ onTestFinished }) => {
     const rig = await fakeRig(onTestFinished, 'install-launcher');
+    const stage = await stageCheckout(rig);
     // The login agent from before the launcher, installed and loaded.
     await mkdir(dirname(oldAgent(rig.home)), { recursive: true });
     await writeFile(oldAgent(rig.home), 'the old agent');
     await writeFile(rig.loaded, '');
 
-    const first = await run('scripts/install-launcher.sh', rig);
+    const first = await run(stage, 'scripts/install-launcher.sh', rig);
 
     expect(first).toEqual(['pnpm install --frozen-lockfile', 'pnpm build', `launchctl print ${service}`, `launchctl bootout ${service}`, `launchctl print ${service}`]);
     expect(existsSync(oldAgent(rig.home))).toBe(false);
     expect(existsSync(rig.loaded)).toBe(false);
+    expect(currentRelease(rig.home)).toBe(stage.first);
     // The node the script's shell finds on PATH, a symlink kept as is, so a Homebrew upgrade keeps it working.
     const node = execFileSync('/bin/bash', ['-c', 'command -v node'], { env: rig.env, encoding: 'utf8' }).trim();
     for (const connections of ['production', 'dev'] as const) {
-      expect(plistJson(jobFile(rig.home, connections)), connections).toStrictEqual(serverJob({ repoRoot: REPO_ROOT, nodePath: node, home: rig.home, connections }));
+      expect(plistJson(jobFile(rig.home, connections)), connections).toStrictEqual(serverJob({ checkout: stage.checkout, nodePath: node, home: rig.home, connections }));
     }
 
     // osacompile -s: the applet stays open, so its Dock dot shows while the server is up, and its quit handler runs.
     expect(plistJson(join(applet(rig.home), 'Contents/Info.plist')).OSAAppletStayOpen).toBe(true);
-    const source = execFileSync('/usr/bin/osadecompile', [join(applet(rig.home), 'Contents/Resources/Scripts/main.scpt')], { encoding: 'utf8' });
-    expect(source).toContain(`quoted form of "${node}" & " " & quoted form of "${join(REPO_ROOT, 'src/launcher/main.ts')}"`);
+    expect(appletText(rig.home)).toContain(`quoted form of "${node}" & " " & quoted form of "${join(releases(rig.home), 'current/src/launcher/main.ts')}"`);
 
-    const before = await tree(rig.home);
-    const second = await run('scripts/install-launcher.sh', rig);
+    const before = await tree(rig.home, (file) => !file.startsWith('Applications/'));
+    const second = await run(stage, 'scripts/install-launcher.sh', rig);
 
-    expect(second).toEqual(['pnpm install --frozen-lockfile', 'pnpm build', `launchctl print ${service}`]);
-    expect(await tree(rig.home)).toStrictEqual(before);
-    expect(before.files.filter((file) => file.startsWith('Library/LaunchAgents'))).toEqual([]);
+    // No install and no build: the release for the commit is there already.
+    expect(second).toEqual([`launchctl print ${service}`]);
+    expect(await tree(rig.home, (file) => !file.startsWith('Applications/'))).toStrictEqual(before);
+    expect(Object.keys(before).filter((file) => file.startsWith('Library/LaunchAgents'))).toEqual([]);
+  });
+
+  it("builds the release from the commit's files in a folder under releases, never in the checkout, and points current at it", async ({ onTestFinished }) => {
+    const rig = await fakeRig(onTestFinished, 'install-launcher');
+    const stage = await stageCheckout(rig);
+    await writeFile(join(stage.checkout, 'ignored.txt'), 'not committed');
+    await writeFile(join(stage.checkout, '.git/info/exclude'), 'ignored.txt\n');
+
+    await run(stage, 'scripts/install-launcher.sh', rig);
+
+    const release = join(releases(rig.home), stage.first);
+    expect(await releaseEntries(rig.home)).toEqual([stage.first, 'current'].sort());
+    expect(readlinkSync(join(releases(rig.home), 'current'))).toBe(stage.first);
+    expect(readFileSync(join(release, 'release.txt'), 'utf8')).toBe('release 1\n');
+    expect(readFileSync(join(release, 'dist/web/index.html'), 'utf8')).toMatch(new RegExp(`^built from ${releases(rig.home)}/`));
+    expect(existsSync(join(release, 'ignored.txt'))).toBe(false);
+    expect(existsSync(join(release, '.git'))).toBe(false);
+    expect(existsSync(join(stage.checkout, 'dist'))).toBe(false);
   });
 
   // The 29 November service: the app's one job passed no --connections-config, so the server read connections.json,
   // and ProPresenter and the lights never connected.
   it("writes a Production job that names connections-production.json and a Dev job that names connections-dev.json, both under the one label", async ({ onTestFinished }) => {
     const rig = await fakeRig(onTestFinished, 'install-launcher');
-    await run('scripts/install-launcher.sh', rig);
+    const stage = await stageCheckout(rig);
+    await run(stage, 'scripts/install-launcher.sh', rig);
 
     const production = plistJson(jobFile(rig.home, 'production'));
     const dev = plistJson(jobFile(rig.home, 'dev'));
@@ -165,24 +240,183 @@ describe.skipIf(process.platform !== 'darwin')('the install and uninstall script
     expect([production.Label, dev.Label]).toEqual(['com.nlvogel.setlist-controller', 'com.nlvogel.setlist-controller']);
   });
 
+  // setlist-controller#54: a pull, a branch switch or a build in the checkout changed what the stage ran on its next
+  // restart.
+  it('leaves releases/current and what the Production job and the applet run as they were, after a branch switch and a build in the checkout', async ({ onTestFinished }) => {
+    const rig = await fakeRig(onTestFinished, 'install-launcher');
+    const stage = await stageCheckout(rig);
+    await run(stage, 'scripts/install-launcher.sh', rig);
+    const current = join(releases(rig.home), 'current');
+    const before = await tree(current);
+    const production = plistJson(jobFile(rig.home, 'production'));
+
+    stage.git('-C', stage.checkout, 'checkout', '-q', '-b', 'other');
+    await writeFile(join(stage.checkout, 'release.txt'), 'another branch\n');
+    stage.git('-C', stage.checkout, 'commit', '-q', '-am', 'another branch');
+    execFileSync('pnpm', ['build'], { env: stage.env, cwd: stage.checkout, stdio: 'pipe' });
+
+    expect(readFileSync(join(stage.checkout, 'dist/web/index.html'), 'utf8')).toContain(stage.checkout);
+    expect(await tree(current)).toStrictEqual(before);
+    expect(realpathSync(production.WorkingDirectory as string)).toBe(join(realpathSync(releases(rig.home)), stage.first));
+    expect((production.ProgramArguments as string[])[1]).toBe(join(production.WorkingDirectory as string, 'src/server/main.ts'));
+  });
+
+  // Each refusal comes after a good install with the server running, so "changes nothing" covers the release in use.
+  async function installedAndRunning(rig: FakeRig) {
+    const stage = await stageCheckout(rig);
+    await run(stage, 'scripts/install-launcher.sh', rig);
+    await writeFile(rig.loaded, jobFile(rig.home, 'production'));
+    return { stage, before: { releases: await releaseEntries(rig.home), production: readFileSync(jobFile(rig.home, 'production'), 'utf8') } };
+  }
+
+  async function expectNothingChanged(rig: FakeRig, stage: Stage, before: { releases: string[]; production: string }) {
+    expect(await releaseEntries(rig.home)).toEqual(before.releases);
+    expect(currentRelease(rig.home)).toBe(stage.first);
+    expect(readFileSync(jobFile(rig.home, 'production'), 'utf8')).toBe(before.production);
+    expect(existsSync(rig.loaded)).toBe(true);
+  }
+
+  it('refuses a checkout with changes, a changed file or a new one, and changes nothing', async ({ onTestFinished }) => {
+    const rig = await fakeRig(onTestFinished, 'install-launcher');
+    const { stage, before } = await installedAndRunning(rig);
+
+    for (const [file, text] of [['release.txt', 'changed\n'], ['new.txt', 'new\n']] as const) {
+      const committed = readFileSync(join(stage.checkout, 'release.txt'), 'utf8');
+      await writeFile(join(stage.checkout, file), text);
+
+      const result = await failedRun(stage, rig);
+
+      expect(result.status, file).not.toBe(0);
+      expect(result.stderr, file).toContain(file);
+      expect(result.recorded, file).toEqual([]);
+      await expectNothingChanged(rig, stage, before);
+      await writeFile(join(stage.checkout, 'release.txt'), committed);
+      await rm(join(stage.checkout, 'new.txt'), { force: true });
+    }
+  });
+
+  it('refuses a commit that origin/main does not hold after a fetch, and installs it once origin/main holds it', async ({ onTestFinished }) => {
+    const rig = await fakeRig(onTestFinished, 'install-launcher');
+    const { stage, before } = await installedAndRunning(rig);
+    const unpushed = await stage.commit({ push: false });
+
+    const result = await failedRun(stage, rig);
+
+    expect(result.status).not.toBe(0);
+    expect(result.stderr).toContain(unpushed);
+    expect(result.stderr).toContain('origin/main');
+    expect(result.recorded).toEqual([]);
+    await expectNothingChanged(rig, stage, before);
+
+    // Pushed by its path, which leaves the checkout's origin/main where it was, so only the script's fetch can see it.
+    stage.git('-C', stage.checkout, 'push', '-q', stage.origin, 'HEAD:main');
+    await run(stage, 'scripts/install-launcher.sh', rig);
+
+    expect(currentRelease(rig.home)).toBe(unpushed);
+  });
+
+  it('refuses when it cannot fetch origin, and changes nothing', async ({ onTestFinished }) => {
+    const rig = await fakeRig(onTestFinished, 'install-launcher');
+    const { stage, before } = await installedAndRunning(rig);
+    stage.git('-C', stage.checkout, 'remote', 'set-url', 'origin', join(dirname(rig.home), 'gone.git'));
+
+    const result = await failedRun(stage, rig);
+
+    expect(result.status).not.toBe(0);
+    expect(result.stderr).toContain('origin');
+    expect(result.recorded).toEqual([]);
+    await expectNothingChanged(rig, stage, before);
+  });
+
+  it('leaves current, the releases and the running server as they were when the build fails, and shows the build error', async ({ onTestFinished }) => {
+    const rig = await fakeRig(onTestFinished, 'install-launcher');
+    const { stage, before } = await installedAndRunning(rig);
+    await stage.commit();
+
+    const result = await failedRun(stage, rig, { FAKE_BUILD_ERROR: 'vite: the build broke' });
+
+    expect(result.status).not.toBe(0);
+    expect(result.stderr).toContain('vite: the build broke');
+    // No stop of the running server.
+    expect(result.recorded).toEqual(['pnpm install --frozen-lockfile', 'pnpm build']);
+    await expectNothingChanged(rig, stage, before);
+  });
+
+  it('keeps the five newest releases, so the sixth prunes the oldest', async ({ onTestFinished }) => {
+    const rig = await fakeRig(onTestFinished, 'install-launcher');
+    const stage = await stageCheckout(rig);
+    const shas = [stage.first];
+    await run(stage, 'scripts/install-launcher.sh', rig);
+    for (let release = 2; release <= 6; release++) {
+      shas.push(await stage.commit());
+      await run(stage, 'scripts/install-launcher.sh', rig);
+    }
+
+    expect(await releaseEntries(rig.home)).toEqual([...shas.slice(1), 'current'].sort());
+    expect(currentRelease(rig.home)).toBe(shas[5]);
+  });
+
+  // setlist-controller#55 goes back to the release in use before current, so a reinstall of an older commit makes its
+  // release the newest, and the one it replaced stays.
+  it('counts a reused release as new when it becomes current, so the release before it is kept', async ({ onTestFinished }) => {
+    const rig = await fakeRig(onTestFinished, 'install-launcher');
+    const stage = await stageCheckout(rig);
+    const shas = [stage.first];
+    await run(stage, 'scripts/install-launcher.sh', rig);
+    for (let release = 2; release <= 5; release++) {
+      shas.push(await stage.commit());
+      await run(stage, 'scripts/install-launcher.sh', rig);
+    }
+    stage.git('-C', stage.checkout, 'checkout', '-q', stage.first);
+    await run(stage, 'scripts/install-launcher.sh', rig);
+    stage.git('-C', stage.checkout, 'checkout', '-q', 'main');
+    shas.push(await stage.commit());
+
+    await run(stage, 'scripts/install-launcher.sh', rig);
+
+    expect(await releaseEntries(rig.home)).toEqual([shas[0], ...shas.slice(2), 'current'].sort());
+  });
+
+  // A clock set back between installs makes the new release older than the ones before it.
+  it('never prunes the release current points to, even when it is the oldest', async ({ onTestFinished }) => {
+    const rig = await fakeRig(onTestFinished, 'install-launcher');
+    const stage = await stageCheckout(rig);
+    const shas = [stage.first];
+    await run(stage, 'scripts/install-launcher.sh', rig);
+    for (let release = 2; release <= 5; release++) {
+      shas.push(await stage.commit());
+      await run(stage, 'scripts/install-launcher.sh', rig);
+    }
+    const tomorrow = Date.now() / 1000 + 86_400;
+    for (const [index, sha] of shas.entries()) await utimes(join(releases(rig.home), sha), tomorrow + index, tomorrow + index);
+    shas.push(await stage.commit());
+
+    await run(stage, 'scripts/install-launcher.sh', rig);
+
+    expect(currentRelease(rig.home)).toBe(shas[5]);
+    expect(await releaseEntries(rig.home)).toEqual([...shas.slice(1), 'current'].sort());
+  });
+
   it('deletes the job file from before the choice of connections', async ({ onTestFinished }) => {
     const rig = await fakeRig(onTestFinished, 'install-launcher');
+    const stage = await stageCheckout(rig);
     await mkdir(settings(rig.home), { recursive: true });
     await writeFile(oldJob(rig.home), 'the old job');
 
-    await run('scripts/install-launcher.sh', rig);
+    await run(stage, 'scripts/install-launcher.sh', rig);
 
     expect(existsSync(oldJob(rig.home))).toBe(false);
   });
 
   it('renames connections.json to connections-dev.json when no Dev file exists, and creates neither when neither exists', async ({ onTestFinished }) => {
     const rig = await fakeRig(onTestFinished, 'install-launcher');
-    await run('scripts/install-launcher.sh', rig);
+    const stage = await stageCheckout(rig);
+    await run(stage, 'scripts/install-launcher.sh', rig);
     const connections = (await readdir(settings(rig.home))).filter((file) => file.startsWith('connections'));
     expect(connections).toEqual([]);
 
     await writeFile(join(settings(rig.home), 'connections.json'), '{"targets": {}}');
-    await run('scripts/install-launcher.sh', rig);
+    await run(stage, 'scripts/install-launcher.sh', rig);
 
     expect(existsSync(join(settings(rig.home), 'connections.json'))).toBe(false);
     expect(readFileSync(join(settings(rig.home), 'connections-dev.json'), 'utf8')).toBe('{"targets": {}}');
@@ -190,13 +424,14 @@ describe.skipIf(process.platform !== 'darwin')('the install and uninstall script
 
   it('stops before it changes anything, naming both paths, when connections.json and connections-dev.json both exist', async ({ onTestFinished }) => {
     const rig = await fakeRig(onTestFinished, 'install-launcher');
+    const stage = await stageCheckout(rig);
     await mkdir(settings(rig.home), { recursive: true });
     await writeFile(join(settings(rig.home), 'connections.json'), 'the old default');
     await writeFile(join(settings(rig.home), 'connections-dev.json'), 'the Dev file');
     await writeFile(oldJob(rig.home), 'the old job');
     await writeFile(rig.loaded, '');
 
-    const result = await failedRun('scripts/install-launcher.sh', rig);
+    const result = await failedRun(stage, rig);
 
     expect(result.status).not.toBe(0);
     expect(result.stderr).toContain(join(settings(rig.home), 'connections.json'));
@@ -210,64 +445,72 @@ describe.skipIf(process.platform !== 'darwin')('the install and uninstall script
   });
 
   // setlist-controller#44: the install ran in a lane worktree, so both job files and the app named it, and once the lane
-  // landed and its worktree went, the app could neither start nor stop the server. A scratch repository and a linked
-  // worktree of it, each holding the install files, with the real git, so the main checkout's install runs to the end.
+  // landed and its worktree went, the app could neither start nor stop the server.
   it('refuses to install from a linked git worktree before it changes anything, naming the main checkout, and installs from the main checkout', async ({ onTestFinished }) => {
     const rig = await fakeRig(onTestFinished, 'install-launcher');
-    // A git hook that runs the tests sets GIT_DIR and its kin, which would point every git here at this repository.
-    const env = Object.fromEntries(Object.entries(rig.env).filter(([name]) => !name.startsWith('GIT_')));
-    const git = (...args: string[]) => execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.com', '-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=/dev/null', ...args], { env, stdio: 'pipe' });
-    const main = join(rig.home, 'checkout');
-    const lane = join(rig.home, 'lane');
-    git('init', '-q', main);
-    git('-C', main, 'commit', '-q', '--allow-empty', '-m', 'start');
-    git('-C', main, 'worktree', 'add', '-q', lane);
-    for (const checkout of [main, lane]) {
-      await mkdir(join(checkout, 'scripts'), { recursive: true });
-      for (const file of ['scripts/install-launcher.sh', 'scripts/launcher-common.sh', 'src/install']) await cp(join(REPO_ROOT, file), join(checkout, file), { recursive: true });
-    }
+    const stage = await stageCheckout(rig);
+    const lane = join(dirname(rig.home), 'lane');
+    stage.git('-C', stage.checkout, 'worktree', 'add', '-q', lane);
 
-    const refused = spawnSync(join(lane, 'scripts/install-launcher.sh'), { env, cwd: rig.home, encoding: 'utf8' });
+    const refused = spawnSync(join(lane, 'scripts/install-launcher.sh'), { env: stage.env, cwd: rig.home, encoding: 'utf8' });
 
     expect(refused.status).not.toBe(0);
-    expect(refused.stderr).toContain(realpathSync(main));
-    // No install, no build, no stop of a running job, and no job file or applet.
+    expect(refused.stderr).toContain(realpathSync(stage.checkout));
+    // No install, no build, no stop of a running job, and no release, job file or applet.
     expect(await rig.recorded()).toEqual([]);
     expect(existsSync(settings(rig.home))).toBe(false);
     expect(existsSync(applet(rig.home))).toBe(false);
 
-    execFileSync(join(main, 'scripts/install-launcher.sh'), { env, cwd: rig.home, stdio: 'pipe' });
+    await run(stage, 'scripts/install-launcher.sh', rig);
 
-    for (const connections of ['production', 'dev']) {
-      const job = plistJson(jobFile(rig.home, connections));
-      expect(realpathSync(job.WorkingDirectory as string), connections).toBe(realpathSync(main));
-    }
-    const source = execFileSync('/usr/bin/osadecompile', [join(applet(rig.home), 'Contents/Resources/Scripts/main.scpt')], { encoding: 'utf8' });
-    expect(source).toContain(`"${join(main, 'src/launcher/main.ts')}"`);
+    expect(realpathSync(plistJson(jobFile(rig.home, 'dev')).WorkingDirectory as string)).toBe(realpathSync(stage.checkout));
+    expect(appletText(rig.home)).toContain(`"${join(releases(rig.home), 'current/src/launcher/main.ts')}"`);
   });
 
-  it('removes the job, the applet, both job files, the old job file and an old login agent on uninstall, and keeps the logs', async ({ onTestFinished }) => {
+  it('refuses a copy with no git, since it has no commit of main to release, and changes nothing', async ({ onTestFinished }) => {
     const rig = await fakeRig(onTestFinished, 'install-launcher');
-    await run('scripts/install-launcher.sh', rig);
+    const copy = join(dirname(rig.home), 'copy');
+    for (const file of ['scripts/install-launcher.sh', 'scripts/launcher-common.sh', 'src/install']) {
+      await mkdir(dirname(join(copy, file)), { recursive: true });
+      await cp(join(REPO_ROOT, file), join(copy, file), { recursive: true });
+    }
+    const env = scratchGitEnv(rig);
+
+    const refused = spawnSync(join(copy, 'scripts/install-launcher.sh'), { env, cwd: rig.home, encoding: 'utf8' });
+
+    expect(refused.status).not.toBe(0);
+    expect(refused.stderr).toContain('not a git checkout');
+    expect(await rig.recorded()).toEqual([]);
+    expect(existsSync(settings(rig.home))).toBe(false);
+  });
+
+  it('removes the job, the applet, both job files, the releases, the old job file and an old login agent on uninstall, and keeps the logs and the connections files', async ({ onTestFinished }) => {
+    const rig = await fakeRig(onTestFinished, 'install-launcher');
+    const stage = await stageCheckout(rig);
+    await run(stage, 'scripts/install-launcher.sh', rig);
     const jobs = ['production', 'dev'].map((connections) => jobFile(rig.home, connections));
     expect(jobs.filter((job) => existsSync(job))).toEqual(jobs);
+    expect(existsSync(releases(rig.home))).toBe(true);
     const log = serverErrorLogPath(rig.home);
     await writeFile(log, 'an error\n');
+    await writeFile(join(settings(rig.home), 'connections-production.json'), '{"targets": {}}');
     await writeFile(oldJob(rig.home), 'the old job');
     await mkdir(dirname(oldAgent(rig.home)), { recursive: true });
     await writeFile(oldAgent(rig.home), 'the old agent');
     await writeFile(rig.loaded, '');
 
-    expect(await run('scripts/uninstall-launcher.sh', rig)).toEqual([`launchctl print ${service}`, `launchctl bootout ${service}`, `launchctl print ${service}`]);
+    expect(await run(stage, 'scripts/uninstall-launcher.sh', rig)).toEqual([`launchctl print ${service}`, `launchctl bootout ${service}`, `launchctl print ${service}`]);
     expect(existsSync(rig.loaded)).toBe(false);
     expect(existsSync(applet(rig.home))).toBe(false);
     expect(jobs.filter((job) => existsSync(job))).toEqual([]);
+    expect(existsSync(releases(rig.home))).toBe(false);
     expect(existsSync(oldJob(rig.home))).toBe(false);
     expect(existsSync(oldAgent(rig.home))).toBe(false);
     expect(readFileSync(log, 'utf8')).toBe('an error\n');
+    expect(readFileSync(join(settings(rig.home), 'connections-production.json'), 'utf8')).toBe('{"targets": {}}');
 
     // Again, with nothing left to remove.
-    expect(await run('scripts/uninstall-launcher.sh', rig)).toEqual([`launchctl print ${service}`]);
+    expect(await run(stage, 'scripts/uninstall-launcher.sh', rig)).toEqual([`launchctl print ${service}`]);
   });
 });
 
@@ -279,7 +522,7 @@ describe.skipIf(process.platform !== 'darwin')('the applet', () => {
   async function compiled(onTestFinished: Parameters<typeof fakeRig>[0]) {
     const rig = await fakeRig(onTestFinished, 'applet');
     const app = join(rig.home, 'Setlist Controller.app');
-    execFileSync('/usr/bin/osacompile', ['-s', '-o', app], { input: appletSource({ repoRoot: REPO_ROOT, nodePath: NODE }), stdio: ['pipe', 'pipe', 'pipe'] });
+    execFileSync('/usr/bin/osacompile', ['-s', '-o', app], { input: appletSource({ home: HOME, nodePath: NODE }), stdio: ['pipe', 'pipe', 'pipe'] });
     return { rig, script: join(app, 'Contents/Resources/Scripts/main.scpt') };
   }
 

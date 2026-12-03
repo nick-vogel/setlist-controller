@@ -1,4 +1,5 @@
 import { isAbsolute, join } from 'node:path';
+import { currentReleasePath } from './server-job.ts';
 
 // The Setlist Controller app on the stage MacBook: a stay-open AppleScript applet, compiled by the install script with
 // `osacompile -s`. It holds no logic beyond its two dialogs. When it opens, it asks which connections to use and runs
@@ -20,8 +21,9 @@ const QUIT_REASON_KEYWORD = 0x7768793f;
 const SESSION_ENDS = [0x726c676f, 0x72657374, 0x73687574];
 
 export type AppletOptions = {
-  // The repository's absolute path on the stage MacBook.
-  repoRoot: string;
+  // The operator's home folder. The applet runs the launcher of the release in use, never the checkout's, so a branch
+  // switch in the checkout cannot break opening or quitting the app.
+  home: string;
   // The node binary's absolute path, captured at install time, since an applet's shell has no useful PATH.
   nodePath: string;
 };
@@ -29,9 +31,9 @@ export type AppletOptions = {
 // An AppleScript string literal: a backslash and a double quote are the two characters it escapes.
 const literal = (text: string) => `"${text.replaceAll('\\', '\\\\').replaceAll('"', '\\"')}"`;
 
-export function appletSource({ repoRoot, nodePath }: AppletOptions): string {
+export function appletSource({ home, nodePath }: AppletOptions): string {
   if (!isAbsolute(nodePath)) throw new Error(`The node path must be absolute, since an applet's shell has no PATH: ${nodePath}`);
-  const launcher = join(repoRoot, 'src/launcher/main.ts');
+  const launcher = join(currentReleasePath(home), 'src/launcher/main.ts');
   return `-- Built by scripts/install-launcher.sh from src/install/applet.ts. Run the install script again to rebuild it.
 use AppleScript version "2.4"
 use framework "Foundation"
