@@ -36,8 +36,6 @@ const SET_MUTE = '/live/track/set/mute';
 const FIRE = '/live/clip_slot/fire';
 const SET_TIME = '/live/song/set/current_song_time';
 const SET_NAME = '/live/song/cue_point/set/name';
-const PROBE = '/live/application/get/version';
-const GET_CUE_POINTS = '/live/song/get/cue_points';
 
 // The contract run against the in-process fake Live, as `main.ts run --target fake` starts it, and
 // interrupted once the fake Live has received a message that matches, by default once the run has
@@ -71,10 +69,10 @@ async function interruptedRun(
   return { running, interrupt: () => interrupted.abort() };
 }
 
-// The contract run against the fake Live, held inside the rename step: the fake Live has renamed the Verse with a +SKIP
-// and holds its reply to the locator read after it, so the run waits there with the step's second rename not yet sent.
-// The fake Live goes on holding every reply until the test releases them.
-async function heldAtRename() {
+// The contract run against the fake Live, with atRename called as the fake Live receives the step's first rename, after
+// it records it and before it acts on it. The run has sent the rename and the locator read after it and is waiting on
+// the reply, so whatever atRename does lands between the step's two renames, with no race against the run's timers.
+async function runAtRename(atRename: (fake: FakeLive, interrupt: () => void) => void) {
   live = await startFakeLive({
     cuePoints: TEST_SET,
     tempo: TEST_SET_TEMPO,
@@ -87,23 +85,25 @@ async function heldAtRename() {
     port: 0,
   });
   const fake = live;
-  fake.holdReplies();
   const interrupted = new AbortController();
+  const interrupt = () => interrupted.abort();
+  // The fake Live records each message it receives with received.push before it acts on it.
+  const record = fake.received.push.bind(fake.received);
+  let renamed = false;
+  fake.received.push = (...messages) => {
+    const count = record(...messages);
+    if (!renamed && messages.some((message) => message.address === SET_NAME)) {
+      renamed = true;
+      atRename(fake, interrupt);
+    }
+    return count;
+  };
   const running = runContractCheck({
     target: { kind: 'fake', host: '127.0.0.1', port: fake.port, replyPort: 0 },
     bindHost: '127.0.0.1',
     signal: interrupted.signal,
   });
-  // Lets the probe's reply through, then the first locator read's, each on its own.
-  const reads = () => fake.received.filter((message) => message.address === GET_CUE_POINTS).length;
-  await vi.waitFor(() => expect(fake.received.some((message) => message.address === PROBE)).toBe(true));
-  fake.releaseReplies();
-  fake.holdReplies();
-  await vi.waitFor(() => expect(reads()).toBe(1));
-  fake.releaseReplies();
-  fake.holdReplies();
-  await vi.waitFor(() => expect(reads()).toBe(2));
-  return { live: fake, running, interrupt: () => interrupted.abort() };
+  return { live: fake, running, interrupt };
 }
 
 // Matches a message of the listen step, the step after the rename step.
@@ -358,10 +358,8 @@ describe('the contract check', () => {
   }, 10_000);
 
   it('records that a second rename did not restore the Verse when Live loses it, and puts the name back itself', async () => {
-    const { live: fake, running, interrupt } = await heldAtRename();
-    fake.loseNext(SET_NAME);
-    fake.releaseReplies();
-    await vi.waitFor(() => expect(fake.received.some(listening)).toBe(true));
+    const { live: fake, running, interrupt } = await runAtRename((fake) => fake.loseNext(SET_NAME));
+    await vi.waitFor(() => expect(fake.received.some(listening)).toBe(true), { timeout: 5000 });
 
     interrupt();
     const record = await running;
@@ -373,15 +371,12 @@ describe('the contract check', () => {
   }, 10_000);
 
   it("puts the Verse's name back when it is interrupted between the step's two renames", async () => {
-    const { live: fake, running, interrupt } = await heldAtRename();
-    const renames = () => fake.received.filter((message) => message.address === SET_NAME).map((message) => message.args);
-    expect(renames()).toEqual([[1, '1 - Verse +SKIP']]);
-
-    interrupt();
+    const { live: fake, running } = await runAtRename((_fake, interrupt) => interrupt());
 
     expect((await running).aborted).toBe(INTERRUPTED);
     await vi.waitFor(() => expect(fake.cuePoints()).toEqual(TEST_SET));
-    expect(renames()).toEqual([
+    // The step's own second rename never went: the run was interrupted before it, so the clean-up sent this one.
+    expect(fake.received.filter((message) => message.address === SET_NAME).map((message) => message.args)).toEqual([
       [1, '1 - Verse +SKIP'],
       [1, '1 - Verse'],
     ]);
