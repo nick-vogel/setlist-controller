@@ -28,6 +28,7 @@
 ## Approach decisions
 - **A rename targets the locator Live holds now, not the last read's index (finding 1).** The skip is held, a cue-points read is requested, and the rename goes to the index in that fresh read whose name and beat match the section's locator; no match drops the skip. This mirrors the controller's existing rule that a cue-points read is the only source of the set (the read after the rename, and the one-rename-at-a-time wait).
 - **Live starting by any path ends a parked bar (finding 2),** as the controller's own Play already does by clearing `parked` before it starts.
+- **The one-rename-at-a-time test covers both windows (finding 1, remediation).** With the rename behind the aiming read, `test/skip-edit.test.ts` "ignores a second set-skip before the first one's read comes back" sends its second tap while the aiming read is held, and a new test, "ignores a set-skip after the rename until the read after it comes back", covers the window between the rename and its read by losing that read with `rig.live.loseNext` and letting the 5-second set poll end the wait.
 
 ## Confirmed Issues
 ### 1. Edit mode can rename the wrong locator when Live's locators changed since the last read — MEDIUM
@@ -246,3 +247,23 @@ Tests judged: 89 (73 in 7 new files, 16 added or edited in 9 modified files). Gr
 
 ## Verdict
 **Not ready.** Gate: fix finding 1 (MEDIUM) before the PR opens. Findings 2 to 7 are LOW and can be fixed in the same remediation round or filed as follow-ups. NFI A to F need a test or a decision, none of them a gate.
+
+## Remediation — 2026-12-03
+| Finding | Commit | Proof | Comments added | Verify verdict |
+| --- | --- | --- | --- | --- |
+| 1 (MEDIUM) | `1e8cb6b` setlist-controller#59 pre-PR review 7 finding 1: Edit mode renamed a locator by the last read's index, so a locator edit at the laptop sent the rename to another locator | red→green: `cp docs/reviews/setlist-controller-59/repro/review-7-stale-rename.test.ts test/ && pnpm exec vitest run test/review-7-stale-rename.test.ts` (red: the Intro renamed `1 - Verse +SKIP`; green after). The case moved into `test/skip-edit.test.ts` "a set-skip aimed at the locators Live holds now" with the two fallback cases the brief names (a moved or renamed locator, a read answered after Live started), each red before the fix; `pnpm exec vitest run test/skip-edit.test.ts test/contract.test.ts test/fake-live-cue-point-name.test.ts` 41 passed | 0 new; 8 lines are the two existing comments on the rename wait and the `set-skip` case, rewritten because the rename now waits for a fresh read (comments-must-be-load-bearing) | proved by execution (MEDIUM, proof executed, preserve suites green) |
+| 2 (LOW) | — deferred | — | — | LOW tail, not worked this round (eng-pipeline#34) |
+| 3 (LOW) | — deferred | — | — | LOW tail, not worked this round |
+| 4 (LOW) | — deferred | — | — | LOW tail, not worked this round |
+| 5 (LOW) | — deferred | — | — | LOW tail, not worked this round |
+| 6 (LOW) | — deferred | — | — | LOW tail, not worked this round |
+| 7 (LOW, comment hygiene) | — deferred | — | — | LOW tail, not worked this round |
+
+Full checks at `1e8cb6b`: `pnpm lint`, `pnpm typecheck`, `pnpm build`, `pnpm check:private` and `pnpm check:private --range origin/main..HEAD` pass. `pnpm test` red on run 1 (`test/propresenter.test.ts:1991` "moves one slide on with Next slide while armed and playing between two planned changes…", expected `[]` to equal one trigger, under load 15.97) and green on run 2 (4145 passed, 6 skipped): a flake by the retry rule. `pnpm test:e2e` red on run 1 (`[chromium-android] e2e/setup.spec.ts:80` QR code test, 30 s test timeout, at load 36) and 276/276 on run 2: a flake by the retry rule.
+
+### Known regressions, deferred
+None.
+
+### Rework briefs
+None: no verify agent ran, so no rework pass.
+
