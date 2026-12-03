@@ -1,12 +1,12 @@
 import { setTimeout as wait } from 'node:timers/promises';
 import { loadConnectionsConfig } from '../server/connections-config.ts';
-import { eosKind } from '../server/eos.ts';
+import { eosKind, readEosSection } from '../server/eos.ts';
 import { proPresenterKind } from '../server/propresenter.ts';
 import { nameKey, namesMatch } from '../shared/match-name.ts';
 import { songPresentation } from '../shared/song-presentation.ts';
 import { readBuiltSet, type BuiltSong } from './built-set.ts';
 import { colourAt, pictureHue } from './colour.ts';
-import { connectEos, EOS_PORT, EosNotLive, EosRejected, EosSilent, type Eos, type EosAddress, type EosColour, type EosCue, type EosLimits, type EosTime } from './eos.ts';
+import { connectEos, EosNotLive, EosRejected, EosSilent, type Eos, type EosAddress, type EosColour, type EosCue, type EosLimits, type EosTime } from './eos.ts';
 import { readLightsConfig, type LightsConfig } from './lights-config.ts';
 import { decodePng } from './png.ts';
 import { proPresenter, PROPRESENTER_ASKS_AGAIN, PROPRESENTER_PORT, ProPresenterRefused, ProPresenterSilent, type ProPresenter, type ProPresenterAddress } from './propresenter.ts';
@@ -465,9 +465,9 @@ function oneLine(error: unknown): string {
   return (error instanceof Error ? error.message : String(error)).replace(/\s*\n\s*/g, ' ');
 }
 
-// Eos's address and cue list, from the "eos" section of the connections config file, and ProPresenter's address, from
-// its "propresenter" section, or why the file does not give one of the two, Eos first, to follow the file's path in a
-// problem line. The file is read by the server's own reader, with the server's own check of each section, so a section
+// Eos's address and cue list, from the "eos" section of the connections config file as the server reads it (its first
+// Mac's address and port), and ProPresenter's address, from its "propresenter" section, or why the file does not give
+// one of the two, Eos first, to follow the file's path in a problem line. The file is read by the server's own reader, with the server's own check of each section, so a section
 // the server takes is one the mode takes, and one it rejects is rejected here in the server's sentences. Building the
 // server's targets for the check opens no connection and reads no file: ProPresenter's state path is never used. The
 // file's other sections are no concern of the mode's: they come back as kinds this reader does not know, and are left
@@ -482,7 +482,11 @@ async function connectionSections(path: string): Promise<{ eos: EosSection; proP
       label: lights.label,
       create(section) {
         const made = lights.create(section);
-        if ('target' in made) eos = { host: section.host as string, port: (section.port as number | undefined) ?? EOS_PORT, cueList: section.cueList as number };
+        const read = readEosSection(section);
+        if ('target' in made && 'macs' in read) {
+          const [{ host, port }] = read.macs;
+          eos = { host, port, cueList: read.cueList };
+        }
         return made;
       },
     },
