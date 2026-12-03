@@ -20,17 +20,17 @@ export type OpsFlag = { name: `ops_${string}`; kind: 'ops'; default: false };
 // The name is `<kind>_<feature>` in snake_case, and the default is always off, so a missing value
 // never shows unfinished work.
 export type FlagDefinition = ReleaseFlag | OpsFlag;
-export type FlagName = FlagDefinition['name'];
 
 // The registry: every flag the server has. Empty until a flagged epic's first ticket adds its
 // release flag here.
-export const FLAGS: FlagDefinition[] = [];
+export const FLAGS = [] as const satisfies readonly FlagDefinition[];
+export type FlagName = (typeof FLAGS)[number]['name'];
 
 // The one way the server reads a flag. Every call site gets it from startServer.
-export type Flags = {
+export type Flags<Name extends string = FlagName> = {
   // The flag's value: the block's value for it, or its default, off. A name the registry does not
   // hold reads off too.
-  read(name: FlagName): boolean;
+  read(name: Name): boolean;
   // Every registry flag with its value, and each problem with the block, for the setup screen.
   status(): FlagsStatus;
 };
@@ -40,7 +40,7 @@ const EXAMPLE = '{ "release_<feature>": true }';
 // The flags from the block, as the connections config loader read it: undefined when the file had
 // no block, or when the file itself could not be read, in which case the connections section
 // already shows the file's problem. Never throws: a wrong block is a status for the setup screen.
-export function readFlags(features: unknown, registry: readonly FlagDefinition[]): Flags {
+export function readFlags<const Registry extends readonly FlagDefinition[]>(features: unknown, registry: Registry): Flags<Registry[number]['name']> {
   const values = new Map<string, boolean>();
   const problems: string[] = [];
   if (features !== undefined && !isObject(features)) {

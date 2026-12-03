@@ -1,8 +1,8 @@
 import { resolve } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, expectTypeOf, it } from 'vitest';
 import type { CuePoint } from '../src/fake-live/fake-live.ts';
 import { loadConnectionsConfig } from '../src/server/connections-config.ts';
-import { FLAGS, readFlags, type FlagDefinition, type FlagName } from '../src/server/flags.ts';
+import { FLAGS, readFlags, type FlagDefinition, type Flags } from '../src/server/flags.ts';
 import type { FlagsStatus } from '../src/shared/setup.ts';
 import { NO_CONNECTIONS, startRig, type Rig } from './harness.ts';
 
@@ -45,6 +45,8 @@ const ALL_OFF: FlagsStatus['flags'] = [
   { name: 'release_sample_feature', kind: 'release', value: false, epic: 'setlist-controller#1' },
   { name: 'ops_sample_switch', kind: 'ops', value: false },
 ];
+
+const REAL_REGISTRY: readonly FlagDefinition[] = FLAGS;
 
 const flagsWith = async (connectionsConfig: string) => {
   rig = await startRig(SET, {}, { connectionsConfig, flags: REGISTRY });
@@ -108,8 +110,12 @@ describe('the read function', () => {
   it('never uses a name the registry does not hold, even one the block turns on', async () => {
     const flags = await reader(UNKNOWN_NAME);
 
-    expect(flags.read('release_retired_feature' as FlagName)).toBe(false);
+    expect(flags.read('release_retired_feature')).toBe(false);
     expect(flags.read('release_sample_feature')).toBe(true);
+  });
+
+  it("takes on the server's reader only a name the real registry holds, so a misspelt or removed name fails the typecheck", () => {
+    expectTypeOf<'release_chart_veiw'>().not.toExtend<Parameters<Flags['read']>[0]>();
   });
 
   it('reads a flag with a bad value off, and the rest of the block as it stands', async () => {
@@ -144,7 +150,7 @@ describe('the suite', () => {
     rig = await startRig(SET);
 
     const status = await rig.flags();
-    expect(status.flags.map(({ name, value }) => ({ name, value }))).toEqual(FLAGS.map(({ name }) => ({ name, value: false })));
+    expect(status.flags.map(({ name, value }) => ({ name, value }))).toEqual(REAL_REGISTRY.map(({ name }) => ({ name, value: false })));
     expect(status.problems).toEqual([]);
   });
 });
@@ -163,8 +169,8 @@ function contractProblems(flag: FlagDefinition): string[] {
 
 describe('the flag registry', () => {
   it('holds every flag under the contract: its name, its kind, off by default, and a release flag its epic', () => {
-    expect(FLAGS.flatMap(contractProblems)).toEqual([]);
-    expect(new Set(FLAGS.map((flag) => flag.name)).size).toBe(FLAGS.length);
+    expect(REAL_REGISTRY.flatMap(contractProblems)).toEqual([]);
+    expect(new Set(REAL_REGISTRY.map((flag) => flag.name)).size).toBe(REAL_REGISTRY.length);
   });
 
   // The registry starts empty, so the check is shown to catch each break on entries of its own.
