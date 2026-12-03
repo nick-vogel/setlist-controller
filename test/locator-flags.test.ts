@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { readFlags, type SectionFlags, withFlags, withLoopFlag } from '../src/shared/locator-flags.ts';
+import { readFlags, type SectionFlags, withFlags, withLoopFlag, withSkip } from '../src/shared/locator-flags.ts';
+import { parseSet } from '../src/server/set-parser.ts';
 
 // The planned-loop flag on a Sunday locator's section name, which the set builder writes and the set parser reads.
 describe('the planned-loop flag', () => {
@@ -106,5 +107,62 @@ describe('the locator flags', () => {
       { skip: true, loop: { passes: 2 }, jump: { name: 'Bridge', occurrence: 1 } },
     ];
     for (const flags of cases) expect(readFlags(withFlags('Pre Chorus', flags))).toEqual({ name: 'Pre Chorus', ...flags });
+  });
+});
+
+// Edit mode's rename (setlist-controller#61): the whole locator name as Live holds it, with `+SKIP` added or stripped
+// and every other part kept.
+describe('the skip rename', () => {
+  it('adds +SKIP at the end of a name with no jump', () => {
+    expect(withSkip('3 - Verse 2', true)).toBe('3 - Verse 2 +SKIP');
+    expect(withSkip('1 - Intro (Build My Life)', true)).toBe('1 - Intro (Build My Life) +SKIP');
+    expect(withSkip('2 - Chorus +LOOP:2', true)).toBe('2 - Chorus +LOOP:2 +SKIP');
+    expect(withSkip('2 - Bridge +LOOP', true)).toBe('2 - Bridge +LOOP +SKIP');
+  });
+
+  it('adds +SKIP before a jump flag, so the jump still reads', () => {
+    expect(withSkip('3 - Bridge >>> Chorus@2', true)).toBe('3 - Bridge +SKIP >>> Chorus@2');
+    expect(withSkip('3 - Bridge +LOOP >>> Chorus@2', true)).toBe('3 - Bridge +LOOP +SKIP >>> Chorus@2');
+  });
+
+  it('keeps the separator as written', () => {
+    expect(withSkip('4 \u2013 Tag', true)).toBe('4 \u2013 Tag +SKIP');
+    expect(withSkip('4\u2014Tag', true)).toBe('4\u2014Tag +SKIP');
+  });
+
+  it('strips +SKIP in any letter case wherever it sits among the plus flags', () => {
+    expect(withSkip('3 - Verse 2 +SKIP', false)).toBe('3 - Verse 2');
+    expect(withSkip('3 - Verse 2 +skip', false)).toBe('3 - Verse 2');
+    expect(withSkip('2 - Chorus +SKIP +LOOP:2', false)).toBe('2 - Chorus +LOOP:2');
+    expect(withSkip('2 - Chorus +LOOP:2 +Skip', false)).toBe('2 - Chorus +LOOP:2');
+    expect(withSkip('3 - Bridge +SKIP +LOOP >>> Chorus@2', false)).toBe('3 - Bridge +LOOP >>> Chorus@2');
+    expect(withSkip('1 - Intro (Build My Life) +SKIP', false)).toBe('1 - Intro (Build My Life)');
+  });
+
+  it('gives a name already in the asked state back unchanged', () => {
+    expect(withSkip('3 - Verse 2 +SKIP', true)).toBe('3 - Verse 2 +SKIP');
+    expect(withSkip('2 - Chorus +skip +LOOP:2', true)).toBe('2 - Chorus +skip +LOOP:2');
+    expect(withSkip('3 - Verse 2', false)).toBe('3 - Verse 2');
+    expect(withSkip('3 - Bridge +SKIPPED', false)).toBe('3 - Bridge +SKIPPED');
+    expect(withSkip('3 - Bridge >>> Chorus', false)).toBe('3 - Bridge >>> Chorus');
+  });
+
+  it('changes only the skip when the set parser reads the renamed set', () => {
+    const names = ['1 - Intro (Build My Life)', '1 - Chorus +LOOP:2', '1 - Bridge +LOOP >>> Chorus@1', '1 - Outro', '1 - End'];
+    const read = (all: string[]) => parseSet(all.map((name, index) => ({ name, time: index * 16 })));
+    const before = read(names);
+    for (const index of [0, 1, 2]) {
+      const skipped = names.map((name, at) => (at === index ? withSkip(name, true) : name));
+      const after = read(skipped);
+      const song = after.songs[0];
+      const was = before.songs[0];
+      expect(after.warnings).toEqual([]);
+      expect(song?.title).toBe('Build My Life');
+      expect(song?.sections.map((section) => section.name)).toEqual(['Intro', 'Chorus', 'Bridge', 'Outro']);
+      expect(song?.sections[index]?.skip).toBe(true);
+      expect(song?.sections.map((each) => ({ ...each, skip: undefined }))).toEqual(was?.sections);
+      const restored = read(skipped.map((name, at) => (at === index ? withSkip(name, false) : name)));
+      expect(restored).toEqual(before);
+    }
   });
 });

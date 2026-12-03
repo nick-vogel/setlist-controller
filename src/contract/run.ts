@@ -3,6 +3,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import * as abletonosc from '../shared/abletonosc.ts';
 import { CLIP_SLOT_IS_PLAYING, CUE_POINTS, LISTENED_PROPERTIES, listenReply, METRONOME, PROBE, TRACK_DATA, TRACK_MUTE, TRACK_NAMES, TRACK_VOLUME, type OutMessage } from '../shared/abletonosc.ts';
 import { decode, encode, type OscArgument, type OscOutArgument } from '../shared/osc.ts';
+import { withSkip } from '../shared/locator-flags.ts';
 import {
   BEATS_PER_BAR,
   countInLabel,
@@ -76,6 +77,8 @@ export const CONTINUE_IGNORES_SET = { step: 'set-while-stopped', observation: 'c
 export const START_IGNORES_SET = { step: 'start-after-set', observation: 'start_playing ignores the sought beat' } as const;
 export const PARKED_PLAYS_FROM_BAR = { step: 'parked-seek', observation: 'plays from the sought bar' } as const;
 export const CLIP_STARTS_ON_BAR_LINE = { step: 'clip-slot-fire', observation: 'starts on the next bar line' } as const;
+export const RENAME_IN_PLACE = { step: 'cue-point-rename', observation: 'renames the locator in place' } as const;
+export const RENAME_RESTORES = { step: 'cue-point-rename', observation: 'a second rename restores it' } as const;
 
 // Longer than AbletonOSC's ~100 ms tick, so a message sent has been handled and its reports are in.
 const SETTLE_MS = 500;
@@ -128,6 +131,7 @@ export async function runContractCheck({ target, bindHost, signal }: RunOptions)
     if (run.braceMoved) {
       for (const message of abletonosc.loopBrace(TEST_SET_LOOP.start, TEST_SET_LOOP.length)) await run.flush(message);
     }
+    if (run.cueRenamed) await run.flush(abletonosc.setCuePointName(CUE.verse, VERSE_NAME));
     for (const [track, volume] of run.savedVolumes) await run.flush(abletonosc.setTrackVolume(track, volume));
     if (run.savedMetronome !== undefined) await run.flush(abletonosc.setMetronome(run.savedMetronome));
     if (run.muteSet) await run.flush(abletonosc.setTrackMute(MUTE_PROBE_TRACK_INDEX, false));
@@ -253,6 +257,9 @@ function session(socket: Socket, target: Target, signal?: AbortSignal) {
     savedMetronome: undefined as boolean | undefined,
     // Whether the mute step has muted its track and not yet seen it unmuted.
     muteSet: false,
+    // Whether the rename step has renamed the Verse and not yet seen its name back, so a run that stops in between
+    // never leaves the test set failing the next run's locator read.
+    cueRenamed: false,
   };
 }
 
@@ -263,6 +270,7 @@ type Session = ReturnType<typeof session>;
 const STEPS: ((run: Session) => Promise<void>)[] = [
   probeStep,
   cuePointsStep,
+  cuePointNameStep,
   listenStep,
   trackVolumesStep,
   metronomeStep,
@@ -312,6 +320,46 @@ async function cuePointsStep(run: Session): Promise<void> {
   if (!isTestSet(pairs)) {
     throw new Abort(`The open set is not the test set. Expected these locators:\n${TEST_SET.map((cue) => `  ${locatorLine(cue)}`).join('\n')}`);
   }
+}
+
+// The Verse's locator name as the test set has it.
+const VERSE_NAME = TEST_SET[CUE.verse]?.name ?? '';
+
+// The locators as get/cue_points reports them, (name, time) pairs, sent at once after whatever came before, as the
+// controller reads them straight after a rename. Undefined when no reply came.
+async function readLocators(run: Session): Promise<Value[] | undefined> {
+  const sentAt = run.now();
+  run.send(abletonosc.getCuePoints());
+  await run.waitFor(() => run.reportsOn(CUE_POINTS, sentAt).length > 0, REPLY_TIMEOUT_MS);
+  const reply = run.reportsOn(CUE_POINTS, sentAt)[0];
+  if (!reply) return undefined;
+  const pairs: Value[] = [];
+  for (let index = 0; index < reply.args.length; index += 2) {
+    const [name, time] = [reply.args[index], reply.args[index + 1]];
+    pairs.push([String(name), typeof time === 'number' ? round(time) : String(time)]);
+  }
+  return pairs;
+}
+
+// Edit mode's skip and restore (setlist-controller#61): rename the Verse with a +SKIP, as the controller builds it, and
+// read the locators straight after, then rename it back and read them again. Live renames in place, at the same index
+// and beat, and leaves every other locator alone (setlist-controller-archive#619 section 3, Live 12.4.16).
+async function cuePointNameStep(run: Session): Promise<void> {
+  const current = run.begin(RENAME_IN_PLACE.step, 'Rename the Verse with a skip flag, then back');
+  const expected = (verse: string) => TEST_SET.map(({ name, time }, index) => [index === CUE.verse ? verse : name, time]);
+  const skipped = withSkip(VERSE_NAME, true);
+
+  run.send(abletonosc.setCuePointName(CUE.verse, skipped));
+  run.cueRenamed = true;
+  const renamed = await readLocators(run);
+  current.observations['renamed locators'] = renamed ?? UNOBSERVED;
+  current.observations[RENAME_IN_PLACE.observation] = renamed ? yesNo(JSON.stringify(renamed) === JSON.stringify(expected(skipped))) : UNOBSERVED;
+
+  run.send(abletonosc.setCuePointName(CUE.verse, VERSE_NAME));
+  const restored = await readLocators(run);
+  if (restored && isTestSet(restored)) run.cueRenamed = false;
+  current.observations[RENAME_RESTORES.observation] = restored ? yesNo(isTestSet(restored)) : UNOBSERVED;
+  if (!restored) current.notes.push(`No reply to ${CUE_POINTS} within ${REPLY_TIMEOUT_MS} ms.`);
 }
 
 async function listenStep(run: Session): Promise<void> {

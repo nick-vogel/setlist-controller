@@ -1,6 +1,8 @@
 import type { Command } from '../shared/command.ts';
 import { COUNT_OFF, countInFor, countStart, isPad } from '../shared/count-in.ts';
 import { activeSong } from '../shared/safe-mode.ts';
+import { withSkip } from '../shared/locator-flags.ts';
+import { skipChange } from '../shared/section-skip.ts';
 import { stepTarget } from '../shared/section-step.ts';
 import {
   sameSection,
@@ -97,6 +99,9 @@ export type ControllerOutput = {
   setMetronome(on: boolean): void;
   // Asks Live for its cue points, which come back as a cue-points event.
   requestCuePoints(): void;
+  // Asks Live to rename the cue point at that index in the list it reported. Live sends no reply; the next read of the
+  // cue points has the new name.
+  renameCuePoint(cue: number, name: string): void;
   // Fades the music out to silence. Live plays on.
   fadeOut(): void;
   // Fades the music back in from silence.
@@ -144,7 +149,7 @@ export const METER_SETTLE_MS = 50;
 // The clock times a jump tapped while stopped, which no report of the playhead may ever clear, and a
 // loop asked for, which no report of the loop may ever answer.
 export function startPlaybackController(
-  { onChange, jump, continuePlaying, startPlaying, stopPlaying, setSongTime, loopOn: sendLoopOn, loopOff: sendLoopOff, setMetronome, requestCuePoints, fadeOut, fadeIn, countOff, fireCue, muteGuide }: ControllerOutput,
+  { onChange, jump, continuePlaying, startPlaying, stopPlaying, setSongTime, loopOn: sendLoopOn, loopOff: sendLoopOff, setMetronome, requestCuePoints, renameCuePoint, fadeOut, fadeIn, countOff, fireCue, muteGuide }: ControllerOutput,
   clock: Clock,
 ): PlaybackController {
   let live: PlaybackState['live'] = 'not-connected';
@@ -293,6 +298,14 @@ export function startPlaybackController(
   // The section whose planned next's spoken cue has fired (followPlannedJump), until the playhead
   // leaves it, moves back inside it, or the leader's command replaces the plan. Null while none has.
   let plannedCued: SectionAddress | null = null;
+
+  // Each locator's name as Live's last cue-points read the controller took gave it, flags and all, by cue index, which
+  // Edit mode's rename keeps every other part of (setlist-controller#61).
+  let locatorNames: string[] = [];
+  // Whether a rename the controller sent waits for the cue-points read after it. One rename at a time: the last
+  // active section's protection reads the set held, so a second rename before the read would judge an old set. The
+  // next read, or a lost Live, ends the wait; the set poll reads again while Live is stopped.
+  let renameWaiting = false;
 
   // The bar a seek parked the playhead on while Live is stopped, and the start of the section that
   // holds it, where the seek's jump moved Live's start marker. Live never plays from a beat set while
@@ -1180,6 +1193,7 @@ export function startPlaybackController(
             forgetStart();
             clearJump();
             parked = null;
+            renameWaiting = false;
           }
           break;
         case 'cue-points': {
@@ -1189,8 +1203,18 @@ export function startPlaybackController(
           // loaded, a read answered while Live plays is dropped, so the set cannot change mid-song,
           // a read sent on reconnecting included; the poll reads it again once Live stops.
           if (set && playing) return unchanged();
+          locatorNames = event.cuePoints.map((cuePoint) => cuePoint.name);
+          renameWaiting = false;
           const read = parseSet(event.cuePoints);
           if (set && JSON.stringify(read) === JSON.stringify(set)) return unchanged();
+          // A set that differs only in which sections are skipped, as Edit mode's rename or a +SKIP typed at the
+          // laptop leaves it, keeps every index and beat, so the leader's choices stay: the end toggles, the parked
+          // bar, the song meters and the CUES track (setlist-controller#61).
+          if (set && sameButSkips(set, read)) {
+            set = read;
+            slots = cueSlots(set.songs);
+            break;
+          }
           set = read;
           endToggles = defaultEndToggles(set);
           slots = cueSlots(set.songs);
@@ -1564,6 +1588,22 @@ export function startPlaybackController(
           metronomeDue = false;
           setMetronome(command.on);
           return;
+        case 'set-skip': {
+          // Only while Live is stopped, with no start or stop on its way to Live, no count-in held and no rename of
+          // its own still waiting for its read. A section skipChange protects, or one already as asked, is ignored.
+          // The rename keeps every other part of the locator's name as Live holds it, and the read straight after it
+          // changes the set, and only then the snapshot (setlist-controller#61).
+          if (playing || stopWait || startSent || countIn || renameWaiting) return;
+          const song = set?.songs.find((candidate) => candidate.number === command.song);
+          const section = song?.sections[command.section];
+          const name = section && locatorNames[section.cue];
+          if (!song || !section || name === undefined) return;
+          if (skipChange(song, command.section) !== (command.skip ? 'skip' : 'restore')) return;
+          renameCuePoint(section.cue, withSkip(name, command.skip));
+          renameWaiting = true;
+          requestCuePoints();
+          return;
+        }
       }
       onChange(snapshot());
     },
@@ -1619,12 +1659,22 @@ function defaultEndToggles(set: SetList): Record<number, EndToggle> {
   );
 }
 
+// Whether two sets differ in nothing but which sections are skipped.
+function sameButSkips(a: SetList, b: SetList): boolean {
+  const withoutSkips = (set: SetList) => ({
+    ...set,
+    songs: set.songs.map((song) => ({ ...song, sections: song.sections.map((section) => ({ ...section, skip: undefined })) })),
+  });
+  return JSON.stringify(withoutSkips(a)) === JSON.stringify(withoutSkips(b));
+}
+
 // No planned jump made, for a song the playhead is not in.
 const NONE_SPENT: ReadonlySet<number> = new Set();
 
 // The commands that leave a fired planned call standing (the command case of the controller).
 const KEEPS_PLANNED_CALL: ReadonlySet<Command['kind']> = new Set([
   'set-end-toggle',
+  'set-skip',
   'set-safe-mode',
   'set-metronome',
   'refresh',

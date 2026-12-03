@@ -2058,6 +2058,28 @@ main.leader-page {
   border: 1px solid currentColor;
 }
 
+/* Edit mode (setlist-controller#61): each section the leader may skip or restore carries its action, a skip in red and
+   a restore in green, and a protected section is dimmed with no action. A skipped section keeps its grey. */
+.timeline-section-badge.edit-action.skip {
+  background: #e5484d;
+  color: #fff;
+}
+
+.timeline-section-badge.edit-action.restore {
+  background: #46a758;
+  color: #fff;
+}
+
+.timeline-section.edit-target {
+  outline: 2px dashed rgba(255, 255, 255, 0.35);
+  outline-offset: -2px;
+}
+
+.timeline-section.edit-protected {
+  opacity: 0.4;
+  cursor: default;
+}
+
 .timeline-end {
   position: absolute;
   top: 0;
@@ -2206,6 +2228,37 @@ main.leader-page {
 }
 
 .timeline-pause.unavailable {
+  opacity: 0.4;
+  cursor: default;
+}
+
+/* Edit, after Click: grey like Click while off, and the amber of a mode away from the default while on. */
+.timeline-edit {
+  min-height: 4.5rem;
+  padding: 0.75rem 1rem;
+  border: 2px solid #444;
+  border-radius: 0.75rem;
+  background: #2a2a2a;
+  color: inherit;
+  font: inherit;
+  font-size: 1.375rem;
+  font-weight: 600;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  cursor: pointer;
+}
+
+.timeline-edit:active {
+  background: #3a3a3a;
+}
+
+.timeline-edit.on {
+  border-color: #f0b429;
+  background: #2a1f05;
+  color: #f0b429;
+}
+
+.timeline-edit.unavailable {
   opacity: 0.4;
   cursor: default;
 }

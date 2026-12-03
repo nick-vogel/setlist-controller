@@ -3,6 +3,7 @@ import { barStartAt, nearestBarLine, type BarLine } from '../../src/shared/bar-g
 import type { Command } from '../../src/shared/command.ts';
 import { countInLandsOn } from '../../src/shared/count-in.ts';
 import { activeSong } from '../../src/shared/safe-mode.ts';
+import { skipChange } from '../../src/shared/section-skip.ts';
 import { sectionAt, songTitle, type SetList, type Snapshot } from '../../src/shared/snapshot.ts';
 import { morePasses } from './chart-strip.ts';
 import { ClickButton } from './ClickButton.tsx';
@@ -14,6 +15,7 @@ import { LiveNotConnected } from './NowPlaying.tsx';
 import { SafeModeToggle } from './SafeModeToggle.tsx';
 import { sectionControlState, sectionState } from './section-state.ts';
 import { buildTimeline, PEEK_IDLE_MS } from './timeline-model.ts';
+import { TimelineEditButton } from './TimelineEditButton.tsx';
 import { TimelinePauseButton } from './TimelinePauseButton.tsx';
 
 // Pixels of horizontal pointer travel before a gesture becomes a drag rather than a tap.
@@ -50,7 +52,13 @@ export function TimelineView({
   const liveReady = connected && live === 'connected';
   // While Live is stopped the strip seeks: a drag, a tap on a bar and a song tab each park Live's
   // playhead on a bar (setlist-controller#60). While it plays they peek and jump, as before.
-  const seeking = liveReady && !playing;
+  // Edit mode (setlist-controller#61): each section is a Skip or Restore tap target, and no gesture seeks. The page's
+  // own state, on only while Live is connected and stopped: Live starting to play, or Live lost, leaves it.
+  const [editMode, setEditMode] = useState(false);
+  const editAvailable = liveReady && !playing;
+  if (editMode && !editAvailable) setEditMode(false);
+  const editing = editMode && editAvailable;
+  const seeking = liveReady && !playing && !editing;
   const guardedSong = activeSong(countIn, jump, now);
   const playheadSong = set.songs.find((song) => song.number === now?.song);
   const playheadSection = now && playheadSong?.sections[now.section];
@@ -412,8 +420,12 @@ export function TimelineView({
               className={['timeline-song-tab', isCurrent && 'current'].filter(Boolean).join(' ')}
               aria-current={isCurrent ? 'true' : undefined}
               onClick={() => {
-                // Stopped, a song tab parks Live on the song's first locator.
-                if (seeking) seekTo({ beat: song.startBeat, address: { song: song.number, section: 0 }, bar: 1 });
+                // Stopped, a song tab parks Live on the song's first locator. In Edit mode it only brings the song into
+                // view, and lets go of the playhead as an Edit-mode drag does, so a snapshot does not snap the strip back.
+                if (editing) {
+                  updateFollowing(false);
+                  scrollToX(layout.beatToX(song.startBeat));
+                } else if (seeking) seekTo({ beat: song.startBeat, address: { song: song.number, section: 0 }, bar: 1 });
                 else peekSong(song.startBeat);
               }}
             >
@@ -500,6 +512,9 @@ export function TimelineView({
                   const jumpIndex = song?.sections[block.section]?.jump;
                   const jumpTo = jumpIndex === undefined ? undefined : song?.sections[jumpIndex]?.name;
                   const title = song ? songTitle(song) : `Song ${block.song}`;
+                  // In Edit mode, what a tap does to the section, by the rule the server keeps: null for a protected one.
+                  const change = editing && song ? skipChange(song, block.section) : null;
+                  const action = change === 'skip' ? 'Skip' : change === 'restore' ? 'Restore' : null;
                   return (
                     <button
                       key={`${block.song}-${block.section}`}
@@ -509,8 +524,9 @@ export function TimelineView({
                         block.kind,
                         classes,
                         isCountInTarget && 'count-in-target',
-                        safeGuarded && 'safe-guarded',
+                        safeGuarded && !editing && 'safe-guarded',
                         !enabled && 'unavailable',
+                        editing && (action ? 'edit-target' : 'edit-protected'),
                       ]
                         .filter(Boolean)
                         .join(' ')}
@@ -520,11 +536,16 @@ export function TimelineView({
                       data-bars={block.bars}
                       data-beats-per-bar={block.beatsPerBar}
                       style={{ left: block.left, width: block.width }}
-                      aria-pressed={waiting}
-                      aria-disabled={safeGuarded || undefined}
-                      aria-label={`${block.name}, ${title}`}
+                      aria-pressed={editing ? undefined : waiting}
+                      aria-disabled={(editing ? !action : safeGuarded) || undefined}
+                      aria-label={action ? `${action} ${block.name}, ${title}` : `${block.name}, ${title}`}
                       disabled={!enabled}
                       onClick={(event) => {
+                        // In Edit mode a tap skips or restores the section, and a protected one does nothing.
+                        if (editing) {
+                          if (change) send({ kind: 'set-skip', ...address, skip: change === 'skip' });
+                          return;
+                        }
                         // Stopped, a tap parks Live on the start of the bar under it. A click from the
                         // keyboard has no position, and goes to the section's start.
                         if (seeking) {
@@ -550,7 +571,8 @@ export function TimelineView({
                       </span>
                       <span className="timeline-section-content">
                         <span className="timeline-section-name">{block.name}</span>
-                        {block.skipped && <span className="timeline-section-badge skipped">Skip</span>}
+                        {block.skipped && !action && <span className="timeline-section-badge skipped">Skip</span>}
+                        {action && <span className={`timeline-section-badge edit-action ${change}`}>{action}</span>}
                         {jumpTo !== undefined && <span className="timeline-section-badge jump">to {jumpTo}</span>}
                         {waiting && (
                           <span className="timeline-section-badge waiting">
@@ -622,6 +644,16 @@ export function TimelineView({
         <CountInButton song={playheadSong} now={now} playable={liveReady} playing={playing} send={send} />
         <FadeOutButton available={liveReady} playing={playing} fade={fade} send={send} />
         <ClickButton metronome={metronome} available={liveReady} send={send} />
+        <TimelineEditButton
+          available={editAvailable}
+          editing={editing}
+          onEditing={(next) => {
+            setEditMode(next);
+            // A drag in Edit mode leaves the stopped strip where it was dragged; leaving it puts the strip back under
+            // the playhead, as a stopped strip always is.
+            if (!next) updateFollowing(true);
+          }}
+        />
       </section>
     </div>
   );
