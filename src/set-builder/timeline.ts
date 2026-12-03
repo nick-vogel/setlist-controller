@@ -1,4 +1,4 @@
-import type { PlannedLoop } from '../shared/locator-flags.ts';
+import type { SectionFlags } from '../shared/locator-flags.ts';
 import { valueOf, type Element } from './als.ts';
 import type { Transition } from './build-set.ts';
 import { barAfter, barLength, barLineAtOrAfter, roundUpToBar, type Meter } from './meter.ts';
@@ -47,10 +47,10 @@ export type PlacedSong = {
   handoffBar: number;
   // Before a pad, the Pad section (padSection).
   pad?: PadSection;
-  // The planned loop each of the song's own section locators carries in the built set, by locator: what a plan build's
-  // arrangement order and item notes give (plan-order.ts). The library's song is never written, and a song with none
-  // writes its locators as they are.
-  loops?: ReadonlyMap<Element, PlannedLoop>;
+  // The flags each of the song's own section locators carries in the built set, by locator: the planned loops, skips and
+  // jumps a plan build's arrangement order and item notes give (plan-order.ts). The library's song is never written, and
+  // a song with none writes its locators as they are.
+  flags?: ReadonlyMap<Element, SectionFlags>;
 };
 
 // A Pad section, in the song's own beats: `clipStart`, where the pad clip starts, the song's Ending, or its Pad locator

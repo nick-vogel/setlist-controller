@@ -153,9 +153,9 @@ async function phase0Workspace(): Promise<Workspace> {
 // The arrangement order warnings a Phase 0 build gives: each recorded order names a section the fixture song its folder
 // is made from has none of.
 const ORDER_WARNINGS = [
-  'Warning: song 1, "WELCOME HOME", has "Pre Chorus" in its Planning Center order, and no section of its song is named so, so it plays in file order with no planned loop.',
-  'Warning: song 2, "Yes And Amen", has "Vamp" in its Planning Center order, and no section of its song is named so, so it plays in file order with no planned loop.',
-  'Warning: song 3, "Fall Like Rain", has "Pre Chorus" in its Planning Center order, and no section of its song is named so, so it plays in file order with no planned loop.',
+  'Warning: song 1, "WELCOME HOME", has "Pre Chorus" in its Planning Center order, and no section of its song is named so, so it plays in file order with no planned loop, skip or jump.',
+  'Warning: song 2, "Yes And Amen", has "Vamp" in its Planning Center order, and no section of its song is named so, so it plays in file order with no planned loop, skip or jump.',
+  'Warning: song 3, "Fall Like Rain", has "Pre Chorus" in its Planning Center order, and no section of its song is named so, so it plays in file order with no planned loop, skip or jump.',
 ];
 
 // A build's summary lines less its Order lines and its order warnings, which every Phase 0 build prints.

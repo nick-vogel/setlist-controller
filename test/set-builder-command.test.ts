@@ -418,6 +418,21 @@ describe('pnpm build-set', { timeout: 30_000 }, () => {
     expect(text).toContain('Order: and Loops:');
   });
 
+  it("documents a plan build's planned skips and jumps in the usage text", async () => {
+    const workspace = await createWorkspace();
+
+    const result = await run(['--date', DATE, ...paths(workspace)]);
+
+    expect(result.code).toBe(2);
+    const text = unwrapped(result.stderr);
+    expect(text).toContain('A section the walk passes over and never plays, and each section after the order\'s last entry that it never plays, gets +SKIP');
+    expect(text).toContain('an order that leaves out the end of the song ends it early');
+    expect(text).toContain('A step back writes >>> <section> into the section before it');
+    expect(text).toContain('Chorus >>> Bridge@2');
+    expect(text).toContain('Skips: and Jumps:');
+    expect(text).toContain('of an order its locators cannot follow');
+  });
+
   it("says in the usage text that an overlap's ringing stems fade out over the first 2 bars of the next song's Intro", async () => {
     const workspace = await createWorkspace();
 

@@ -182,6 +182,85 @@ describe('the setlist', () => {
     expect(refreshed.set?.songs[0]?.sections[1]).toMatchObject({ name: 'Chorus', plannedLoop: { passes: 2 } });
   });
 
+  it('strips a skip flag, and keeps the skip on the section', async () => {
+    const set = await setFrom('1 - Verse 1', '1 - Verse 2 +SKIP', '1 - Chorus', '1 - End');
+
+    expect(set.songs[0]?.sections).toEqual([
+      { name: 'Verse 1', time: 0, end: 4, cue: 0 },
+      { name: 'Verse 2', time: 4, end: 8, cue: 1, skip: true },
+      { name: 'Chorus', time: 8, end: 12, cue: 2 },
+    ]);
+    expect(set.warnings).toEqual([]);
+  });
+
+  it('strips a planned jump, and keeps its target as the index of the section it names', async () => {
+    const set = await setFrom('1 - Chorus', '1 - Verse 2', '1 - Chorus', '1 - Bridge >>> Chorus@2', '1 - Outro', '1 - End');
+
+    expect(set.songs[0]?.sections.map(({ name, jump }) => ({ name, jump }))).toEqual([
+      { name: 'Chorus', jump: undefined },
+      { name: 'Verse 2', jump: undefined },
+      { name: 'Chorus', jump: undefined },
+      { name: 'Bridge', jump: 2 },
+      { name: 'Outro', jump: undefined },
+    ]);
+    expect(set.songs[0]?.sections[0]).not.toHaveProperty('jump');
+    expect(set.warnings).toEqual([]);
+  });
+
+  it('takes a bare jump target as the first section of that name, by the name rule', async () => {
+    const set = await setFrom('1 - Verse', '1 - Chorus', '1 - Verse', '1 - Chorus', '1 - Bridge >>>  chorus ', '1 - End');
+
+    expect(set.songs[0]?.sections[4]).toEqual({ name: 'Bridge', time: 16, end: 20, cue: 4, jump: 1 });
+  });
+
+  it('keeps a planned loop and a planned jump on one section', async () => {
+    const set = await setFrom('1 - Bridge', '1 - Chorus +LOOP:2 >>> Bridge', '1 - Outro', '1 - End');
+
+    expect(set.songs[0]?.sections[1]).toEqual({ name: 'Chorus', time: 4, end: 8, cue: 1, plannedLoop: { passes: 2 }, jump: 0 });
+  });
+
+  it('strips a jump to a section the song does not have, warns, and makes no jump', async () => {
+    const set = await setFrom('1 - Verse', '1 - Bridge >>> Chorus@2', '1 - Chorus', '1 - Outro >>> End', '1 - End');
+
+    expect(set.songs[0]?.sections).toEqual([
+      { name: 'Verse', time: 0, end: 4, cue: 0 },
+      { name: 'Bridge', time: 4, end: 8, cue: 1 },
+      { name: 'Chorus', time: 8, end: 12, cue: 2 },
+      { name: 'Outro', time: 12, end: 16, cue: 3 },
+    ]);
+    expect(set.warnings).toEqual([
+      {
+        kind: 'unknown-jump-target',
+        song: 1,
+        section: 'Bridge',
+        message: 'The locator "1 - Bridge" jumps to "Chorus@2", which song 1 has no section named.',
+      },
+      {
+        kind: 'unknown-jump-target',
+        song: 1,
+        section: 'Outro',
+        message: 'The locator "1 - Outro" jumps to "End", which song 1 has no section named.',
+      },
+    ]);
+  });
+
+  it('reads a set again as changed when only a skip or a jump flag is added', async () => {
+    rig = await startRig(cuePoints('1 - Intro', '1 - Verse', '1 - Chorus', '1 - End'));
+    const viewer = await rig.connectViewer();
+    const leader = await rig.connectLeader();
+    await viewer.snapshot(loaded);
+
+    rig.live.setCuePoints(cuePoints('1 - Intro', '1 - Verse +SKIP', '1 - Chorus', '1 - End'));
+    leader.send({ kind: 'refresh' });
+    const skipped = await viewer.snapshot((snapshot) => snapshot.set?.songs[0]?.sections[1]?.skip === true);
+    expect(skipped.set?.songs[0]?.sections[1]).toMatchObject({ name: 'Verse', skip: true });
+
+    rig.live.setCuePoints(cuePoints('1 - Intro', '1 - Verse +SKIP', '1 - Chorus >>> Intro', '1 - End'));
+    leader.send({ kind: 'refresh' });
+    const jumped = await viewer.snapshot((snapshot) => snapshot.set?.songs[0]?.sections[2]?.jump !== undefined);
+    expect(jumped.set?.songs[0]?.sections[2]).toMatchObject({ name: 'Chorus', jump: 0 });
+  });
+
   it('puts the songs in number order and the sections in time order', async () => {
     rig = await startRig([
       { name: '2 - End', time: 40 },

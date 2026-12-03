@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { loopNote, plannedLoops, walkOrder } from '../src/set-builder/plan-order.ts';
+import type { PlannedLoop } from '../src/shared/locator-flags.ts';
+import { loopNote, plannedFlags, walkOrder } from '../src/set-builder/plan-order.ts';
 
 // The walk of a Planning Center arrangement order over a song file's sections, and the planned loops it gives. A
 // repeated name in the order is often a different part of the song, so a repeat takes the next section when it matches,
@@ -14,6 +15,14 @@ const THIS_IS_AMAZING_GRACE = ['Intro', 'Verse 1', 'Chorus', 'Intro', 'Verse 2',
 // The two songs' arrangement orders as the November 1 plan's recording holds them.
 const GREAT_ARE_YOU_LORD_ORDER = ['Intro', 'Verse 1', 'Chorus', 'Interlude', 'Verse 2', 'Chorus', 'Chorus', 'Breakdown', 'Bridge', 'Bridge', 'Bridge', 'Chorus', 'Chorus', 'Outro', 'Ending'];
 const THIS_IS_AMAZING_GRACE_ORDER = ['Intro', 'Verse 1', 'Chorus', 'Intro', 'Verse 2', 'Chorus', 'Bridge', 'Bridge', 'Chorus', 'Outro', 'Ending'];
+
+// The planned loops alone of a song's flags, by section index, beside its warnings.
+function plannedLoops(input: Parameters<typeof plannedFlags>[0]) {
+  const { flags, warnings } = plannedFlags(input);
+  const loops = new Map<number, PlannedLoop>();
+  for (const [index, { loop }] of flags) if (loop) loops.set(index, loop);
+  return { loops, warnings };
+}
 
 const sectionsOf = (walk: ReturnType<typeof walkOrder>) => (walk.ok ? walk.steps.map((step) => step.section) : []);
 const kindsOf = (walk: ReturnType<typeof walkOrder>) => (walk.ok ? walk.steps.map((step) => step.kind) : []);
@@ -58,6 +67,12 @@ describe('the walk', () => {
     const walk = walkOrder(['Intro', 'Verse', 'Chorus'], ['Verse', 'Chorus']);
     expect(walk).toMatchObject({ ok: true, skipped: [0] });
     expect(kindsOf(walk)).toEqual(['skip-to', 'next']);
+  });
+
+  it("skips the sections after the order's last entry that no step plays, so the song ends early", () => {
+    expect(walkOrder(['Intro', 'Verse', 'Chorus', 'Bridge', 'Outro'], ['Intro', 'Verse', 'Chorus'])).toMatchObject({ ok: true, skipped: [3, 4] });
+    // A last entry that steps back skips only the sections after it that no step played.
+    expect(walkOrder(['Verse', 'Chorus', 'Bridge', 'Outro'], ['Verse', 'Chorus', 'Bridge', 'Chorus'])).toMatchObject({ ok: true, skipped: [3] });
   });
 
   it('stops on an entry no section of the file matches', () => {
@@ -105,7 +120,7 @@ describe('the planned loops', () => {
     expect(loops.loops).toEqual(new Map([[2, { passes: 3 }]]));
   });
 
-  it('gives no flag for repeats that are different parts, skips or a step back', () => {
+  it('gives no loop for repeats that are different parts, skips or a step back', () => {
     expect(plannedLoops({ sections: ['Intro', 'Chorus', 'Bridge', 'Bridge', 'Outro'], order: ['Intro', 'Chorus', 'Bridge', 'Bridge', 'Outro'], notes: [] }).loops).toEqual(new Map());
     expect(plannedLoops({ sections: ['Intro', 'Verse', 'Pre Chorus', 'Chorus', 'Bridge', 'Outro'], order: ['Intro', 'Verse', 'Chorus', 'Bridge', 'Verse', 'Outro'], notes: [] }).loops).toEqual(new Map());
     expect(plannedLoops({ sections: GREAT_ARE_YOU_LORD, order: GREAT_ARE_YOU_LORD_ORDER, notes: [] })).toEqual({ loops: new Map(), warnings: [] });
@@ -160,5 +175,103 @@ describe('the planned loops', () => {
       loops: new Map(),
       warnings: [{ kind: 'note', name: 'Refrain' }],
     });
+  });
+});
+
+describe('the planned skips and jumps', () => {
+  it('skips a section the order passes over', () => {
+    expect(plannedFlags({ sections: ['Verse 1', 'Verse 2', 'Chorus'], order: ['Verse 1', 'Chorus'], notes: [] })).toEqual({
+      flags: new Map([[1, { skip: true }]]),
+      warnings: [],
+    });
+  });
+
+  it("skips every section after the order's last entry, which ends the song early", () => {
+    expect(plannedFlags({ sections: ['Intro', 'Verse', 'Chorus', 'Bridge', 'Outro'], order: ['Intro', 'Verse', 'Chorus'], notes: [] })).toEqual({
+      flags: new Map([
+        [3, { skip: true }],
+        [4, { skip: true }],
+      ]),
+      warnings: [],
+    });
+  });
+
+  it('jumps back from the section before a step back, when the flags play the whole order', () => {
+    // Bridge, Chorus, Bridge, Chorus over one Bridge and a last Chorus: the last Chorus jumps back to the Bridge once.
+    const flags = plannedFlags({ sections: ['Intro', 'Chorus', 'Bridge', 'Chorus'], order: ['Intro', 'Chorus', 'Bridge', 'Chorus', 'Bridge', 'Chorus'], notes: [] });
+    expect(flags).toEqual({ flags: new Map([[3, { jump: 2 }]]), warnings: [] });
+  });
+
+  it('keeps a counted loop beside a jump back to it', () => {
+    const flags = plannedFlags({ sections: ['Verse', 'Chorus', 'Bridge', 'Outro'], order: ['Verse', 'Chorus', 'Chorus', 'Bridge', 'Chorus', 'Chorus', 'Bridge', 'Outro'], notes: [] });
+    expect(flags).toEqual({
+      flags: new Map([
+        [1, { loop: { passes: 2 } }],
+        [2, { jump: 1 }],
+      ]),
+      warnings: [],
+    });
+  });
+
+  it('writes no skip or jump, keeps the loops and warns, for an order the flags cannot play', () => {
+    // Verse, Chorus, Bridge, Chorus to the end: after the jump back, file order plays the Bridge again.
+    const backToEnd = plannedFlags({ sections: ['Verse', 'Chorus', 'Bridge', 'Outro'], order: ['Verse', 'Chorus', 'Chorus', 'Bridge', 'Chorus'], notes: [] });
+    expect(backToEnd).toEqual({ flags: new Map([[1, { loop: { passes: 2 } }]]), warnings: [{ kind: 'path', entry: 'Chorus' }] });
+    // The walk example: a step back to the Verse, then a skip-to the Outro, which file order from the Verse cannot reach.
+    const walkExample = plannedFlags({ sections: ['Intro', 'Verse', 'Pre Chorus', 'Chorus', 'Bridge', 'Outro'], order: ['Intro', 'Verse', 'Chorus', 'Bridge', 'Verse', 'Outro'], notes: [] });
+    expect(walkExample).toEqual({ flags: new Map(), warnings: [{ kind: 'path', entry: 'Outro' }] });
+    // A section looped at two places with different passes plays the first place's passes at both.
+    const twoPlaces = plannedFlags({ sections: ['Verse', 'Chorus', 'Bridge'], order: ['Verse', 'Chorus', 'Chorus', 'Bridge', 'Chorus', 'Chorus', 'Chorus'], notes: [] });
+    expect(twoPlaces).toEqual({ flags: new Map([[1, { loop: { passes: 2 } }]]), warnings: [{ kind: 'path', entry: 'Chorus' }] });
+  });
+
+  it('matches an open loop to a run of its section in the order', () => {
+    const flags = plannedFlags({ sections: ['Verse', 'Vamp', 'Tag', 'Ending'], order: ['Verse', 'Vamp', 'Vamp', 'Vamp', 'Ending'], notes: ['loop Vamp'] });
+    expect(flags).toEqual({
+      flags: new Map([
+        [1, { loop: { passes: null } }],
+        [2, { skip: true }],
+      ]),
+      warnings: [],
+    });
+  });
+
+  it('writes no skip or jump for an empty order or one with an unmatched name', () => {
+    expect(plannedFlags({ sections: GOODNESS_OF_GOD, order: [], notes: [] })).toEqual({ flags: new Map(), warnings: [] });
+    expect(plannedFlags({ sections: GOODNESS_OF_GOD, order: ['Intro', 'Pre Chorus'], notes: [] })).toEqual({ flags: new Map(), warnings: [{ kind: 'unmatched', entry: 'Pre Chorus' }] });
+  });
+
+  it("skips Great Are You Lord's Pre Choruses and second Outro for the November 1 order", () => {
+    expect(plannedFlags({ sections: GREAT_ARE_YOU_LORD, order: GREAT_ARE_YOU_LORD_ORDER, notes: [] })).toEqual({
+      flags: new Map([
+        [2, { skip: true }],
+        [6, { skip: true }],
+        [16, { skip: true }],
+      ]),
+      warnings: [],
+    });
+    expect(plannedFlags({ sections: THIS_IS_AMAZING_GRACE, order: THIS_IS_AMAZING_GRACE_ORDER, notes: [] })).toEqual({ flags: new Map(), warnings: [] });
+  });
+
+  it('cannot skip the first section of a song with no Count Off, where playback starts, so it falls back and warns', () => {
+    // With a Count Off, its last bar makes the skip; with none, playback starts on the Intro and plays it whole.
+    const input = { sections: ['Intro', 'Verse', 'Chorus'], order: ['Verse', 'Chorus'], notes: [] };
+    expect(plannedFlags(input)).toEqual({ flags: new Map([[0, { skip: true }]]), warnings: [] });
+    expect(plannedFlags({ ...input, countOff: false })).toEqual({ flags: new Map(), warnings: [{ kind: 'path', entry: 'Verse' }] });
+    // A skip after the first section still plays with no Count Off.
+    expect(plannedFlags({ sections: ['Intro', 'Verse', 'Chorus'], order: ['Intro', 'Chorus'], notes: [], countOff: false })).toEqual({
+      flags: new Map([[1, { skip: true }]]),
+      warnings: [],
+    });
+  });
+
+  it('checks the path without the flags of sections the built set drops, and falls back when it needed one', () => {
+    // An overlap drops the Ending and what follows it: a skip on a dropped section is no flag, so the path plays it.
+    const sections = ['Verse', 'Chorus', 'Ending', 'Tag'];
+    expect(plannedFlags({ sections, order: ['Verse', 'Chorus', 'Ending'], notes: [], dropped: new Set([2, 3]) })).toEqual({
+      flags: new Map(),
+      warnings: [{ kind: 'path', entry: 'Ending' }],
+    });
+    expect(plannedFlags({ sections, order: ['Verse', 'Chorus', 'Ending'], notes: [] })).toEqual({ flags: new Map([[3, { skip: true }]]), warnings: [] });
   });
 });

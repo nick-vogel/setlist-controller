@@ -374,6 +374,9 @@ export function TimelineView({
                   const safeGuarded = safeMode && playing && block.song !== guardedSong;
                   const enabled = liveReady && (!heldInSong || (song !== undefined && countInLandsOn(song, block.section)));
                   const isCountInTarget = countIn && waiting;
+                  // Where the section's planned jump goes when it ends, as the setlist's "to <name>" mark.
+                  const jumpIndex = song?.sections[block.section]?.jump;
+                  const jumpTo = jumpIndex === undefined ? undefined : song?.sections[jumpIndex]?.name;
                   const title = song ? songTitle(song) : `Song ${block.song}`;
                   return (
                     <button
@@ -418,6 +421,7 @@ export function TimelineView({
                       <span className="timeline-section-content">
                         <span className="timeline-section-name">{block.name}</span>
                         {block.skipped && <span className="timeline-section-badge skipped">Skip</span>}
+                        {jumpTo !== undefined && <span className="timeline-section-badge jump">to {jumpTo}</span>}
                         {waiting && (
                           <span className="timeline-section-badge waiting">
                             {isCountInTarget ? 'Count in' : 'Jumping'}

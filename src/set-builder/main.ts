@@ -65,10 +65,15 @@ takes the first section of its name after the one before it. With none after it,
 A repeated entry takes the next section when it has that name, and otherwise loops the section playing, so Chorus,
 Chorus on a song with one Chorus writes +LOOP:<n> into that Chorus's locator in the Sunday set, n the passes in all.
 A note on a song whose whole text is loop <name> writes +LOOP into that section, a loop that holds until the leader
-releases it. The library's songs are never changed. Under each song the summary prints Order: and Loops: lines, the
-order as Planning Center holds it and the loops the build wrote, and after the songs it warns of an order entry no
-section of the song is named, when the song plays in file order with no planned loop, and of a loop note that names
-no section the song plays. A song with no order in Planning Center plays in file order.
+releases it. A section the walk passes over and never plays, and each section after the order's last entry that it
+never plays, gets +SKIP, so playback passes over it and an order that leaves out the end of the song ends it early. A
+step back writes >>> <section> into the section before it, so playback goes back there once when that section ends,
+with @n for the nth section of a name, as in Chorus >>> Bridge@2. The library's songs are never changed. Under each
+song the summary prints Order: and Loops: lines, the order as Planning Center holds it and the loops the build wrote,
+and Skips: and Jumps: lines for the skips and jumps it wrote, and after the songs it warns of an order entry no section
+of the song is named, when the song plays in file order with no planned loop, skip or jump, of an order its locators
+cannot follow, when the song keeps its loops and plays in file order with no skip or jump, and of a loop note that
+names no section the song plays. A song with no order in Planning Center plays in file order.
 --service-type names the plan's service type by its name or its id, and defaults to Service. --plan-id names the plan
 by its id when the service type has more than one plan on the date. --skip n leaves plan song n out of the set, as a
 song the band plays with no track: it gets no folder, no warning, no chart and no transition, and the song before it
@@ -962,11 +967,11 @@ function stemMapFile(): Promise<StemMap> {
 }
 
 // The set's name, each song with the bar it starts on, the tempo and meter it starts in and the transition after it,
-// and under a plan song its arrangement order and the planned loops the build wrote, then a plan build's warnings, and
-// last the set's path, to check before opening the set in Live. A song's number is its plan number on a plan build
-// (numbers), and its position in the set otherwise.
+// and under a plan song its arrangement order and the planned loops, skips and jumps the build wrote, then a plan
+// build's warnings, and last the set's path, to check before opening the set in Live. A song's number is its plan
+// number on a plan build (numbers), and its position in the set otherwise.
 function summary(date: string, songs: SongSummary[], warnings: string[], setPath: string, numbers?: number[]): string {
-  const lines = songs.flatMap(({ title, startBar, tempo, meter, transition, shift, order, loops }, index) => [
+  const lines = songs.flatMap(({ title, startBar, tempo, meter, transition, shift, order, loops, skips, jumps }, index) => [
     [
       `${numbers?.[index] ?? index + 1}. ${title}`,
       `bar ${startBar}`,
@@ -977,6 +982,8 @@ function summary(date: string, songs: SongSummary[], warnings: string[], setPath
     ].join('  '),
     ...(order === undefined ? [] : [`   Order: ${order.length === 0 ? 'none in Planning Center, so the song plays in file order' : order.join(', ')}`]),
     ...(loops === undefined || loops.length === 0 ? [] : [`   Loops: ${loops.join(', ')}`]),
+    ...(skips === undefined || skips.length === 0 ? [] : [`   Skips: ${skips.join(', ')}`]),
+    ...(jumps === undefined || jumps.length === 0 ? [] : [`   Jumps: ${jumps.join(', ')}`]),
   ]);
   return [setName(date), ...lines, ...warnings, setPath].join('\n');
 }
@@ -986,11 +993,15 @@ function summary(date: string, songs: SongSummary[], warnings: string[], setPath
 function orderWarnings(planSongs: PlanSong[], songs: SongSummary[], numbers: number[]): string[] {
   return songs.flatMap(({ orderWarnings: warnings = [] }, index) => {
     const song = `song ${numbers[index] ?? index + 1}, "${planSongs[index]?.title ?? ''}"`;
-    return warnings.map((warning: OrderWarning) =>
-      warning.kind === 'unmatched'
-        ? `Warning: ${song}, has "${warning.entry}" in its Planning Center order, and no section of its song is named so, so it plays in file order with no planned loop.`
-        : `Warning: ${song}, has the note "loop ${warning.name}", and no section it plays is named so, so nothing loops open.`,
-    );
+    return warnings.map((warning: OrderWarning) => {
+      if (warning.kind === 'unmatched') {
+        return `Warning: ${song}, has "${warning.entry}" in its Planning Center order, and no section of its song is named so, so it plays in file order with no planned loop, skip or jump.`;
+      }
+      if (warning.kind === 'path') {
+        return `Warning: ${song}, has "${warning.entry}" in its Planning Center order where its locators cannot follow it, so it plays in file order with no skip or jump.`;
+      }
+      return `Warning: ${song}, has the note "loop ${warning.name}", and no section it plays is named so, so nothing loops open.`;
+    });
   });
 }
 

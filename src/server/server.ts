@@ -271,6 +271,7 @@ export async function startServer(options: ServerOptions): Promise<Server> {
     tempo: () => controller.tempo(),
     loop: () => controller.loop(),
     playsOn: (song) => controller.snapshot().endToggles[song] === 'continue',
+    following: (song, index) => controller.following(song, index) ?? 'end',
     onChange: () => publish(),
   });
   const connectionsPart = (): ConnectionsPart => ({ connections: connections.rows(), connectionProblems: [...connectionsConfig.problems] });

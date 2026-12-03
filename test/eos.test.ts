@@ -679,6 +679,21 @@ describe("a cue's label", () => {
     expect(await firesSoFar(fake, press)).toEqual([fire('6')]);
   });
 
+  it("fires the next song's cue when an early end skips the rest of the song, and nothing for the sections it skips", async () => {
+    // Song 1 ends after its Chorus: its Bridge is skipped, and its End, on song 2's Count Off, plays on into song 2.
+    const set = SET.map((cue) => (cue.name === '1 - Bridge' ? { ...cue, name: '1 - Bridge +SKIP' } : cue));
+    const { fake, read, arm, play, press } = await lightsRig({ set, show: SONG_SHOW, position: 36 });
+    await read();
+    await arm();
+
+    // The jump to End goes in the Chorus's last bar, from 44, and Live lands it on End, 64, on the bar line at 48.
+    await play(8, 44);
+    await vi.waitFor(() => expect(rig!.received(JUMP)).toHaveLength(1));
+    await play(4.5, 64.5);
+
+    expect(await firesSoFar(fake, press)).toEqual([fire('6')]);
+  });
+
   it('fires nothing for a song with no title, even for a cue labelled with the name the page gives it', async () => {
     const set: CuePoint[] = [
       { name: '1 - Intro (Way Maker)', time: 0 },

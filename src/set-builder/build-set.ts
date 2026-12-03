@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, rename, rm } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { parseSet } from '../server/set-parser.ts';
-import { withLoopFlag, type PlannedLoop } from '../shared/locator-flags.ts';
+import { withFlags, withLoopFlag, type SectionFlags } from '../shared/locator-flags.ts';
 import { itemsNamed, occurrenceAt } from '../shared/occurrence.ts';
 import { cueSlots } from '../shared/spoken-cues.ts';
 import { child, childElements, readAls, valueOf, writeAls, type AlsDocument, type Element } from './als.ts';
@@ -14,7 +14,7 @@ import { CUES_FOLDER, matchSongs, padsFolder, type SongMatch } from './library.t
 import { barLength, meterCodeAt, timeSignature } from './meter.ts';
 import { applyLiveEdits, type LiveEdits, type LocatorCarry } from './live-edits.ts';
 import { isKey, readPads, type Pad, type PadsReading } from './pads.ts';
-import { plannedLoops, type OrderWarning } from './plan-order.ts';
+import { plannedFlags, type OrderWarning } from './plan-order.ts';
 import { buildRecipe, SET_RECIPE_FILE, writeRecipe, type RecipeExtras } from './recipe.ts';
 import { mainEvents, readSong, type Song, type SongReading } from './song.ts';
 import { tempoAt } from './tempo.ts';
@@ -94,7 +94,7 @@ export type BuildOptions = CheckOptions & {
   // What speaks the spoken cues, for a template with a CUES track: macOS `say` by default.
   voice?: Voice;
   // A plan build's arrangement order and item notes for each song position, counted from 1, which give the planned
-  // loops the Sunday set's locators carry (plan-order.ts). A build with none writes no flag.
+  // loops, skips and jumps the Sunday set's locators carry (plan-order.ts). A build with none writes no flag.
   orders?: Partial<Record<number, SongOrder>>;
 };
 
@@ -113,11 +113,14 @@ export type SongSummary = {
   // The transition after the song, on every song but the last, and on the last song when a pad follows it.
   transition?: SummaryTransition;
   shift?: Transposition;
-  // For a song the build had an order for: the order as read, each flagged section the built set holds as its flag
-  // writes it, `Chorus +LOOP:2`, named `Chorus@1 +LOOP:2` when the song has more than one section of that name, in file
-  // order, and what the order and notes say that the build cannot follow.
+  // For a song the build had an order for: the order as read; each looped section the built set holds as its flag
+  // writes it, `Chorus +LOOP:2`; each skipped section, `Verse 2`; each section with a planned jump and its target,
+  // `Bridge >>> Chorus@2`; a section named `Chorus@1` when the song has more than one section of that name, each list in
+  // file order; and what the order and notes say that the build cannot follow.
   order?: string[];
   loops?: string[];
+  skips?: string[];
+  jumps?: string[];
   orderWarnings?: OrderWarning[];
 };
 
@@ -156,7 +159,7 @@ export async function buildSet(options: BuildOptions): Promise<BuildResult> {
   const transitions = options.transitions ?? {};
   const { pads: padsRead } = padReading;
   const padFiles = Object.fromEntries(Object.entries(padsRead).map(([position, pad]) => [position, pad.file]));
-  const placed = withLoops(placeSongs(songs, transitions), options.orders ?? {});
+  const { placed, orderWarnings } = withPlannedFlags(placeSongs(songs, transitions), options.orders ?? {});
   writeSet(set, targets, placed, options.stemMap, { projectFolder: folder }, padFiles, options.unpitched ?? []);
   if (options.liveEdits !== undefined) {
     const { edits, untouched, boundary, oldStarts } = options.liveEdits;
@@ -209,7 +212,7 @@ export async function buildSet(options: BuildOptions): Promise<BuildResult> {
   return {
     ok: true,
     setPath,
-    songs: placed.map((song) => ({ ...summary(song, padsRead), ...orderSummary(song, options.orders?.[song.number]) })),
+    songs: placed.map((song) => ({ ...summary(song, padsRead), ...orderSummary(song, options.orders?.[song.number], orderWarnings.get(song.number) ?? []) })),
     durations: setDurations(set),
   };
 }
@@ -218,39 +221,56 @@ export async function buildSet(options: BuildOptions): Promise<BuildResult> {
 // marker, so each index names one locator.
 const orderSections = (song: Song) => song.locators.filter((locator) => valueOf(locator, 'Name') !== 'Count Off' && !isEndMarker(locator));
 
-// Each placed song with the planned loops its order and notes give, by locator, and their warnings; a song with no order
-// as placed.
-function withLoops(placed: PlacedSong[], orders: Partial<Record<number, SongOrder>>): PlacedSong[] {
-  return placed.map((song) => {
+// Each placed song with the flags its order and notes give, by locator, and each song's order warnings by song number;
+// a song with no order as placed. The flags of a section the built set drops, as an overlap drops its song's Ending, are
+// not written, and the order's check runs without them.
+function withPlannedFlags(placed: PlacedSong[], orders: Partial<Record<number, SongOrder>>): { placed: PlacedSong[]; orderWarnings: Map<number, OrderWarning[]> } {
+  const orderWarnings = new Map<number, OrderWarning[]>();
+  const flagged = placed.map((song) => {
     const given = orders[song.number];
     if (!given) return song;
     const sections = orderSections(song.song);
-    const { loops } = plannedLoops({ sections: sections.map((locator) => valueOf(locator, 'Name')), order: given.order, notes: given.notes });
-    const byLocator = new Map<Element, PlannedLoop>();
-    for (const [index, loop] of loops) {
+    const names = sections.map((locator) => ({ name: valueOf(locator, 'Name') }));
+    const written = new Set(writtenLocators(song));
+    const dropped = new Set(sections.flatMap((locator, index) => (written.has(locator) ? [] : [index])));
+    const countOff = song.song.locators.some((locator) => valueOf(locator, 'Name') === 'Count Off');
+    const { flags, warnings } = plannedFlags({ sections: names.map(({ name }) => name), order: given.order, notes: given.notes, dropped, countOff });
+    orderWarnings.set(song.number, warnings);
+    const byLocator = new Map<Element, SectionFlags>();
+    for (const [index, { loop, skip, jump }] of flags) {
       const locator = sections[index];
-      if (locator) byLocator.set(locator, loop);
+      if (!locator || dropped.has(index)) continue;
+      const target = jump === undefined ? undefined : names[jump];
+      byLocator.set(locator, {
+        ...(loop && { loop }),
+        ...(skip && { skip }),
+        ...(target && jump !== undefined && { jump: { name: target.name, occurrence: itemsNamed(names, target.name).length > 1 ? occurrenceAt(names, jump, target.name) : null } }),
+      });
     }
-    return { ...song, loops: byLocator };
+    return { ...song, flags: byLocator };
   });
+  return { placed: flagged, orderWarnings };
 }
 
-// The order part of a song's summary, for a song the build had an order for: the order, the loops the built set holds,
-// and the warnings.
-function orderSummary(placed: PlacedSong, given: SongOrder | undefined): Pick<SongSummary, 'order' | 'loops' | 'orderWarnings'> {
+// The order part of a song's summary, for a song the build had an order for: the order, the loops, skips and jumps the
+// built set holds, and the warnings.
+function orderSummary(placed: PlacedSong, given: SongOrder | undefined, orderWarnings: OrderWarning[]): Pick<SongSummary, 'order' | 'loops' | 'skips' | 'jumps' | 'orderWarnings'> {
   if (!given) return {};
   const sections = orderSections(placed.song);
   const names = sections.map((locator) => ({ name: valueOf(locator, 'Name') }));
-  const written = new Set(writtenLocators(placed));
-  const loops = sections.flatMap((locator, index) => {
-    const loop = placed.loops?.get(locator);
-    if (!loop || !written.has(locator)) return [];
+  const labelled = sections.flatMap((locator, index) => {
+    const flags = placed.flags?.get(locator);
+    if (!flags) return [];
     const { name } = names[index]!;
-    const repeated = itemsNamed(names, name).length > 1;
-    return [withLoopFlag(repeated ? `${name}@${occurrenceAt(names, index, name)}` : name, loop)];
+    return [{ label: itemsNamed(names, name).length > 1 ? `${name}@${occurrenceAt(names, index, name)}` : name, flags }];
   });
-  const { warnings } = plannedLoops({ sections: names.map(({ name }) => name), order: given.order, notes: given.notes });
-  return { order: given.order, loops, orderWarnings: warnings };
+  return {
+    order: given.order,
+    loops: labelled.flatMap(({ label, flags: { loop } }) => (loop ? [withLoopFlag(label, loop)] : [])),
+    skips: labelled.flatMap(({ label, flags: { skip } }) => (skip ? [label] : [])),
+    jumps: labelled.flatMap(({ label, flags: { jump } }) => (jump ? [withFlags(label, { jump })] : [])),
+    orderWarnings,
+  };
 }
 
 // The spoken cues of the built set, rendered, when the template has a CUES track: one per slot of the shared rule

@@ -3060,3 +3060,74 @@ describe('the Auto-Lock tip', () => {
     for (const part of [null, ...PARTS]) expect(page(true, part)).not.toContain('<button');
   });
 });
+
+// A song whose Verse 2 is skipped and whose Bridge jumps back to its Chorus, as the set parser reads `+SKIP` and
+// `>>> Chorus`.
+const FLAGGED_SET: SetList = {
+  songs: [
+    {
+      number: 1,
+      title: 'Build My Life',
+      sections: [
+        { name: 'Verse 1', time: 0, end: 16, cue: 0 },
+        { name: 'Verse 2', time: 16, end: 32, cue: 1, skip: true },
+        { name: 'Chorus', time: 32, end: 48, cue: 2 },
+        { name: 'Bridge', time: 48, end: 64, cue: 3, jump: 2 },
+      ],
+      end: 64,
+      endCue: 4,
+    },
+  ],
+  warnings: [],
+};
+
+describe('a skipped section and a planned jump', () => {
+  const page = (role: Role) =>
+    renderToStaticMarkup(
+      createElement(Page, { role, snapshot: { ...SNAPSHOT, set: FLAGGED_SET, endToggles: { 1: 'stop' }, playing: true, now: { song: 1, section: 0, next: 2, bar: 1, bars: 4, fraction: 0 } }, connected: true, send: () => {} }),
+    );
+  // Each element's classes and text, for the setlist's items or the tap targets' buttons.
+  const items = (markup: string, tag: 'li' | 'button', within: RegExp) =>
+    [...(within.exec(markup)?.[1] ?? '').matchAll(new RegExp(`<${tag}([^>]*)>(.*?)</${tag}>`, 'g'))].map(([, attributes = '', inner = '']) => ({
+      classes: /class="([^"]*)"/.exec(attributes)?.[1]?.split(' ') ?? [],
+      text: text(inner),
+      disabled: /disabled=""/.test(attributes),
+    }));
+
+  it('marks a skipped section Skip and grey in the setlist, and a section with a planned jump with where it goes', () => {
+    const setlist = items(page('viewer'), 'li', /<ol class="sections">(.*?)<\/ol>/);
+
+    expect(setlist.map(({ text }) => text)).toEqual(['Verse 1', 'Verse 2 Skip', 'Chorus', 'Bridge to Chorus']);
+    expect(setlist.map(({ classes }) => classes.includes('skipped'))).toEqual([false, true, false, false]);
+  });
+
+  it('keeps a skipped tap target enabled, marked Skip and grey, on the leader and producer pages', () => {
+    for (const role of ['leader', 'producer'] as const) {
+      const targets = items(page(role), 'button', /<section class="jump-targets"[^>]*>(.*?)<\/section>/);
+      expect(targets.map(({ text, disabled }) => [text, disabled]), role).toEqual([
+        ['Verse 1', false],
+        ['Verse 2 Skip', false],
+        ['Chorus', false],
+        ['Bridge to Chorus', false],
+      ]);
+      expect(targets[1]?.classes, role).toContain('skipped');
+    }
+  });
+
+  it('shows a skipped section grey in the setlist, the tap targets and the chart view, and its marks', () => {
+    const item: Element[] = [{ tag: 'html' }, { tag: 'body' }, { tag: 'div' }, { tag: 'main' }, { tag: 'section', classes: ['song'] }, { tag: 'ol', classes: ['sections'] }, { tag: 'li', classes: ['skipped'] }];
+    const target: Element[] = [{ tag: 'html' }, { tag: 'body' }, { tag: 'div' }, { tag: 'main' }, { tag: 'section', classes: ['jump-targets'] }, { tag: 'button', classes: ['jump-target', 'skipped'] }];
+    const block: Element[] = [{ tag: 'html' }, { tag: 'body' }, { tag: 'div' }, { tag: 'main' }, { tag: 'ol', classes: ['chart-blocks'] }, { tag: 'li', classes: ['chart-block', 'skipped'] }];
+    for (const element of [item, target, block]) expect(stylesheet.value(element, 'color')).toBe('#8a8a8a');
+    expect(stylesheet.value([...item, { tag: 'span', classes: ['section-mark'] }], 'border')).toBe('1px solid currentColor');
+  });
+
+  // The band comes in on a count-in's target, and from it the playhead goes where the flags send it.
+  it("names a count-in's target's planned next on the Next line, past a skip and along a planned jump", () => {
+    const nextLine = (section: number) =>
+      text(/<p class="now-next">(.*?)<\/p>/.exec(renderToStaticMarkup(createElement(NowPlaying, { live: 'connected', set: FLAGGED_SET, now: onSection(1, 0), jump: { song: 1, section }, countIn: true, loop: null, timings: {}, position: null, playing: false })))?.[1] ?? 'missing');
+    expect(nextLine(0)).toBe('Next Chorus');
+    expect(nextLine(2)).toBe('Next Bridge');
+    expect(nextLine(3)).toBe('Next Chorus');
+  });
+});

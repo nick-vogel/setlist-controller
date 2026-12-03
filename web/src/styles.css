@@ -265,6 +265,24 @@ main.leader-page {
   text-overflow: ellipsis;
 }
 
+/* A section playback passes over shows grey, and stays tappable. */
+.sections li.skipped,
+.chart-block.skipped,
+.jump-target.skipped {
+  color: #8a8a8a;
+}
+
+/* Skip on a skipped section, and "to <name>" on one with a planned jump, after its name. */
+.section-mark {
+  margin-left: 0.5rem;
+  padding: 0 0.375rem;
+  border: 1px solid currentColor;
+  border-radius: 0.25rem;
+  font-size: 0.75em;
+  font-weight: 400;
+  white-space: nowrap;
+}
+
 .now-playing {
   margin-bottom: 1.5rem;
   padding: 1rem;
@@ -1985,6 +2003,11 @@ main.leader-page {
 .timeline-section-badge.skipped {
   border: 1px solid #666;
   color: #8a8a8a;
+}
+
+/* "to <name>" on a section whose planned jump goes to another section of the song when it ends. */
+.timeline-section-badge.jump {
+  border: 1px solid currentColor;
 }
 
 .timeline-end {

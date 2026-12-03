@@ -69,6 +69,21 @@ describe('a target coming online', () => {
     expect(sectionNames(target, -1)).toEqual([['Intro', 'Verse', 'Chorus']]);
   });
 
+  it('checks a skipped section and a section with a planned jump by their plain names, the skipped one still checked', async () => {
+    const flagged: CuePoint[] = [
+      { name: '1 - Intro', time: 0 },
+      { name: '1 - Verse +SKIP', time: 16 },
+      { name: '1 - Chorus', time: 32 },
+      { name: '1 - Bridge >>> Chorus@1', time: 48 },
+      { name: '1 - End', time: 64 },
+    ];
+    const { target, producer } = await checkedRig(['Verse'], flagged);
+
+    await producer.snapshot(shows(unmatched('Verse')));
+
+    expect(sectionNames(target, -1)).toEqual([['Intro', 'Verse', 'Chorus', 'Bridge']]);
+  });
+
   it('shows not checked while the target is offline, and runs the check again when it comes back', async () => {
     const { target, producer } = await checkedRig(['Chorus']);
     await producer.snapshot(shows(unmatched('Chorus')));
