@@ -63,7 +63,7 @@ export async function startUp(args: string[], natives: Natives): Promise<{ serve
   const TARGET_KINDS: TargetKinds = {
     atem: await natives.loadAtemKind(),
     eos: eosKind(),
-    // The slide timing file is the repository's, beside the stem map (slide-timing.ts).
+    // The slide timing file of the copy the server runs, the release for Production (slide-timing.ts).
     propresenter: proPresenterKind({ statePath: join(appSupport, 'propresenter-picks.json'), slideTimingPath: resolve(import.meta.dirname, '../../config/slide-timing.json') }),
   };
 
