@@ -168,11 +168,13 @@ describe('the contract check', () => {
 
   it('records how a set current_song_time while stopped behaves, as the fake Live assumes from setlist-controller-archive#619', async () => {
     // The parked seek step starts Live in the Chorus again once it has recorded what it saw: the third
-    // start_playing after the first set current_song_time. Every seek step has recorded its own by then.
+    // start_playing after the first set current_song_time to the sought bar, beat 24. The count-in
+    // steps before the seek steps set beat 20, so they do not count. Every seek step has recorded its
+    // own by then.
     const { running, interrupt } = await interruptedRun(
       (message) => {
         const received = live?.received ?? [];
-        const firstSet = received.findIndex((candidate) => candidate.address === SET_TIME);
+        const firstSet = received.findIndex((candidate) => candidate.address === SET_TIME && candidate.args[0] === 24);
         return firstSet >= 0 && message.address === START && received.slice(firstSet).filter((candidate) => candidate.address === START).length >= 3;
       },
       TEST_SET_TRACKS,
