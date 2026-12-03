@@ -74,11 +74,12 @@ export type PlannedFlags = { loop?: PlannedLoop; skip?: true; jump?: number };
 // The flags of each section the song's order and notes flag, by section index, and the warnings. The loops are
 // plannedLoops'. Each section the walk never plays is a skip, and each step back jumps from the section of the step
 // before it to the step's section. The skips and jumps are written only when the flags play the walk's order exactly
-// (playedPath, an open loop's section matching a run of one or more steps of it), with the flags of the sections the
-// built set drops (`dropped`, as an overlap drops its song's Ending) left out, and only when a skip of the first section
-// has a Count Off to jump from (`countOff`): with none, playback starts on the first section and plays it whole.
-// Otherwise the song gets its loops alone and a warning that names the first entry the flags cannot play. An empty
-// order, or one the walk stops on, flags no skip or jump.
+// (playedPath, an open loop's section matching a run of one or more steps of it) as far as the first section the built
+// set drops (`dropped`, as an overlap drops its song's Ending and every section after it), where the song hands off: an
+// order that comes back from a dropped section to a held one cannot be played. They are written only when a skip of the
+// first section has a Count Off to jump from (`countOff`): with none, playback starts on the first section and plays it
+// whole. Otherwise the song gets its loops alone and a warning that names the first entry the flags cannot play. An
+// empty order, or one the walk stops on, flags no skip or jump.
 export function plannedFlags({
   sections,
   order,
@@ -103,9 +104,18 @@ export function plannedFlags({
     const before = walk.steps[index - 1];
     if (step.kind === 'back' && before) flag(before.section, { jump: step.section });
   });
-  const held = sections.map((_, index) => (dropped.has(index) ? {} : (flags.get(index) ?? {})));
+  const firstDropped = sections.findIndex((_, index) => dropped.has(index));
+  const heldCount = firstDropped === -1 ? sections.length : firstDropped;
+  const held = sections.slice(0, heldCount).map((_, index) => flags.get(index) ?? {});
+  const tail = walk.steps.findIndex((step) => step.section >= heldCount);
+  const returns = tail !== -1 && walk.steps.slice(tail).some((step) => step.section < heldCount);
+  const steps = tail === -1 || returns ? walk.steps : walk.steps.slice(0, tail);
   const path = playedPath(held.map(({ loop, ...rest }) => ({ ...rest, ...(loop && { plannedLoop: loop }) })));
-  const unplayed = !countOff && held[0]?.skip ? walk.steps[0]?.entry : firstUnplayed(walk.steps, path, held);
+  const unplayed =
+    !countOff && held[0]?.skip ? walk.steps[0]?.entry
+    : returns ? walk.steps[tail]?.entry
+    : steps.length === 0 ? walk.steps[0]?.entry
+    : firstUnplayed(steps, path, held);
   if (unplayed === undefined) return { flags: new Map([...flags].toSorted(([a], [b]) => a - b)), warnings };
   return { flags: loopsOnly, warnings: [...warnings, { kind: 'path', entry: unplayed }] };
 }

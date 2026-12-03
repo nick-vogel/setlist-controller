@@ -265,13 +265,28 @@ describe('the planned skips and jumps', () => {
     });
   });
 
-  it('checks the path without the flags of sections the built set drops, and falls back when it needed one', () => {
-    // An overlap drops the Ending and what follows it: a skip on a dropped section is no flag, so the path plays it.
+  it('checks the path only as far as the first section the built set drops, and falls back when the order comes back from there', () => {
     const sections = ['Verse', 'Chorus', 'Ending', 'Tag'];
     expect(plannedFlags({ sections, order: ['Verse', 'Chorus', 'Ending'], notes: [], dropped: new Set([2, 3]) })).toEqual({
+      flags: new Map([[3, { skip: true }]]),
+      warnings: [],
+    });
+    expect(plannedFlags({ sections, order: ['Verse', 'Chorus', 'Ending', 'Chorus'], notes: [], dropped: new Set([2, 3]) })).toEqual({
       flags: new Map(),
       warnings: [{ kind: 'path', entry: 'Ending' }],
     });
     expect(plannedFlags({ sections, order: ['Verse', 'Chorus', 'Ending'], notes: [] })).toEqual({ flags: new Map([[3, { skip: true }]]), warnings: [] });
+  });
+
+  it('keeps the skips of an overlap song whose order leaves out the Ending the overlap drops', () => {
+    const sections = ['Intro', 'Verse', 'Pre Chorus', 'Chorus', 'Ending', 'Tag'];
+    expect(plannedFlags({ sections, order: ['Intro', 'Verse', 'Chorus'], notes: [], dropped: new Set([4, 5]) })).toEqual({
+      flags: new Map([
+        [2, { skip: true }],
+        [4, { skip: true }],
+        [5, { skip: true }],
+      ]),
+      warnings: [],
+    });
   });
 });
