@@ -6,7 +6,7 @@ import { join, resolve } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { toReport } from '../src/contract/report.ts';
 import { INTERRUPTED, runContractCheck } from '../src/contract/run.ts';
-import { TEST_SET, TEST_SET_COUNT_IN, TEST_SET_LOOP, TEST_SET_SIGNATURE, TEST_SET_TEMPO, TEST_SET_TRACKS } from '../src/contract/test-set.ts';
+import { CUE, TEST_SET, TEST_SET_COUNT_IN, TEST_SET_LOOP, TEST_SET_SIGNATURE, TEST_SET_TEMPO, TEST_SET_TRACKS } from '../src/contract/test-set.ts';
 import { startFakeLive, type FakeLive } from '../src/fake-live/fake-live.ts';
 import type { OscMessage } from '../src/shared/osc.ts';
 
@@ -97,7 +97,7 @@ describe('the contract check', () => {
         return continued >= 0 && message.address === JUMP && received.indexOf(message) > continued;
       },
       TEST_SET_TRACKS,
-      14_000,
+      18_000,
     );
 
     interrupt();
@@ -106,28 +106,48 @@ describe('the contract check', () => {
     const observed = (step: string, observation: string) => record.steps.find((candidate) => candidate.name === step)?.observations[observation];
     expect(observed('jump-then-start', 'plays from the locator')).toBe('yes');
     expect(observed('continue-after-stop', 'resumes at the stop point')).toBe('yes');
-  }, 20_000);
+  }, 24_000);
 
-  // A count-in moves the stopped playhead to a beat that is no locator, then starts Live.
-  it("records that a set current_song_time while stopped then start_playing plays from that beat, and Live's count-in setting reported at once", async () => {
-    // The first jump the fake Live receives after the run's set current_song_time is the next step's,
-    // so by then the set-time step has recorded what it saw.
+  // A set current_song_time while stopped moves the playhead alone, so start_playing plays from the
+  // start marker the step before left on the Verse's locator (setlist-controller-archive#619). The
+  // count-in's own sequence, a jump to the locator while stopped and then start_playing and the set back
+  // to back, plays from the beat set.
+  it("records that a set current_song_time while stopped then start_playing does not play from that beat, that the count-in's jump, start and set does, and Live's count-in setting reported at once", async () => {
+    // The first jump the fake Live receives after the run's second set current_song_time is the next
+    // step's, so by then both set-time steps have recorded what they saw.
     const { running, interrupt } = await interruptedRun(
       (message) => {
         const received = live?.received ?? [];
-        const set = received.findIndex((candidate) => candidate.address === SET_TIME);
-        return set >= 0 && message.address === JUMP && received.indexOf(message) > set;
+        const sets = received.flatMap((candidate, index) => (candidate.address === SET_TIME ? [index] : []));
+        return sets.length >= 2 && message.address === JUMP && received.indexOf(message) > sets[1]!;
       },
       TEST_SET_TRACKS,
-      8000,
+      12_000,
     );
 
     interrupt();
     const record = await running;
 
-    expect(live?.received.filter((message) => message.address === SET_TIME)).toEqual([{ address: SET_TIME, args: [20], types: 'f' }]);
+    const received = live?.received ?? [];
+    expect(received.filter((message) => message.address === SET_TIME)).toEqual([
+      { address: SET_TIME, args: [20], types: 'f' },
+      { address: SET_TIME, args: [20], types: 'f' },
+    ]);
+    // The count-in's step: its jump to the Verse while stopped, then the start and the set with nothing
+    // between them.
+    const firstSet = received.findIndex((message) => message.address === SET_TIME);
+    const countInJump = received.findIndex((message, index) => index > firstSet && message.address === JUMP);
+    expect(received.slice(countInJump, countInJump + 3)).toEqual([
+      { address: JUMP, args: [CUE.verse], types: 'i' },
+      { address: START, args: [], types: '' },
+      { address: SET_TIME, args: [20], types: 'f' },
+    ]);
     const observations = (step: string) => record.steps.find((candidate) => candidate.name === step)?.observations;
-    expect(observations('set-time-then-start')).toMatchObject({ playing: 'yes', section: 'Verse', 'plays from the beat set': 'yes' });
+    expect(observations('set-time-then-start')).toMatchObject({ playing: 'yes', section: 'Verse', 'plays from the beat set': 'no' });
+    expect(observations('jump-then-start-and-set')).toMatchObject({ playing: 'yes', section: 'Verse', 'plays from the beat set': 'yes' });
+    const report = toReport(record);
+    expect(report).toContain('| A set current_song_time while stopped then start_playing plays from that beat | no | no |');
+    expect(report).toContain('| A jump while stopped, then start_playing and set current_song_time together, plays from that beat | yes | yes |');
     expect(observations('listen')?.['count_in_duration']).toEqual({
       'reported at once': 'yes',
       address: '/live/song/get/count_in_duration',
@@ -135,7 +155,7 @@ describe('the contract check', () => {
       value: 0,
     });
     expect(record.warnings).toEqual([]);
-  }, 10_000);
+  }, 16_000);
 
   it("warns when Live's count-in setting is not the test set's None", async () => {
     const { running, interrupt } = await interruptedRun(undefined, TEST_SET_TRACKS, 5000, { countInDuration: 2 });

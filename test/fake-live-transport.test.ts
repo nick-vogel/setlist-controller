@@ -7,9 +7,10 @@ import { decode, encode, type OscMessage, type OscOutArgument } from '../src/sha
 
 // Live keeps two positions while stopped (setlist-controller#13's trials on Live Lite 12.4.6, the
 // 1-song contract check set at 120 BPM): the start marker, which start_playing plays from and a jump
-// or a set current_song_time while stopped moves, and the stop point, which continue_playing resumes
-// from whatever moved while stopped. These cases replay those trials against the fake Live, and read
-// only what its listeners report.
+// while stopped moves, and the stop point, which continue_playing resumes from whatever moved while
+// stopped. A set current_song_time while stopped moves neither: it moves and reports the playhead
+// alone, and leaves the loop brace on (setlist-controller-archive#619, Live 12.4.16). These cases
+// replay those trials against the fake Live, and read only what its listeners report.
 
 const cleanups: (() => Promise<unknown>)[] = [];
 
@@ -142,24 +143,6 @@ describe('the fake Live transport while stopped', () => {
     expect(await live.playsFrom()).toBeCloseTo(35.4, 3);
   });
 
-  // A count-in moves the stopped playhead to the bar its count starts on, which is no locator, then
-  // starts Live (setlist-controller#596).
-  it('plays from a beat inside the Verse on a set current_song_time then start_playing, from a stop in the Chorus', async () => {
-    const live = await start();
-    live.jump(CUE.chorus);
-    live.startPlaying();
-    await live.play(4);
-    live.stopPlaying();
-    await live.barrier();
-
-    live.setSongTime(28);
-    live.startPlaying();
-    const messages = await live.barrier();
-    expect(live.positions(messages)).toEqual([28]);
-    expect(live.playing(messages)).toEqual([true]);
-    expect(await live.playsFrom()).toBeCloseTo(28, 3);
-  });
-
   it('plays from the locator on a jump then start_playing in the same tick', async () => {
     const live = await start();
     live.jump(CUE.chorus);
@@ -193,6 +176,50 @@ describe('the fake Live transport while stopped', () => {
 
     live.startPlaying();
     expect(await live.playsFrom()).toBeCloseTo(32, 3);
+  });
+  it('plays from the start marker on start_playing after a set current_song_time while stopped, not the sought beat', async () => {
+    const live = await start();
+    live.jump(CUE.verse);
+    await live.barrier();
+
+    live.setSongTime(40);
+    expect(live.positions(await live.barrier())).toEqual([40]);
+
+    live.startPlaying();
+    expect(await live.playsFrom()).toBeCloseTo(16, 3);
+  });
+
+  it('leaves the loop brace on after a set current_song_time while stopped outside it', async () => {
+    const live = await start();
+    live.fake.setLoop({ on: true, start: 48, length: 4 });
+    live.jump(CUE.tag);
+    await live.barrier();
+
+    live.setSongTime(24);
+    expect(live.positions(await live.barrier())).toEqual([24]);
+    live.startPlaying();
+    expect(await live.playsFrom()).toBeCloseTo(48, 3);
+    // Past the brace's end at 52, the playhead has wrapped back into the one-bar Tag.
+    await live.play(3.5);
+    expect(live.positions(await live.barrier()).at(-1)).toBeCloseTo(48.5, 3);
+  });
+
+  it('plays from the sought bar only on a jump to its section while stopped, then start_playing and a set current_song_time in one tick', async () => {
+    const live = await start();
+    // The stopped set alone leaves start_playing on the locator.
+    live.jump(CUE.verse);
+    live.setSongTime(24);
+    live.startPlaying();
+    expect(await live.playsFrom()).toBeCloseTo(16, 3);
+    live.stopPlaying();
+    await live.barrier();
+
+    // The parked sequence: the jump while stopped, then the start and the set back to back.
+    live.jump(CUE.verse);
+    await live.barrier();
+    live.startPlaying();
+    live.setSongTime(24);
+    expect(await live.playsFrom()).toBeCloseTo(24, 3);
   });
 });
 

@@ -36,6 +36,15 @@ const LOOP_START = '/live/song/set/loop_start';
 const LOOP_LENGTH = '/live/song/set/loop_length';
 const LOOP = '/live/song/set/loop';
 
+const VERSE_CUE = 2;
+// The count-in's sends for a 1-bar count to the Bridge: the jump to the Verse, which holds the count's
+// start, then the start and the set to beat 36 together.
+const COUNT_IN_FROM_36 = [
+  { address: JUMP, args: [VERSE_CUE] },
+  { address: START, args: [] },
+  { address: SET_TIME, args: [36] },
+];
+
 const at = (beats: number) => (snapshot: Snapshot) => loaded(snapshot) && snapshot.position === beats;
 const countIn = (section: number) => ({ kind: 'count-in', song: 1, section });
 const bracedOnBridge = (snapshot: Snapshot) => snapshot.loop?.section?.song === 1 && snapshot.loop.section.section === BRIDGE;
@@ -110,7 +119,7 @@ describe('a brace on the target', () => {
       expect(shown.now?.section).toBe(BRIDGE);
     }
 
-    expect(loopAndTransport()).toEqual([...sent, { address: SET_TIME, args: [36] }, { address: START, args: [] }]);
+    expect(loopAndTransport()).toEqual([...sent, ...COUNT_IN_FROM_36]);
     for (const shown of [...viewer.received.slice(fromViewer), ...leader.received.slice(fromLeader)]) {
       expect(shown.loop).toEqual(BRIDGE_LOOP);
       expect(shown.now?.section === PAD).toBe(false);
@@ -202,11 +211,7 @@ describe('a brace on another section', () => {
     leader.send(countIn(BRIDGE));
 
     await vi.waitFor(() =>
-      expect(loopAndTransport()).toEqual([
-        { address: LOOP, args: [0] },
-        { address: SET_TIME, args: [36] },
-        { address: START, args: [] },
-      ]),
+      expect(loopAndTransport()).toEqual([{ address: LOOP, args: [0] }, ...COUNT_IN_FROM_36]),
     );
     for (const client of [leader, viewer]) {
       const counting = await client.snapshot((snapshot) => at(36)(snapshot) && snapshot.playing && snapshot.loop === null);

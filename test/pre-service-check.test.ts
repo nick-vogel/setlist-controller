@@ -1,5 +1,5 @@
 import { request } from 'node:http';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import type { CuePoint } from '../src/fake-live/fake-live.ts';
 import { PROBE_INTERVAL_MS, SILENT_BEFORE_LOST_MS } from '../src/server/live-bridge.ts';
 import { LOOP_REPORT_MS, METER_SETTLE_MS } from '../src/server/playback-controller.ts';
@@ -506,16 +506,19 @@ describe("a song's meter", () => {
     expect(Object.fromEntries(target.meters.at(-1)!)).toEqual({ 1: 3, 2: 4 });
   });
 
-  // 2 bars of song 2's 4/4 before its Verse at 36 start on beat 28. 2 bars of the 6/8 Live reports
-  // from song 1 would start on 30.
+  // 2 bars of song 2's 4/4 before its Verse at 36 start on beat 28, song 2's Intro locator, so the
+  // count-in's jump there is the whole move. 2 bars of the 6/8 Live reports from song 1 would start on
+  // 30, which would take a set of the playhead after the start.
   it("counts a count-in in the target song's own meter, not the signature a stopped Live reports from another song", async () => {
-    const { leader } = await walkedRig();
+    const { producer, leader } = await walkedRig();
     rig!.live.setCountInDuration(2);
     await heardCountIn(rig!, leader, 9);
 
     leader.send({ kind: 'count-in', song: 2, section: 2 });
 
-    await vi.waitFor(() => expect(rig!.received('/live/song/set/current_song_time').map((message) => message.args)).toEqual([[28]]));
+    await next(producer, (snapshot) => snapshot.playing && snapshot.position === 28);
+    expect(rig!.received('/live/song/cue_point/jump').map((message) => message.args)).toEqual([[4]]);
+    expect(rig!.received('/live/song/set/current_song_time')).toEqual([]);
   });
 
   it('runs the held check once a start Live never reported would have been reported', async () => {

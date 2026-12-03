@@ -84,12 +84,12 @@ export type ControllerOutput = {
   jump(cue: number): void;
   // Asks Live to resume from where it last stopped. While playing it changes nothing.
   continuePlaying(): void;
-  // Asks Live to play from its start marker, which a jump or a move of the playhead while stopped moves.
+  // Asks Live to play from its start marker, which a jump while stopped moves.
   startPlaying(): void;
   stopPlaying(): void;
-  // Asks Live to move the playhead to that beat, which need not be a locator. While stopped it moves
-  // the start marker too.
-  setSongTime(beats: number): void;
+  // Asks Live to move its playhead to the beat. Sent straight after startPlaying, with nothing in
+  // between, it moves the start there; while stopped neither start plays from it.
+  setSongTime(beat: number): void;
   // Asks Live to loop from start for length beats.
   loopOn(start: number, length: number): void;
   loopOff(): void;
@@ -236,8 +236,10 @@ export function startPlaybackController(
   // count ends. Until then barLine is null, and no lost timer runs: Live plays through the count. Null
   // while no count-in is held. A change sent late keeps its old target in replaced, as a late tap does.
   // reached is whether a report has put the playhead inside the count, which proves the move to its
-  // start was made.
-  let countIn: { count: { time: number; end: number }; sent: boolean; reached: boolean } | null = null;
+  // start was made. landing is the start of the section that holds the count's start, which the
+  // count-in's jump while stopped moved Live's start marker to, so start_playing plays from there until
+  // the set of the playhead sent with it moves Live into the count.
+  let countIn: { count: { time: number; end: number }; sent: boolean; reached: boolean; landing: number } | null = null;
   // Stops the timer that ends a held count-in Live never reported starting, once its whole count
   // would have played, or once a Stop's report would have come, while one runs.
   let startWait: (() => void) | null = null;
@@ -511,15 +513,18 @@ export function startPlaybackController(
     return onEnd(set?.songs.find((candidate) => candidate.number === song), at);
   };
 
-  // A stopped Live moves its playhead to the count's start at once, so until the count-in sends a
-  // jump, every report is in the count. A report anywhere else is proof the move was lost, as a UDP
-  // datagram may be, and that Live is playing on from its start marker, so the count-in ends there.
-  // Only a report while Live plays is proof: playing on from the start marker comes after the start's
-  // report, and a report while stopped is a move Live made before the press, a tap's report still on
-  // its way. Once a report has put the playhead in the count, the move was made, and a report in the
-  // bar after it, outside a target the leader moved the count-in to, is Live playing out of the count
-  // with no report in its last bar: the count-in holds, and sendCountIn sends its jump late. A report
-  // anywhere else but the target is the playhead moved away, and the count-in ends.
+  // The count-in jumps a stopped Live to the locator of the section that holds the count's start, then
+  // starts it and moves the playhead to the count's start together, so until the count-in sends a jump
+  // to its target, every report while Live plays is in the count, or on that locator, the landing,
+  // where start_playing plays from before the set moves Live on. A report anywhere else while Live
+  // plays is proof a move was lost, as a UDP datagram may be: a lost set leaves Live playing on from
+  // the landing, and a lost jump leaves it playing from its old start marker, so the count-in ends
+  // there. A report while stopped is no proof: it is the jump's move, or a move Live made before the
+  // press, a tap's report still on its way. Once a report has put the playhead in the count, the move
+  // was made, and a report in the bar after it, outside a target the leader moved the count-in to, is
+  // Live playing out of the count with no report in its last bar: the count-in holds, and sendCountIn
+  // sends its jump late. A report anywhere else but the target is the playhead moved away, and the
+  // count-in ends.
   // The stopped lost timer must never clear a count-in that is counting, and a stopped Live sends no
   // report, so startWait ends a count-in whose start Live never reported.
   const countLost = (after: number) => {
@@ -530,7 +535,7 @@ export function startPlaybackController(
       return false;
     }
     if (!playing) return false;
-    if (!countIn.reached) return true;
+    if (!countIn.reached) return !near(after, countIn.landing);
     return !inTarget(after) && (after < time - EPSILON || after >= end + barLength() - EPSILON);
   };
 
@@ -1350,17 +1355,27 @@ export function startPlaybackController(
           }
           // Live plays the bars before the target, as many as its count-in setting gives, in the
           // target song's meter, which may not be the signature a stopped Live reports from another
-          // song, and never from before the song's first locator. The stopped playhead moves to the
-          // count's start, which moves the start marker start_playing plays from, and playback then
-          // lands on the target's downbeat with no jump. A brace on the target stays on, so the section
-          // loops once the count lands; a brace anywhere else goes off first, as for any jump to
-          // another section.
+          // song, and never from before the song's first locator. A set of the playhead while stopped
+          // moves neither Live's start marker nor what start_playing plays from
+          // (setlist-controller-archive#619, Live 12.4.16), so the count-in jumps to the locator of
+          // the section that holds the count's start, which moves the start marker there, then sends
+          // start_playing and a set of the playhead to the count's start together, with nothing in
+          // between, which moves the start into the count (setlist-controller#97). A count that starts
+          // on that locator needs no set. The holder is always in the target's song, since the count
+          // never starts before the song's first locator, even where the song before ends on it.
+          // Playback then lands on the target's downbeat with no jump. A brace on the target stays on,
+          // so the section loops once the count lands; a brace anywhere else goes off first, as for
+          // any jump to another section.
           const target = song.sections[command.section]!;
           const from = countStart(song, command.section, countInLength, meters.get(song.number) ?? barLength());
+          const holder = song.sections.findLast((section) => section.time <= from + EPSILON) ?? first;
           leaveLoopFor({ song: song.number, section: command.section });
-          setSongTime(from);
+          jump(holder.cue);
           clearJump();
-          startFromStopped(startPlaying);
+          startFromStopped(() => {
+            startPlaying();
+            if (from > holder.time + EPSILON) setSongTime(from);
+          });
           forgetStop();
           startedSong = null;
           // The music comes back over the whole count, once: the reports that move the playhead
@@ -1368,7 +1383,7 @@ export function startPlaybackController(
           const ms = ((target.time - from) * 60_000) / tempo;
           countOff(ms, true);
           waitingJump = { song: song.number, section: command.section };
-          countIn = { count: { time: from, end: target.time }, sent: false, reached: false };
+          countIn = { count: { time: from, end: target.time }, sent: false, reached: false, landing: holder.time };
           waitForStart(ms);
           break;
         }
