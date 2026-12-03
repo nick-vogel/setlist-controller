@@ -152,3 +152,18 @@ tests added: 11 (1 unit test in `the launchd job` + 10 install-script tests in `
 
 ## Verdict
 **Ready with follow-ups** — no CRITICAL or HIGH defects. Gate before opening the PR: fix **Finding 1 (MEDIUM)** so `docs/install.md:367`, `src/server/slide-timing.ts:45-46`, and `README.md:59` match the release-copy lifecycle introduced in `575f04b`. Findings **2 (LOW)** and **3 (LOW)** are small enough to include in the same remediation pass or defer as follow-ups.
+
+## Remediation, 2026-12-03
+| Finding | Commit | Proof | Comments added | Verify verdict |
+| --- | --- | --- | --- | --- |
+| 1 (MEDIUM) | `c2d7cbe` pre-PR review 1 finding 1: slide timing docs promised Refresh picks up checkout edits on Production | `git grep` before: three unqualified Refresh claims; after: each names Dev and Production. `pnpm lint`, `pnpm typecheck`, readme, readme-propresenter, conflict-markers and propresenter suites (392 tests) and `pnpm check:private` green | 2 (the Production constraint in `slide-timing.ts`'s header, which the code cannot express) | proved by execution |
+| 2 (LOW) | deferred | | | LOW tail, not requested |
+| 3 (LOW) | deferred | | | LOW tail, not requested |
+
+### Known regressions, deferred
+- None.
+
+### Rework briefs
+- None.
+
+Approach decision added this round: every statement that an edit to `config/slide-timing.json` takes effect on Refresh names Dev (the checkout) and Production (its release, changed only through a merge to `main` and an install), in the wording 575f04b used for the same section.
