@@ -4,9 +4,9 @@ import { gapAfter, type JumpTarget, type SectionAddress, type SetList, type Song
 // The rule for where Previous and Next go, which the server keeps, Safe Mode refuses by, and the
 // leader's page reads to enable the two buttons, so the three never disagree (setlist-controller#53).
 //
-// Inside a song both step one section, counted from the section playing: Next onto a Pad and from the
-// song's last section to its End when it has an End cue, and Previous back one section, or on section
-// 0 back to its own start. Timeline view's buttons send `across`, which lets a step leave the song:
+// Inside a song both step one section, counted from the section playing: Next to the section the
+// locator flags play next (planned-order.ts), a Pad included, and from the song's last section to its
+// End when it has an End cue, and Previous back one section, or on section 0 back to its own start. Timeline view's buttons send `across`, which lets a step leave the song:
 // Next from the last section of a song with no End cue, or from a song's End, goes to the next song's
 // first section; Previous on a song's first section or anything before it, the Count Off included,
 // goes to the previous song's last section, and from a song's End back to that song's last section.
@@ -38,10 +38,11 @@ export function lastSection(song: Song): number | null {
 }
 
 // Where Previous or Next goes from the section playing, `now`, or with no section playing from the
-// playhead at `position`. Null when the step goes nowhere.
+// playhead at `position`. Null when the step goes nowhere. Next inside the song goes to `now.next`,
+// the planned next the snapshot shows, or with none given to the next section in the file.
 export function stepTarget(
   set: SetList,
-  now: SectionAddress | null,
+  now: (SectionAddress & { next?: number | 'end' }) | null,
   position: number | null,
   direction: 'next' | 'previous',
   across: boolean,
@@ -61,7 +62,8 @@ export function stepTarget(
   if (!song) return null;
 
   if (direction === 'next') {
-    if (now.section + 1 < song.sections.length) return { song: song.number, section: now.section + 1 };
+    const next = now.next ?? (now.section + 1 < song.sections.length ? now.section + 1 : 'end');
+    if (next !== 'end') return { song: song.number, section: next };
     // The End cue keeps the ending: from the last section to the song's End, where the end toggle decides.
     if (song.endCue !== null && song.end !== null) return { song: song.number, section: 'end' };
     return across ? landing(songs[index + 1], firstSection) : null;

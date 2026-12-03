@@ -1,4 +1,5 @@
 import type { Device } from './devices.ts';
+import type { PlannedLoop } from './locator-flags.ts';
 import type { ActiveMessage } from './messages.ts';
 import type { PowerState } from './power.ts';
 
@@ -15,8 +16,14 @@ export type Section = {
   // The index of the section's locator in the cue point list as Live reported it, before sorting.
   // A jump names its target by this index.
   cue: number;
-  // Whether the section is marked to be skipped (+SKIP). Absent on an active section.
+  // The planned loop the section's locator flags (locator-flags.ts), the flag stripped from the name. Absent on a
+  // section with no flag, so an unflagged set reads as it did before flags.
+  plannedLoop?: PlannedLoop;
+  // The section's locator flags it as one playback passes over (`+SKIP`). Absent on a section with no skip flag.
   skip?: true;
+  // The index into the song's sections of the section a planned jump (`>>> <target>`) goes to when this one ends.
+  // Absent on a section with no jump flag.
+  jump?: number;
 };
 
 export type Song = {
@@ -39,7 +46,8 @@ export type SetWarning =
   | { kind: 'song-number-gap'; song: number; message: string }
   | { kind: 'repeated-end'; song: number; message: string }
   | { kind: 'section-after-end'; song: number; section: string; message: string }
-  | { kind: 'overlapping-songs'; song: number; other: number; message: string };
+  | { kind: 'overlapping-songs'; song: number; other: number; message: string }
+  | { kind: 'unknown-jump-target'; song: number; section: string; message: string };
 
 export type SetList = {
   songs: Song[];
@@ -94,8 +102,10 @@ export type EndToggle = 'stop' | 'continue';
 export const END_TOGGLES: readonly EndToggle[] = ['stop', 'continue'];
 
 // Live's arrangement loop while it is on. The brace is in beats. The section is the one whose start
-// and end the brace matches, or null for a brace set by hand at the laptop that matches none.
-export type Loop = { start: number; length: number; section: SectionAddress | null };
+// and end the brace matches, or null for a brace set by hand at the laptop that matches none. left is
+// the passes a counted planned loop still plays after the one playing, from 1; absent for an open
+// planned loop, a manual one, and the last pass of a counted one, whose loop is going off.
+export type Loop = { start: number; length: number; section: SectionAddress | null; left?: number };
 
 // What the playback controller knows of Live and the leader's choices.
 export type PlaybackState = {
@@ -152,8 +162,8 @@ export type SongTiming = {
   source: 'build' | 'tempo';
 };
 
-// What the hub sends to every page: the playback state, the fade's phase, the chart revision and
-// each song's starting meter in beats per bar, by song number. The foot pedal's status is not in it;
+// What the hub sends to every page: the playback state, the fade's phase, the chart revision, the CUES
+// track and each song's starting meter in beats per bar, by song number. The foot pedal's status is not in it;
 // the setup screen asks the laptop's server for that (see setup.ts). Nor are the charts, which a
 // page fetches from CHARTS_API (routes.ts) when chartRevision changes: the revision rises each time
 // the server reads a changed set manifest, from 1 at its start. Each song's meter comes from the
@@ -163,12 +173,17 @@ export type SongTiming = {
 // the server last read it, which the leader, producer and setup pages warn on (power.ts). Each song's timing, by song
 // number, holds the song's durations (SongTiming): every song the set manifest times, and, for a set it does not time,
 // each song once Live has played in it. A song with no timing is left out. Empty until the set is known.
+//
+// cuesTrack says whether Live's set has a CUES track, the track the spoken cues play on: 'found' or
+// 'missing', and null until Live has named its tracks since the set was read. A set with none plays no
+// spoken cue, and the setup screen warns of it.
 export type Snapshot = PlaybackState & {
   fade: FadePhase | null;
   chartRevision: number;
   songMeters: Record<number, number>;
   songTimings: Record<number, SongTiming>;
   power: PowerState;
+  cuesTrack: 'found' | 'missing' | null;
 };
 
 // Whether the producer has a connection target following the set. Every target starts disarmed on

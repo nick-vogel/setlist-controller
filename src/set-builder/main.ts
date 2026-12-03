@@ -7,7 +7,7 @@ import { APP_SUPPORT } from '../server/app-support.ts';
 import { SET_MANIFEST_FILE } from '../shared/set-manifest.ts';
 import { DEV_CONNECTIONS_FILE, PRODUCTION_CONNECTIONS_FILE } from '../shared/setup.ts';
 import { valueOf } from './als.ts';
-import { buildSet, setFolder, setName, setProblems, type SongSummary, type StemMap, type SummaryTransition, type Transition } from './build-set.ts';
+import { buildSet, setFolder, setName, setProblems, type SongOrder, type SongSummary, type StemMap, type SummaryTransition, type Transition } from './build-set.ts';
 import { editSet, EDIT_USAGE, LIGHTS_UNRECORDED, type EditAction, type ShiftDirection } from './edit-set.ts';
 import { matchSongs, TEMPLATE_FOLDER } from './library.ts';
 import { EOS_LIMITS, type EosLimits } from './eos.ts';
@@ -18,6 +18,7 @@ import { isKey, KEY_GRAMMAR } from './pads.ts';
 import { pickFolders, planFolders, type FolderPick } from './plan-folders.ts';
 import { existingSetLine, listingHasProblems, planListing } from './plan-list.ts';
 import { API_BASE, readPlan, readToken, tokenFilePath, type Plan, type PlanSong } from './plan-reader.ts';
+import type { OrderWarning } from './plan-order.ts';
 import { chartWarnings, planWarnings, startingMeter } from './plan-warnings.ts';
 import { keptPositions, lastKept, NO_SKIPS, transitionsWithFlags, type FlagTransition, type Skipped, type TransitionSource } from './plan-transitions.ts';
 import { DEFAULT_STEM_MAP_PATH, readRecipe, readStemMapFile, updateRecipe } from './recipe.ts';
@@ -58,6 +59,21 @@ The plan gives each song change its transition. An item titled Prayer that is th
 left out, puts a pad after that song in the next song's key, and after the last song in its own key. A note on a song
 whose whole text is overlap overlaps it into the next song. Every other song change is a gap. A transition flag for a
 song replaces what the plan gives the song change after it.
+A plan build reads each song's arrangement order from Planning Center and walks it against the sections of its song:
+an entry names a section of its name, or of its name with a number after it, so Chorus names Chorus 1, and each entry
+takes the first section of its name after the one before it. With none after it, it takes the nearest one before it.
+A repeated entry takes the next section when it has that name, and otherwise loops the section playing, so Chorus,
+Chorus on a song with one Chorus writes +LOOP:<n> into that Chorus's locator in the Sunday set, n the passes in all.
+A note on a song whose whole text is loop <name> writes +LOOP into that section, a loop that holds until the leader
+releases it. A section the walk passes over and never plays, and each section after the order's last entry that it
+never plays, gets +SKIP, so playback passes over it and an order that leaves out the end of the song ends it early. A
+step back writes >>> <section> into the section before it, so playback goes back there once when that section ends,
+with @n for the nth section of a name, as in Chorus >>> Bridge@2. The library's songs are never changed. Under each
+song the summary prints Order: and Loops: lines, the order as Planning Center holds it and the loops the build wrote,
+and Skips: and Jumps: lines for the skips and jumps it wrote, and after the songs it warns of an order entry no section
+of the song is named, when the song plays in file order with no planned loop, skip or jump, of an order its locators
+cannot follow, when the song keeps its loops and plays in file order with no skip or jump, and of a loop note that
+names no section the song plays. A song with no order in Planning Center plays in file order.
 --service-type names the plan's service type by its name or its id, and defaults to Service. --plan-id names the plan
 by its id when the service type has more than one plan on the date. --skip n leaves plan song n out of the set, as a
 song the band plays with no track: it gets no folder, no warning, no chart and no transition, and the song before it
@@ -183,11 +199,11 @@ and --playlist need --lights.
 --list prints each song folder in the library on its own line, in the order the build matches them: a short name that
 names that one folder, in quotes when it holds anything but lowercase letters and digits, the song's key as its folder
 name writes it (Em stays Em), or "no key" when the name has no key that is a note name, and the folder name. "no key"
-means a pad cannot take its key from that song by default. _template, _pads and a --pads folder in the library are no
-song folders. --list reads folder names only and writes nothing. When the set folder for the date already exists under
-the output root, a last line after the songs says so, as --plan --list says it: "<folder> already exists. The build
-stops on it unless --replace "<folder>" replaces it.", or with --replace, "<folder> already exists, and --replace
-replaces it." That line never sets exit 1. It takes no song name, and no flag but --library, --pads, --date, --replace
+means a pad cannot take its key from that song by default. _template, _pads, _cues and a --pads folder in the library
+are no song folders. --list reads folder names only and writes nothing. When the set folder for the date already
+exists under the output root, a last line after the songs says so, as --plan --list says it: "<folder> already exists.
+The build stops on it unless --replace "<folder>" replaces it.", or with --replace, "<folder> already exists, and
+--replace replaces it." That line never sets exit 1. It takes no song name, and no flag but --library, --pads, --date, --replace
 and --output-root.
 --plan --list prints what the plan resolves to and writes nothing: the set's name, then each plan song on its own
 line with its key in the plan, or "no key", its folder or the problem that leaves it none, and the transition after
@@ -630,6 +646,8 @@ async function build(): Promise<void> {
   if (set === undefined) return;
   const { songs, transitions, plan } = set;
   const planSongs = plan?.numbers.map((number) => plan.songs[number - 1]).filter((song) => song !== undefined);
+  // Each song's arrangement order and item notes, by its position in the set, which give the planned loops the build writes.
+  const orders: Partial<Record<number, SongOrder>> | undefined = planSongs && Object.fromEntries(planSongs.map(({ order, notes }, index) => [index + 1, { order, notes }]));
   try {
     const stemMap = await stemMapFile();
     // Read before anything is written, so a lights config that is missing or broken is the build's one problem line.
@@ -661,11 +679,18 @@ async function build(): Promise<void> {
               ),
             }),
       },
+      orders,
     });
     if (result.ok) {
       // The warnings number the songs as the plan does, so each built song's folder and meter go at its plan number.
       const atPlanNumbers = <T>(values: T[]): (T | undefined)[] => plan?.songs.map((_, index) => values[plan.numbers.indexOf(index + 1)]) ?? [];
-      const warnings = plan === undefined ? [] : planWarnings(plan.songs, atPlanNumbers(result.songs.map(({ folder }) => folder)), atPlanNumbers(result.songs.map(({ meter }) => meter)));
+      const warnings =
+        plan === undefined
+          ? []
+          : [
+              ...planWarnings(plan.songs, atPlanNumbers(result.songs.map(({ folder }) => folder)), atPlanNumbers(result.songs.map(({ meter }) => meter))),
+              ...orderWarnings(planSongs ?? [], result.songs, plan.numbers),
+            ];
       // The set is built either way, so its summary prints; a manifest left unwritten would keep last week's charts on
       // this week's set, so it is one line on stderr and exit 1.
       const written = await writeSetManifest(manifest, buildManifest(result.songs, planSongs, result.durations)).then(() => undefined, oneLine);
@@ -942,10 +967,11 @@ function stemMapFile(): Promise<StemMap> {
 }
 
 // The set's name, each song with the bar it starts on, the tempo and meter it starts in and the transition after it,
-// then a plan build's warnings, and last the set's path, to check before opening the set in Live. A song's number is its
-// plan number on a plan build (numbers), and its position in the set otherwise.
+// and under a plan song its arrangement order and the planned loops, skips and jumps the build wrote, then a plan
+// build's warnings, and last the set's path, to check before opening the set in Live. A song's number is its plan
+// number on a plan build (numbers), and its position in the set otherwise.
 function summary(date: string, songs: SongSummary[], warnings: string[], setPath: string, numbers?: number[]): string {
-  const lines = songs.map(({ title, startBar, tempo, meter, transition, shift }, index) =>
+  const lines = songs.flatMap(({ title, startBar, tempo, meter, transition, shift, order, loops, skips, jumps }, index) => [
     [
       `${numbers?.[index] ?? index + 1}. ${title}`,
       `bar ${startBar}`,
@@ -954,8 +980,29 @@ function summary(date: string, songs: SongSummary[], warnings: string[], setPath
       ...(transition ? [transitionName(transition)] : []),
       ...(shift ? [`in ${shift.key} (${shift.semitones > 0 ? 'up' : 'down'} ${Math.abs(shift.semitones)})`] : []),
     ].join('  '),
-  );
+    ...(order === undefined ? [] : [`   Order: ${order.length === 0 ? 'none in Planning Center, so the song plays in file order' : order.join(', ')}`]),
+    ...(loops === undefined || loops.length === 0 ? [] : [`   Loops: ${loops.join(', ')}`]),
+    ...(skips === undefined || skips.length === 0 ? [] : [`   Skips: ${skips.join(', ')}`]),
+    ...(jumps === undefined || jumps.length === 0 ? [] : [`   Jumps: ${jumps.join(', ')}`]),
+  ]);
   return [setName(date), ...lines, ...warnings, setPath].join('\n');
+}
+
+// A plan build's warnings for what each song's arrangement order and notes say that the build cannot follow, in song
+// order, each song by its plan number (numbers), as the summary numbers it. A warning never stops the build.
+function orderWarnings(planSongs: PlanSong[], songs: SongSummary[], numbers: number[]): string[] {
+  return songs.flatMap(({ orderWarnings: warnings = [] }, index) => {
+    const song = `song ${numbers[index] ?? index + 1}, "${planSongs[index]?.title ?? ''}"`;
+    return warnings.map((warning: OrderWarning) => {
+      if (warning.kind === 'unmatched') {
+        return `Warning: ${song}, has "${warning.entry}" in its Planning Center order, and no section of its song is named so, so it plays in file order with no planned loop, skip or jump.`;
+      }
+      if (warning.kind === 'path') {
+        return `Warning: ${song}, has "${warning.entry}" in its Planning Center order where its locators cannot follow it, so it plays in file order with no skip or jump.`;
+      }
+      return `Warning: ${song}, has the note "loop ${warning.name}", and no section it plays is named so, so nothing loops open.`;
+    });
+  });
 }
 
 // The transition as the summary names it: `gap`, `overlap`, or `pad in <key>`.

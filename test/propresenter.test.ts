@@ -7113,6 +7113,48 @@ describe('the slide timing file', () => {
       });
     });
   });
+
+  // The slides follow the order that plays: a skipped section's never show, and a planned jump's target shows its own.
+  describe('a skip and a planned jump', () => {
+    // SLIDES_CUE_POINTS with Chorus 1 skipped, so Verse 2 (48 to 80) goes on to Verse 3, which plays from 80.
+    const SKIP_CHORUS_1: CuePoint[] = SLIDES_CUE_POINTS.map((cue) => (cue.name === '1 - Chorus 1' ? { ...cue, name: '1 - Chorus 1 +SKIP' } : cue));
+    // SLIDES_CUE_POINTS with a jump from Verse 3 (112 to 144) back to Chorus 1.
+    const BACK_TO_CHORUS_1: CuePoint[] = SLIDES_CUE_POINTS.map((cue) => (cue.name === '1 - Verse 3' ? { ...cue, name: '1 - Verse 3 >>> Chorus 1' } : cue));
+
+    it("sends the slide 1 of the section that plays next early for its pickup, from the beat it plays from, and never the skipped section's", async () => {
+      const slideTiming = await timingFile({ 'Ancient Gates': [{ section: 'Verse 3', start: -1 }] });
+      const { play, triggers, clockTo } = await timingRig(68, { cuePoints: SKIP_CHORUS_1, slideTiming, leadBeats: 'default' });
+      await play(4, 72);
+      const reported = rig!.clock.now();
+      const before = (await triggers()).length;
+
+      // Verse 3 plays from Verse 2's end, 80; a bar before it is 76, and 2 beats before that 74, 2 beats after the report.
+      await clockTo(reported, 2 * BEAT_MS - 1);
+      expect((await triggers()).slice(before)).toEqual([]);
+      await clockTo(reported, 2 * BEAT_MS);
+      expect((await triggers()).slice(before)).toEqual([trigger(ANCIENT_GATES, 7)]);
+
+      // The jump goes in Verse 2's last bar, and Live lands it on Verse 3 on the bar line at 80.
+      await play(4, 76);
+      await vi.waitFor(() => expect(rig!.received(JUMP)).toHaveLength(1));
+      await play(4.5, 112.5);
+
+      expect(await triggers()).not.toContain(trigger(ANCIENT_GATES, 5));
+      expect((await triggers()).slice(before).filter((path) => path !== trigger(ANCIENT_GATES, 7))).toEqual([]);
+    });
+
+    it("shows the planned jump's target's slides once it lands", async () => {
+      const { play, triggers } = await timingRig(132, { cuePoints: BACK_TO_CHORUS_1 });
+      await play(8, 140);
+      await vi.waitFor(() => expect(rig!.received(JUMP)).toHaveLength(1));
+      const before = (await triggers()).length;
+
+      // Live lands the jump on Chorus 1's start on the bar line at 144.
+      await play(4.5, 80.5);
+
+      expect((await triggers()).slice(before)).toEqual([trigger(ANCIENT_GATES, 5)]);
+    });
+  });
 });
 
 // Holy Forever from listNovember8(), with an 8-bar Outro, which has no group of its name, after its

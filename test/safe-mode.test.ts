@@ -284,6 +284,7 @@ const BASE_SNAPSHOT: ProducerSnapshot = {
   songMeters: { 1: 4, 2: 4 },
   songTimings: {},
   power: { source: 'ac', percent: 100 },
+  cuesTrack: 'found',
   connections: [],
   connectionProblems: [],
   devices: [],

@@ -3,12 +3,15 @@ import type { OscOutArgument } from './osc.ts';
 // The AbletonOSC messages the controller sends, in one place, so the bridge and the contract check
 // send the same thing and a fix to an address fixes both.
 // https://github.com/ideoforms/AbletonOSC/tree/0ca68214bd62c9b5cb641ca34006cfd70ba94430
+// With one local patch: `"count_in_duration"` added to `properties_r` in abletonosc/song.py, which
+// neither the pin nor upstream main lists (docs/install.md section 1). A new pin must carry it again;
+// without it Live never reports the setting, and a count-in counts 1 bar.
 
 export type OutMessage = { address: string; args: OscOutArgument[] };
 
 // The song properties the controller listens to, in the order it registers them. The brace
 // registers before the loop, so its first reports come first, and a loop that is on never shows
-// with a brace Live has not reported yet.
+// with a brace Live has not reported yet. Live's count-in setting comes last, by the local patch.
 export const LISTENED_PROPERTIES = [
   'current_song_time',
   'is_playing',
@@ -19,6 +22,7 @@ export const LISTENED_PROPERTIES = [
   'loop_length',
   'loop',
   'metronome',
+  'count_in_duration',
 ] as const;
 
 export type ListenedProperty = (typeof LISTENED_PROPERTIES)[number];
@@ -116,3 +120,40 @@ export const setTrackVolume = (track: number, volume: number): OutMessage => ({
   address: '/live/track/set/volume',
   args: [{ int: track }, volume],
 });
+
+// Every track's name, in Live's order, which is the index every track address takes. AbletonOSC
+// answers on this address with one flat list of names (abletonosc/song.py). It holds group tracks and
+// the tracks inside them, never the returns or the master. The controller finds the CUES track in it.
+export const TRACK_NAMES = '/live/song/get/track_names';
+
+export const getTrackNames = (): OutMessage => ({ address: TRACK_NAMES, args: [] });
+
+// Fires the clip in a Session slot, the track and the slot as int32 indexes (abletonosc/clip_slot.py).
+// Live starts it on the next bar line while playing, by its 1-bar global launch quantization, and
+// sends no reply.
+export const fireClipSlot = (track: number, slot: number): OutMessage => ({
+  address: '/live/clip_slot/fire',
+  args: [{ int: track }, { int: slot }],
+});
+
+// Whether the clip in a Session slot plays. AbletonOSC answers on this address with the track's index,
+// the slot's index and the value. Only the contract check reads it.
+export const CLIP_SLOT_IS_PLAYING = '/live/clip_slot/get/is_playing';
+
+export const getClipSlotIsPlaying = (track: number, slot: number): OutMessage => ({
+  address: CLIP_SLOT_IS_PLAYING,
+  args: [{ int: track }, { int: slot }],
+});
+
+// Mutes or unmutes a track, and sends no reply. Live's mute is a bool, which takes a Python int but
+// not a float, as the loop does, so 1 and 0 go out as int32. The controller mutes only the GUIDE track.
+export const setTrackMute = (track: number, muted: boolean): OutMessage => ({
+  address: '/live/track/set/mute',
+  args: [{ int: track }, { int: muted ? 1 : 0 }],
+});
+
+// A track's mute. AbletonOSC answers on this address with the track's index (an int) and the value,
+// Live's bool going out as T or F. Only the contract check reads it.
+export const TRACK_MUTE = '/live/track/get/mute';
+
+export const getTrackMute = (track: number): OutMessage => ({ address: TRACK_MUTE, args: [{ int: track }] });

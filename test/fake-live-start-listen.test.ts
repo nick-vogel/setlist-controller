@@ -95,3 +95,33 @@ describe('the fake Live start_listen', () => {
     expect(reports(await client.barrier())).toEqual([{ address: '/live/song/get/current_song_time', args: [8] }]);
   });
 });
+
+// Live's count-in setting, Song.count_in_duration, an index python-osc sends as a Python int. The
+// installed AbletonOSC lists it among the song's read-only properties by a local patch
+// (docs/install.md section 1).
+describe('the fake Live count_in_duration', () => {
+  it('reports None, 0, at once, and the index again each time the setting changes', async () => {
+    const { live, client } = await start();
+
+    client.send('/live/song/start_listen/count_in_duration');
+    const first = await client.barrier();
+    expect(reports(first)).toEqual([{ address: '/live/song/get/count_in_duration', args: [0] }]);
+    expect(first[0]?.types).toBe('i');
+
+    live.setCountInDuration(3);
+    expect(reports(await client.barrier())).toEqual([{ address: '/live/song/get/count_in_duration', args: [3] }]);
+  });
+
+  it('reports the setting it started with', async () => {
+    const live = await startFakeLive({ cuePoints: [], countInDuration: 2 });
+    cleanups.push(() => live.close());
+    const socket: Socket = createSocket('udp4');
+    const reply = new Promise<OscMessage>((resolve) => socket.on('message', (packet) => resolve(decode(packet)!)));
+    await new Promise<void>((resolve) => socket.bind(0, '127.0.0.1', () => resolve()));
+    cleanups.push(() => new Promise<void>((resolve) => socket.close(() => resolve())));
+
+    socket.send(encode('/live/song/start_listen/count_in_duration', []), live.port, '127.0.0.1');
+
+    expect(reports([await reply])).toEqual([{ address: '/live/song/get/count_in_duration', args: [2] }]);
+  });
+});

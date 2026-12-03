@@ -58,6 +58,25 @@ describe('a step inside the song', () => {
   });
 });
 
+describe('Next by the planned order', () => {
+  it('goes to the planned next the snapshot shows, passing a skipped section, with and without across', () => {
+    for (const across of [false, true]) {
+      // The Verse skipped: Next from the Intro goes to the Ending.
+      expect(stepTarget(SET, { ...at(1, 1), next: 3 }, 10, 'next', across), `across=${across}`).toEqual(at(1, 3));
+      // A planned jump back from the Ending to the Intro.
+      expect(stepTarget(SET, { ...at(1, 3), next: 1 }, 44, 'next', across), `across=${across}`).toEqual(at(1, 1));
+    }
+  });
+
+  it("ends the song where the planned order ends it: at its End, or with across into the next song's first section", () => {
+    // Song 1 has an End: from the Verse with the rest skipped, Next goes to it.
+    expect(stepTarget(SET, { ...at(1, 2), next: 'end' }, 30, 'next', true)).toEqual({ song: 1, section: 'end' });
+    // Song 2 has none: from its Intro with the Chorus skipped, Next crosses only with across.
+    expect(stepTarget(SET, { ...at(2, 1), next: 'end' }, 84, 'next', true)).toEqual(at(3, 1));
+    expect(stepTarget(SET, { ...at(2, 1), next: 'end' }, 84, 'next', false)).toBeNull();
+  });
+});
+
 describe('a step across a song boundary', () => {
   it("goes from the last section of a song with no End cue to the next song's first section, only with across", () => {
     expect(stepTarget(SET, at(2, 2), 100, 'next', true)).toEqual(at(3, 1));

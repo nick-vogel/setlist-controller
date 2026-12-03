@@ -200,9 +200,9 @@ export type Connections = {
   deliver(cue: Cue, due: number | null): void;
   // The playback controller's word that the music comes back: the playhead entered a song's Count
   // Off from another song or by Play from start, or the first locator of a song with no Count Off,
-  // or the leader pressed Count in, which says countIn. A Count Off reached inside the song playing
-  // leaves the music as it is, and so the faded and moved targets too. The next section cue settles it: after a
-  // count-in, any section cue arms the faded targets again. Otherwise a Count Off cue, the first
+  // or the leader pressed Count in, whose word covers the whole count and says countIn. A Count Off
+  // reached inside the song playing leaves the music as it is, and so the faded and moved targets
+  // too. The next section cue settles it: after a count-in, any section cue arms the faded targets again. Otherwise a Count Off cue, the first
   // section's cue of a song with no Count Off, or a count-in's landing cue arms them again, and any
   // other section cue drops the word. A Fade out drops it too, so only a word said after the latest
   // Fade out arms the faded targets again.
@@ -318,6 +318,7 @@ export function startConnections({
   tempo,
   loop,
   playsOn,
+  following: playsAfter,
   onChange,
 }: {
   targets: ConfiguredTarget[];
@@ -349,6 +350,9 @@ export function startConnections({
   // Whether the song's end toggle is Continue into next song, so Live plays on from its End into the
   // next song.
   playsOn(song: number): boolean;
+  // The section the song plays after the one at that index, by its skip and jump flags and the planned
+  // jumps already made (playback-controller.ts, following), or 'end' for its End.
+  following(song: number, index: number): number | 'end';
   onChange(): void;
 }): Connections {
   // Every target in the order given, so the rows keep it; the ready ones alone are ever started.
@@ -645,47 +649,61 @@ export function startConnections({
     const ending = end && first && song.end !== null ? { cue: { ...end, slide: first.slide }, beat: song.end + first.beat } : null;
     return next && (!ending || endInsideLead(entry, song, next)) ? next : ending;
   };
-  // The first slide change of the song's sections from the one at that index on: the first of its
-  // plan after `offset` beats into it, or with no offset its first, else the first of the next
-  // section's plan. A section the playhead is not in, every one with no offset, whose plan holds
+  // The first slide change of the song's sections from the one at that index on, in the order they
+  // play (playsAfter), which passes over a skipped section and follows a planned jump: the first of its
+  // plan after `offset` beats into it, or with no offset its first, else the first of the plan of the
+  // section that plays next, due from the beat it plays from, the end of the section before it, not
+  // its own start in the file. A section the playhead is not in, every one with no offset, whose plan holds
   // none, as one that clears, is a stop: nothing past it goes early, so no slide goes before its
   // downbeat, unless the next section's slide 1, on a pickup, comes due at or before that downbeat,
   // its beat less the lead: then that slide passes the clear. For the song's last section, the
   // crossing's first slide on a pickup passes it the same way (passingClear). A first slide on a
   // pickup is due before its section's start, its downbeat.
   const inSections = (entry: Entry, song: Song, from: number, offset: number | null): Change | Stop | null => {
-    for (let index = from; index < song.sections.length; index += 1) {
+    let index: number | 'end' = from;
+    let start = song.sections[from]?.time;
+    // Every section's plan is a slide or a stop past the first, so the walk ends by the second; the
+    // bound is for a set with no cue for a section.
+    for (let steps = 0; index !== 'end' && start !== undefined && steps <= song.sections.length; steps += 1) {
       const cue = cueFor(song, index, 'played-into');
       const section = song.sections[index];
-      if (!cue || !section) continue;
-      const plan = planOf(entry, cue);
-      const playing = index === from && offset !== null;
-      if (!playing && plan.length === 0) return passingClear(entry, song, index) ?? { clear: section.time };
-      const next = playing ? plan.find(({ beat }) => beat > offset + EPSILON) : plan[0];
-      if (next) return slideIn(cue, section.time, next);
+      if (!section) return null;
+      if (cue) {
+        const plan = planOf(entry, cue);
+        const playing = index === from && offset !== null;
+        if (!playing && plan.length === 0) return passingClear(entry, song, index, start) ?? { clear: start };
+        const next = playing ? plan.find(({ beat }) => beat > offset + EPSILON) : plan[0];
+        if (next) return slideIn(cue, start, next);
+      }
+      start += (section.end ?? section.time) - section.time;
+      index = playsAfter(song.number, index);
     }
     return null;
   };
   // The change for a slide of the plan of the cue's section, starting on that beat in the set.
   const slideIn = (cue: Cue, start: number, { beat, slide }: SlidePlan[number]): Change => ({ cue: { ...cue, slide }, beat: start + beat, ...(beat < -EPSILON ? { downbeat: start } : {}) });
-  // The next section's slide 1, on a pickup that comes due, its beat less the lead, at or before the
-  // downbeat of the section at that index, which clears, as passing it; else null. For the song's
-  // last section, the crossing's first slide passes it the same way, when it is on a pickup and
+  // The slide 1 of the section that plays next (playsAfter), on a pickup that comes due, its beat less
+  // the lead, at or before the downbeat of the section at that index, which clears, as passing it;
+  // else null. The clearing section plays from `start`, its own start in the file unless the look
+  // ahead reached it by a skip or a planned jump, and the next one from its end. For the song's last
+  // section played, the crossing's first slide passes it the same way, when it is on a pickup and
   // passes no clear of its own, and the song has no End or its End falls inside the crossing's lead,
   // so an End that shows outside that lead keeps its own slide.
-  const passingClear = (entry: Entry, song: Song, index: number): Change | null => {
+  const passingClear = (entry: Entry, song: Song, index: number, start = song.sections[index]?.time): Change | null => {
     const clearing = song.sections[index];
-    if (!clearing) return null;
-    if (!song.sections[index + 1]) {
+    if (!clearing || start === undefined) return null;
+    const after = playsAfter(song.number, index);
+    if (after === 'end') {
       const across = crossing(entry, song);
-      if (!across || across.downbeat === undefined || across.passes !== undefined || across.beat - leadOf(entry) > clearing.time + EPSILON) return null;
-      return song.end === null || endInsideLead(entry, song, across) ? { ...across, passes: clearing.time } : null;
+      if (!across || across.downbeat === undefined || across.passes !== undefined || across.beat - leadOf(entry) > start + EPSILON) return null;
+      return song.end === null || endInsideLead(entry, song, across) ? { ...across, passes: start } : null;
     }
-    const section = song.sections[index + 1];
-    const cue = cueFor(song, index + 1, 'played-into');
+    const section = song.sections[after];
+    const cue = cueFor(song, after, 'played-into');
     const first = cue && planOf(entry, cue)[0];
-    if (!section || !cue || !first || first.beat >= -EPSILON || section.time + first.beat - leadOf(entry) > clearing.time + EPSILON) return null;
-    return { ...slideIn(cue, section.time, first), passes: clearing.time };
+    const from = start + (clearing.end ?? clearing.time) - clearing.time;
+    if (!section || !cue || !first || first.beat >= -EPSILON || from + first.beat - leadOf(entry) > start + EPSILON) return null;
+    return { ...slideIn(cue, from, first), passes: start };
   };
   // Whether the song plays on into the next song: always for a song with no End, which never stops
   // Live (playback-controller.ts, reachedEnd), whatever its end toggle, else while its end toggle is

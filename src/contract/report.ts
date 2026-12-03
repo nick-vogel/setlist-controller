@@ -1,9 +1,12 @@
 import {
+  CLIP_STARTS_ON_BAR_LINE,
   CONTINUE_IGNORES_SET,
   LOCATORS,
   PARKED_PLAYS_FROM_BAR,
   PLAYHEAD_AFTER_STOP,
   PLAYS_FROM_LOCATOR,
+  PLAYS_FROM_SET_TIME,
+  PLAYS_FROM_SET_TIME_AFTER_JUMP,
   RESUMES_AT_STOP_POINT,
   SECOND_JUMP_REPLACES,
   SET_LEAVES_LOOP_ON,
@@ -42,8 +45,15 @@ export function toComparisonFile(run: RunRecord): ComparisonFile {
 // The behaviours the fake Live assumes and the hardware check confirms, by step and observation.
 const BEHAVIOURS: { label: string; step: string; observation: string; fake: string }[] = [
   { label: 'A jump then start_playing plays from the locator', ...PLAYS_FROM_LOCATOR, fake: 'yes' },
+  { label: 'A set current_song_time while stopped then start_playing plays from that beat', ...PLAYS_FROM_SET_TIME, fake: 'no' },
+  {
+    label: 'A jump while stopped, then start_playing and set current_song_time together, plays from that beat',
+    ...PLAYS_FROM_SET_TIME_AFTER_JUMP,
+    fake: 'yes',
+  },
   { label: 'continue_playing after a stop and a jump resumes at the stop point', ...RESUMES_AT_STOP_POINT, fake: 'yes' },
   { label: 'A second quantized jump replaces a waiting one', ...SECOND_JUMP_REPLACES, fake: 'yes' },
+  { label: 'A fired clip starts on the next bar line', ...CLIP_STARTS_ON_BAR_LINE, fake: 'yes' },
   { label: 'Where Live leaves the playhead after stop_playing', ...PLAYHEAD_AFTER_STOP, fake: 'at stop point' },
   { label: 'A set current_song_time while stopped is reported at once', ...SET_REPORTED, fake: 'yes' },
   { label: 'A set current_song_time while stopped leaves the loop on', ...SET_LEAVES_LOOP_ON, fake: 'yes' },

@@ -17,12 +17,26 @@ test.afterEach(async () => {
 // jsqr is CommonJS that sets exports.default, so under Node's interop the function sits one level down.
 const jsQR = jsqr.default;
 
+// A set built from a template with a CUES track, so the list holds the locators' warnings alone.
+const WITH_CUES = { tracks: [{ name: 'CUES', grouped: false, volume: 1 }] };
+
 test('the setup screen lists each warning about the set by its message', async ({ page }) => {
-  e2e = await startE2eRig({}, BAD_SET);
+  e2e = await startE2eRig(WITH_CUES, BAD_SET);
   await page.goto(e2e.setupUrl);
 
   const warnings = page.locator('section[aria-labelledby="warnings"] ul.warnings li');
   await expect(warnings).toHaveText(BAD_SET_WARNINGS);
+});
+
+test('the setup screen warns, after the locators, when the set in Live has no CUES track', async ({ page }) => {
+  e2e = await startE2eRig({}, BAD_SET);
+  await page.goto(e2e.setupUrl);
+
+  const warnings = page.locator('section[aria-labelledby="warnings"] ul.warnings li');
+  await expect(warnings).toHaveText([
+    ...BAD_SET_WARNINGS,
+    'The set in Live has no CUES track, so no spoken cue plays. Build the set again from a template with a CUES track.',
+  ]);
 });
 
 test("the setup screen lists each connection target's label and what it cannot match", async ({ page }) => {

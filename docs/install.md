@@ -6,23 +6,37 @@ You need Node 24 or later, pnpm, Ableton Live 12, and a clone of this repository
 
 ## 1. AbletonOSC as a Live control surface
 
-The server talks to Live through AbletonOSC, pinned to commit `0ca6821` (2025-11-19). Install that commit, not the latest one, since the server and the fake Live are built and checked against it.
+The server talks to Live through AbletonOSC, pinned to commit `0ca6821` (2025-11-19), with one local patch. Install that commit, not the latest one, since the server and the fake Live are built and checked against it.
+
+The patch adds `"count_in_duration"` to the song's read-only properties, so the server can read Live's count-in setting and Count in counts the bars it gives. Neither the pinned commit nor AbletonOSC's latest one has it. Any new pin must carry the patch again. Without it, Live never reports the setting, and Count in always counts 1 bar.
 
 1. Download the repository at that commit: https://github.com/ideoforms/AbletonOSC/archive/0ca68214bd62c9b5cb641ca34006cfd70ba94430.zip
 2. Unzip it and rename the folder it makes (`AbletonOSC-0ca68214bd62c9b5cb641ca34006cfd70ba94430`) to `AbletonOSC`.
-3. Copy the `AbletonOSC` folder into `~/Music/Ableton/User Library/Remote Scripts`. Create the `Remote Scripts` folder if it is not there.
-4. Restart Live.
-5. Open Live's Settings (Cmd-comma) and go to the Link, Tempo & MIDI tab. In the first empty Control Surface chooser, pick AbletonOSC. Live shows "AbletonOSC: Listening for OSC on port 11000" in its status bar.
+3. Apply the patch: open `AbletonOSC/abletonosc/song.py` in a text editor, find the `properties_r` list, add `"count_in_duration"` to it after the last name, with a comma between, and save. AbletonOSC then answers `/live/song/get/count_in_duration` and `/live/song/start_listen/count_in_duration`.
+4. Copy the `AbletonOSC` folder into `~/Music/Ableton/User Library/Remote Scripts`. Create the `Remote Scripts` folder if it is not there.
+5. Restart Live.
+6. Open Live's Settings (Cmd-comma) and go to the Link, Tempo & MIDI tab. In the first empty Control Surface chooser, pick AbletonOSC. Live shows "AbletonOSC: Listening for OSC on port 11000" in its status bar.
 
 AbletonOSC listens on port 11000 and replies on port 11001. The server uses those ports by default, so it needs no flags. Do not run the fake Live on this Mac while Live is open, since both want port 11000.
 
-After any Live update, run the fake Live contract check against the real AbletonOSC before the next rehearsal (step 6).
+After any Live update, run the fake Live contract check against the real AbletonOSC before the next rehearsal (step 6). Its listen step shows whether the patch is in: `count_in_duration` should be "reported at once". A "no" there means the patch is missing.
 
 ## 2. Global launch quantization to 1 bar
 
 A jump from the iPad or the pedal lands on the next downbeat because Live quantizes jumps to locators by the global launch quantization. Set it to 1 bar in the Global Quantization chooser in Live's Control Bar, or press Cmd-9. Cmd-0 turns quantization off, so check the chooser reads 1 Bar before the service.
 
 Save the set after changing it, so the set opens with 1 bar next time.
+
+### The CUES track in the Sunday template
+
+The spoken cues, the one-bar calls such as "Chorus, 2, 3, 4" that Live plays when the leader jumps or loops off the song file's order, play on a track of their own in the Sunday template, which `pnpm build-set` fills. Add it once, by hand:
+
+1. Open the template, `_template/template Project/template.als` in the song library.
+2. Insert an audio track with Cmd-T, outside every group, and rename it `CUES` with Cmd-R, in capitals.
+3. Set its output to the same as the `GUIDE` track's, Ext. Out 1, so the calls reach the band's in-ears with the guide.
+4. Leave its clip slots empty, and save the template.
+
+The build writes one Session clip per section name per song into the track, and launches none of them itself. Each clip keeps the global launch quantization, so the 1 Bar above is what starts a call on the downbeat. A Fade out leaves the track at its level. A set built from a template with no `CUES` track plays no calls, and the setup screen warns of it.
 
 ## 3. The travel router: a fixed IP for the laptop
 
@@ -195,16 +209,17 @@ To fill in the file for a new pedal:
 
 The tests run the server against a fake Live, so they are only as good as the fake Live is honest. The contract check keeps it honest: it sends the controller's own OSC messages to a target in a fixed sequence, and records every reply and listener report. Run it once against the real AbletonOSC and once against the fake Live, then compare the two runs.
 
-It covers every message the controller sends: the version probe, `get/cue_points`, the `start_listen` registrations, `cue_point/jump` while stopped and while playing, `start_playing`, `continue_playing`, `set/current_song_time` while stopped and straight after `start_playing`, `set/loop_start`, `set/loop_length`, `set/loop` and `stop_playing`, the fade's `get/track_data`, `track/get/volume` and `track/set/volume`, and `get/metronome` and `set/metronome`. It sets each track's volume and then sets it back to the volume it read, and it turns the metronome on and then sets it back as it read it, so a run, an interrupted one included, leaves every fader and the metronome where it found them. It also records nine behaviours the fake Live assumes, which only real Live can confirm: a jump then `start_playing` plays from the locator, `continue_playing` after a stop and a jump resumes at the stop point, a second jump replaces one still waiting for the bar line, where Live leaves the playhead after `stop_playing`, and the bar seek's five (setlist-controller-archive#619): a `set/current_song_time` while stopped is reported at once and leaves the loop on, `continue_playing` after it resumes at the stop point, `start_playing` after it ignores the sought beat, and a jump while stopped then `start_playing` and `set/current_song_time` in one tick plays from the sought bar.
+It covers every message the controller sends: the version probe, `get/cue_points`, the `start_listen` registrations, Live's count-in setting among them, `cue_point/jump` while stopped and while playing, `set/current_song_time` while stopped and straight after `start_playing`, `start_playing`, `continue_playing`, `set/loop_start`, `set/loop_length`, `set/loop` and `stop_playing`, the fade's `get/track_data`, `track/get/volume` and `track/set/volume`, `get/metronome` and `set/metronome`, the spoken cues' `get/track_names` and `clip_slot/fire`, which it checks with `clip_slot/get/is_playing`, and the guide's `track/set/mute`, which it checks with `track/get/mute` on the `Single` track. It sets each track's volume and then sets it back to the volume it read, and it turns the metronome on and then sets it back as it read it, so a run, an interrupted one included, leaves every fader and the metronome where it found them, and it leaves `Single` unmuted. It also records twelve behaviours the fake Live assumes, which only real Live can confirm: a jump then `start_playing` plays from the locator, whether a `set/current_song_time` while stopped then `start_playing` plays from that beat (Live 12.4.16 says it does not, and the fake Live agrees), a jump while stopped to the locator of the section that holds a beat, then `start_playing` and `set/current_song_time` to that beat sent together, plays from that beat, as Count in does from a bar that is no locator, `continue_playing` after a stop and a jump resumes at the stop point, a second jump replaces one still waiting for the bar line, a clip fired mid-bar starts on the next bar line, where Live leaves the playhead after `stop_playing`, and the bar seek's five (setlist-controller-archive#619): a `set/current_song_time` while stopped is reported at once and leaves the loop on, `continue_playing` after it resumes at the stop point, `start_playing` after it ignores the sought beat, and a jump while stopped then `start_playing` and `set/current_song_time` in one tick plays from the sought bar, as Play from a parked bar does.
 
 The check is run by hand. It is not part of `pnpm test` or CI.
 
 ### The test set
 
-Make a new Live set for the check and save it outside the repository, such as `~/Music/Ableton/Contract Check.als`. It needs no clips. Set it up like this:
+Make a new Live set for the check and save it outside the repository, such as `~/Music/Ableton/Contract Check.als`. It needs one clip, on the `CUES` track (below). Set it up like this:
 
 - Tempo 120 BPM, time signature 4/4.
 - Global quantization 1 Bar (step 2).
+- Live's count-in setting at None. The script warns, and runs on, when it is anything else.
 - The arrangement loop off, with its brace from 1.1.1 and 4 bars long, as a new set has it. The check moves the brace to the Tag and puts it back when it turns the loop off.
 - Five locators, named exactly as below, at these positions. Add a locator with Create > Add Locator, or right-click the scrub area, then rename it with Cmd-R.
 
@@ -218,15 +233,18 @@ Make a new Live set for the check and save it outside the repository, such as `~
 
 The Tag is one bar long, so the check can loop it. The script checks the locators before it plays anything, and stops with the list above when the open set does not match.
 
-The set also needs three tracks, named exactly as below, in this order. Delete a new set's tracks down to two audio tracks, select the first and press Cmd-G to put it inside a new group track, then rename each track with Cmd-R. The faders can sit anywhere.
+The set also needs four tracks, named exactly as below, in this order. Delete a new set's tracks down to three audio tracks, select the first and press Cmd-G to put it inside a new group track, then rename each track with Cmd-R. The faders can sit anywhere.
 
 | Track | What it is |
 |---|---|
 | `Group` | A group track |
 | `Grouped` | The audio track inside `Group` |
 | `Single` | An audio track on its own, after the group |
+| `CUES` | An audio track on its own, after `Single`, with one clip in its first Session slot |
 
-The fade reads each track's name and whether it sits inside a group, so the set holds one track that does and two that do not, and the check records each name as Live reports it. The fade finds the `GUIDE` and `MT CLICK` tracks, which keep their level, by the names Live reports, so a reported name that differs from the one Live shows turns up here. The script warns, and runs on, when the tracks differ.
+The `CUES` clip can be any audio, such as a spoken cue from a built set's `Songs/_cues` folder, dragged into the track's first slot in the Session view. In its clip view, set it one bar long and turn its Loop off, and leave its launch quantization at Global. The check fires it in the middle of a bar and reads whether it plays before the next bar line and after it, as the controller relies on for each spoken cue.
+
+The fade reads each track's name and whether it sits inside a group, so the set holds one track that does and three that do not, and the check records each name as Live reports it. The fade finds the `GUIDE`, `MT CLICK` and `CUES` tracks, which keep their level, by the names Live reports, and the controller finds the `CUES` track in `get/track_names`, so a reported name that differs from the one Live shows turns up here. The script warns, and runs on, when the tracks differ.
 
 ### Running it against real Live
 

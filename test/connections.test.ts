@@ -84,7 +84,10 @@ describe('the connections part of the producer snapshot', () => {
     const producer = await rig.connectProducer();
     const leader = await rig.connectLeader();
     const viewer = await rig.connectViewer();
-    await Promise.all([producer.snapshot(row('online', 'disarmed')), leader.snapshot(loaded), viewer.snapshot(loaded)]);
+    // Live names its tracks right after it reports the set, which is one more snapshot for every role,
+    // so the count starts once that answer is in.
+    const settled = (snapshot: Snapshot) => loaded(snapshot) && snapshot.cuesTrack !== null;
+    await Promise.all([producer.snapshot(row('online', 'disarmed')), leader.snapshot(settled), viewer.snapshot(settled)]);
     await leader.flush();
     await viewer.flush();
     const counts = [leader.received.length, viewer.received.length];

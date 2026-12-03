@@ -55,6 +55,7 @@ const SNAPSHOT: ProducerSnapshot = {
   songMeters: { 1: 4, 2: 3 },
   songTimings: {},
   power: { source: 'ac', percent: 100 },
+  cuesTrack: 'found',
   connections: [],
   connectionProblems: [],
   devices: [],
@@ -234,6 +235,43 @@ describe('leader view switcher and Timeline markup', () => {
 
     expect(render('viewer', 'timeline')).not.toContain('leader-mode-switcher');
     expect(render('viewer', 'timeline')).not.toContain('timeline-view');
+  });
+
+  it("reads a counted planned loop's passes still to come in the readout, as the now-playing panel does", () => {
+    const loop = { start: 8, length: 16, section: { song: 1, section: 1 } };
+    const readout = (shown: Snapshot['loop']) =>
+      /<span class="timeline-readout-loop">([^<]*)<\/span>/.exec(render('leader', 'timeline', { ...SNAPSHOT, loop: shown }))?.[1];
+
+    expect(readout({ ...loop, left: 2 })).toBe('Looping Verse, 2 more passes.');
+    expect(readout({ ...loop, left: 1 })).toBe('Looping Verse, 1 more pass.');
+    expect(readout(loop)).toBe('Looping Verse.');
+  });
+
+  it('marks a section with a planned jump with where it goes, as the setlist does, and leaves it tappable', () => {
+    const set: SetList = {
+      songs: [
+        {
+          number: 1,
+          title: 'Build My Life',
+          sections: [
+            { name: 'Verse', time: 0, end: 16, cue: 0 },
+            { name: 'Chorus', time: 16, end: 32, cue: 1 },
+            { name: 'Bridge', time: 32, end: 48, cue: 2, jump: 1 },
+            { name: 'Outro', time: 48, end: 56, cue: 3 },
+          ],
+          end: 56,
+          endCue: 4,
+        },
+      ],
+      warnings: [],
+    };
+    const markup = render('leader', 'timeline', { ...SNAPSHOT, set, songMeters: { 1: 4 }, now: { song: 1, section: 0, next: 1, bar: 1, bars: 4, fraction: 0 } });
+    const sectionButton = (section: number) => markup.match(new RegExp(`<button[^>]*data-section="${section}"[^>]*>.*?</button>`))?.[0] ?? '';
+
+    expect(sectionButton(2)).toContain('<span class="timeline-section-badge jump">to Chorus</span>');
+    expect(sectionButton(2)).not.toContain('disabled');
+    expect(sectionButton(1)).not.toContain('timeline-section-badge jump');
+    expect(stylesheet.value([{ tag: 'span', classes: ['timeline-section-badge', 'jump'] }], 'border')).toBe('1px solid currentColor');
   });
 
   it('renders whole-set blocks, waveform background layer, overlays, skipped grey class, and no song-end toggles', () => {

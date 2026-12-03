@@ -324,13 +324,24 @@ export async function renameTemplateTrack(workspace: Workspace, from: string, to
 // The template as if an audio track named PAD had been added in Live outside every group, after the last audio track
 // and before the return tracks: a copy of its GUIDE track, renamed, with a track Id no other track or group uses.
 export async function addPadTrack(workspace: Workspace): Promise<void> {
+  await addSingleTrack(workspace, 'PAD');
+}
+
+// The template as if an audio track named CUES had been added in Live outside every group, as addPadTrack adds PAD.
+export async function addCuesTrack(workspace: Workspace): Promise<void> {
+  await addSingleTrack(workspace, 'CUES');
+}
+
+// A copy of the template's GUIDE track named `name`, after the last audio track and before the return tracks, with a
+// track Id no other track or group uses.
+async function addSingleTrack(workspace: Workspace, name: string): Promise<void> {
   await editSet(workspace.template, (xml) => {
     const ids = [...xml.matchAll(/\n\t\t\t<(?:AudioTrack|GroupTrack|ReturnTrack|MidiTrack) Id="(\d+)"/g)].map((match) => Number(match[1]));
-    const pad = audioTrack('The template', xml, 'GUIDE')
-      .text.replaceAll('Name Value="GUIDE" />', 'Name Value="PAD" />')
+    const track = audioTrack('The template', xml, 'GUIDE')
+      .text.replaceAll('Name Value="GUIDE" />', `Name Value="${name}" />`)
       .replace(/<AudioTrack Id="\d+"/, `<AudioTrack Id="${Math.max(...ids) + 1}"`);
     const returns = xml.indexOf('\n\t\t\t<ReturnTrack ');
-    return xml.slice(0, returns) + pad + xml.slice(returns);
+    return xml.slice(0, returns) + track + xml.slice(returns);
   });
 }
 

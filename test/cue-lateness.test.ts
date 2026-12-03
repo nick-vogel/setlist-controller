@@ -392,6 +392,8 @@ describe('what is not measured', () => {
         fadeOut: noop,
         fadeIn: noop,
         countOff: noop,
+        fireCue: noop,
+        muteGuide: noop,
       },
       clock,
     );
@@ -431,6 +433,8 @@ describe('what is not measured', () => {
         fadeOut: noop,
         fadeIn: noop,
         countOff: noop,
+        fireCue: noop,
+        muteGuide: noop,
       },
       manualClock(),
     );

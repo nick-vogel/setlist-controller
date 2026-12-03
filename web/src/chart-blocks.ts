@@ -16,6 +16,10 @@ export type ChartBlock = JumpTarget & {
   // The matched heading's lines. None for a block no heading matches, such as Count Off, for a
   // heading with no text, for End, and for a song with no chart.
   lines: ChartLine[];
+  // A section playback passes over (Section's skip), and the name of the section its planned jump
+  // goes to. Absent on a block with no such flag, End's included.
+  skip?: true;
+  jump?: string;
 };
 
 // As the server rounds a section's bars (src/server/playback-controller.ts), so a locator a hair past
@@ -36,6 +40,8 @@ export function chartBlocks(set: SetList, songNumber: number, chart: readonly Ch
       name: section.name,
       bars: end === null ? null : Math.ceil((end - section.time) / beats - EPSILON),
       lines: matchSection(song.sections, index, chart)?.lines ?? [],
+      ...(section.skip && { skip: section.skip }),
+      ...(section.jump !== undefined && song.sections[section.jump] && { jump: song.sections[section.jump]!.name }),
     };
   });
   if (song.end !== null) blocks.push({ song: song.number, section: 'end', name: 'End', bars: null, lines: [] });

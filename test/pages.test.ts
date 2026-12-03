@@ -235,6 +235,13 @@ describe('the loop line', () => {
     expect(text(nowPlaying(PLAYING, null))).not.toMatch(/Loop/);
   });
 
+  it("counts a planned loop's passes still to come after the one playing, and says nothing more for an open loop", () => {
+    expect(text(nowPlaying(PLAYING, null, 'connected', { ...LOOPING, left: 2 }))).toContain('Looping Verse, 2 more passes.');
+    expect(text(nowPlaying(PLAYING, null, 'connected', { ...LOOPING, left: 1 }))).toContain('Looping Verse, 1 more pass.');
+    expect(text(nowPlaying(PLAYING, null, 'connected', LOOPING))).toContain('Looping Verse.');
+    expect(shape(nowPlaying(PLAYING, null, 'connected', { ...LOOPING, left: 2 }))).toBe(shape(nowPlaying(PLAYING, null)));
+  });
+
   it('keeps the loop line to one line, however long the section name', () => {
     expect(stylesheet.value(inNowPlaying({ tag: 'p', classes: ['now-loop'] }), 'white-space')).toBe('nowrap');
   });
@@ -523,6 +530,7 @@ const SNAPSHOT: Snapshot = {
   songMeters: { 1: 4 },
   songTimings: {},
   power: { source: 'ac', percent: 100 },
+  cuesTrack: 'found',
 };
 const setup = (snapshot: Snapshot | null) => text(renderToStaticMarkup(createElement(Setup, { snapshot, connected: true })));
 // The text of the setup screen's status line alone, apart from the now-playing panel under it.
@@ -549,6 +557,26 @@ describe('the setup screen', () => {
 
   it('says so when the set has no warnings', () => {
     expect(setup(SNAPSHOT)).toContain('No warnings.');
+  });
+
+  const NO_CUES = 'The set in Live has no CUES track, so no spoken cue plays. Build the set again from a template with a CUES track.';
+
+  it('warns, as one more line, when the set in Live has no CUES track', () => {
+    const set: SetList = { ...SET, warnings: [{ kind: 'missing-end', song: 1, message: 'Song 1 has no End locator.' }] };
+    const items = (snapshot: Snapshot) => {
+      const list = /<ul class="warnings">(.*?)<\/ul>/.exec(renderToStaticMarkup(createElement(Setup, { snapshot, connected: true })))?.[1] ?? '';
+      return [...list.matchAll(/<li>([^<]*)<\/li>/g)].map(([, item]) => item);
+    };
+
+    expect(items({ ...SNAPSHOT, set, cuesTrack: 'missing' })).toEqual(['Song 1 has no End locator.', NO_CUES]);
+    expect(items({ ...SNAPSHOT, cuesTrack: 'missing' })).toEqual([NO_CUES]);
+    expect(setup({ ...SNAPSHOT, cuesTrack: 'missing' })).not.toContain('No warnings.');
+  });
+
+  it('gives no CUES warning while the set has the track, or before Live has named its tracks', () => {
+    expect(setup({ ...SNAPSHOT, cuesTrack: 'found' })).toContain('No warnings.');
+    expect(setup({ ...SNAPSHOT, cuesTrack: null })).toContain('No warnings.');
+    expect(setup({ ...SNAPSHOT, cuesTrack: null })).not.toContain('CUES');
   });
 
   it("shows Live's connection status as its own line", () => {
@@ -2397,6 +2425,12 @@ describe('the chart view', () => {
       expect(markup).not.toContain('chart-strip-bars');
     });
 
+    it("counts a planned loop's passes still to come, with no countdown", () => {
+      const loop = { start: 72, length: 32, section: { song: 1, section: 4 } };
+      expect(strip(page('Keys', { loop: { ...loop, left: 2 } }))).toBe('<span class="chart-strip-loop">Loop, 2 more passes</span>');
+      expect(strip(page('Keys', { loop: { ...loop, left: 1 } }))).toBe('<span class="chart-strip-loop">Loop, 1 more pass</span>');
+    });
+
     it("names the next song's title and its first section in a song's last section", () => {
       const markup = page('Keys', { now: { song: 1, section: 5, next: 'end', bar: 1, bars: 1, fraction: 0 } });
       expect(strip(markup)).toBe('<span class="label">Next</span><span class="chart-strip-song">Goodness of God</span><span class="chart-strip-section">Intro</span><span class="chart-strip-bars">in 1 bar</span>');
@@ -3101,5 +3135,98 @@ describe('the Auto-Lock tip', () => {
 
   it('adds no button: it stays for the visit, with nothing to dismiss', () => {
     for (const part of [null, ...PARTS]) expect(page(true, part)).not.toContain('<button');
+  });
+});
+
+// A song whose Verse 2 is skipped and whose Bridge jumps back to its Chorus, as the set parser reads `+SKIP` and
+// `>>> Chorus`.
+const FLAGGED_SET: SetList = {
+  songs: [
+    {
+      number: 1,
+      title: 'Build My Life',
+      sections: [
+        { name: 'Verse 1', time: 0, end: 16, cue: 0 },
+        { name: 'Verse 2', time: 16, end: 32, cue: 1, skip: true },
+        { name: 'Chorus', time: 32, end: 48, cue: 2 },
+        { name: 'Bridge', time: 48, end: 64, cue: 3, jump: 2 },
+      ],
+      end: 64,
+      endCue: 4,
+    },
+  ],
+  warnings: [],
+};
+
+describe('a skipped section and a planned jump', () => {
+  const page = (role: Role) =>
+    renderToStaticMarkup(
+      createElement(Page, { role, snapshot: { ...SNAPSHOT, set: FLAGGED_SET, endToggles: { 1: 'stop' }, playing: true, now: { song: 1, section: 0, next: 2, bar: 1, bars: 4, fraction: 0 } }, connected: true, send: () => {} }),
+    );
+  // Each element's classes and text, for the setlist's items or the tap targets' buttons.
+  const items = (markup: string, tag: 'li' | 'button', within: RegExp) =>
+    [...(within.exec(markup)?.[1] ?? '').matchAll(new RegExp(`<${tag}([^>]*)>(.*?)</${tag}>`, 'g'))].map(([, attributes = '', inner = '']) => ({
+      classes: /class="([^"]*)"/.exec(attributes)?.[1]?.split(' ') ?? [],
+      text: text(inner),
+      disabled: /disabled=""/.test(attributes),
+    }));
+
+  it('marks a skipped section Skip and grey in the setlist, and a section with a planned jump with where it goes', () => {
+    const setlist = items(page('viewer'), 'li', /<ol class="sections">(.*?)<\/ol>/);
+
+    expect(setlist.map(({ text }) => text)).toEqual(['Verse 1', 'Verse 2 Skip', 'Chorus', 'Bridge to Chorus']);
+    expect(setlist.map(({ classes }) => classes.includes('skipped'))).toEqual([false, true, false, false]);
+  });
+
+  it('keeps a skipped tap target enabled, marked Skip and grey, on the leader and producer pages', () => {
+    for (const role of ['leader', 'producer'] as const) {
+      const targets = items(page(role), 'button', /<section class="jump-targets"[^>]*>(.*?)<\/section>/);
+      expect(targets.map(({ text, disabled }) => [text, disabled]), role).toEqual([
+        ['Verse 1', false],
+        ['Verse 2 Skip', false],
+        ['Chorus', false],
+        ['Bridge to Chorus', false],
+      ]);
+      expect(targets[1]?.classes, role).toContain('skipped');
+    }
+  });
+
+  it('shows a skipped section grey in the setlist, the tap targets and the chart view, and its marks', () => {
+    const item: Element[] = [{ tag: 'html' }, { tag: 'body' }, { tag: 'div' }, { tag: 'main' }, { tag: 'section', classes: ['song'] }, { tag: 'ol', classes: ['sections'] }, { tag: 'li', classes: ['skipped'] }];
+    const target: Element[] = [{ tag: 'html' }, { tag: 'body' }, { tag: 'div' }, { tag: 'main' }, { tag: 'section', classes: ['jump-targets'] }, { tag: 'button', classes: ['jump-target', 'skipped'] }];
+    const block: Element[] = [{ tag: 'html' }, { tag: 'body' }, { tag: 'div' }, { tag: 'main' }, { tag: 'ol', classes: ['chart-blocks'] }, { tag: 'li', classes: ['chart-block', 'skipped'] }];
+    for (const element of [item, target, block]) expect(stylesheet.value(element, 'color')).toBe('#8a8a8a');
+    expect(stylesheet.value([...item, { tag: 'span', classes: ['section-mark'] }], 'border')).toBe('1px solid currentColor');
+  });
+
+  it('shows a skipped section a leader calls back in the text colour of any current section while it plays', () => {
+    const shown = (path: Element[]) => {
+      for (let end = path.length; end > 0; end -= 1) {
+        const found = stylesheet.value(path.slice(0, end), 'color');
+        if (found !== undefined && found !== 'inherit') return found;
+      }
+      throw new Error(`No rule sets color on ${JSON.stringify(path.at(-1))} or its ancestors`);
+    };
+    const item: Element[] = [{ tag: 'html' }, { tag: 'body' }, { tag: 'div' }, { tag: 'main' }, { tag: 'section', classes: ['song'] }, { tag: 'ol', classes: ['sections'] }];
+    const target: Element[] = [{ tag: 'html' }, { tag: 'body' }, { tag: 'div' }, { tag: 'main' }, { tag: 'section', classes: ['jump-targets'] }];
+    const block: Element[] = [{ tag: 'html' }, { tag: 'body' }, { tag: 'div' }, { tag: 'main' }, { tag: 'ol', classes: ['chart-blocks'] }];
+    for (const [parent, element] of [
+      [item, { tag: 'li', classes: [] }],
+      [target, { tag: 'button', classes: ['jump-target'] }],
+      [block, { tag: 'li', classes: ['chart-block'] }],
+    ] as const) {
+      const current = shown([...parent, { ...element, classes: [...element.classes, 'current'] }]);
+      expect(shown([...parent, { ...element, classes: [...element.classes, 'current', 'skipped'] }]), element.tag).toBe(current);
+      expect(current, element.tag).not.toBe('#8a8a8a');
+    }
+  });
+
+  // The band comes in on a count-in's target, and from it the playhead goes where the flags send it.
+  it("names a count-in's target's planned next on the Next line, past a skip and along a planned jump", () => {
+    const nextLine = (section: number) =>
+      text(/<p class="now-next">(.*?)<\/p>/.exec(renderToStaticMarkup(createElement(NowPlaying, { live: 'connected', set: FLAGGED_SET, now: onSection(1, 0), jump: { song: 1, section }, countIn: true, loop: null, timings: {}, position: null, playing: false })))?.[1] ?? 'missing');
+    expect(nextLine(0)).toBe('Next Chorus');
+    expect(nextLine(2)).toBe('Next Bridge');
+    expect(nextLine(3)).toBe('Next Chorus');
   });
 });
