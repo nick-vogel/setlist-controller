@@ -821,7 +821,8 @@ main.leader-page {
   color: #ff6369;
 }
 
-.pedal-problems {
+.pedal-problems,
+.pedal-source-problems {
   margin: 0 0 0.5rem;
   padding-left: 1.25rem;
   font-size: 1.125rem;
@@ -838,7 +839,8 @@ main.leader-page {
 
 .pedal-mappings li + li,
 .midi-monitor li + li,
-.pedal-problems li + li {
+.pedal-problems li + li,
+.pedal-source-problems li + li {
   margin-top: 0.25rem;
 }
 
@@ -852,7 +854,12 @@ main.leader-page {
   font-size: 1.125rem;
 }
 
-.midi-unmapped {
+.midi-source {
+  color: #ccc;
+}
+
+.midi-unmapped,
+.midi-ignored {
   color: #aaa;
 }
 

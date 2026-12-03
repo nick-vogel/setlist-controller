@@ -247,6 +247,9 @@ export async function startServer(options: ServerOptions): Promise<Server> {
   const pedal = startPedal({
     input: midiInput ?? noMidiInput,
     config: pedalConfig,
+    // The connections config names the one MIDI source the pedal hears; with none, it hears nothing.
+    source: connectionsConfig.midi.pedal,
+    sourceProblems: connectionsConfig.midi.problems,
     onAction: (action) => command({ kind: action }),
   });
   // Each target's status and arm state, which only the producer's snapshot carries. The targets

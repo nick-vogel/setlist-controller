@@ -22,6 +22,12 @@ afterEach(async () => {
 });
 
 const fixture = (name: string) => resolve(import.meta.dirname, 'fixtures/pedal', name);
+const connections = (name: string) => resolve(import.meta.dirname, 'fixtures/connections', name);
+// The pedal's CoreMIDI source, as midi-pedal.json names it, and another source on the same Mac.
+const PEDAL = 'MIDI Commander';
+const OTHER = 'IAC Driver Bus 1';
+// Names PEDAL as the pedal's source, and no target.
+const PEDAL_SOURCE = connections('midi-pedal.json');
 const DEFAULT_CONFIG = fixture('default.json');
 // The MIDI Commander's switches 1 to 3, each alternating between value 127 and value 0 on each press.
 const LIST_CONFIG = fixture('list.json');
@@ -74,7 +80,7 @@ async function leaderBarrier(leader: Client) {
   await vi.waitFor(() => expect(rig?.received(JUMP).at(-1)).toEqual(jumpTo(CUES.bridge)));
 }
 
-async function startPlaying(position: number, options: RigOptions = { pedalConfig: DEFAULT_CONFIG }) {
+async function startPlaying(position: number, options: RigOptions = { pedalConfig: DEFAULT_CONFIG, connectionsConfig: PEDAL_SOURCE }) {
   rig = await startRig(SET, { playing: true, position }, options);
   const viewer = await rig.connectViewer();
   await viewer.snapshot(at(position));
@@ -85,7 +91,7 @@ describe('switch 1', () => {
   it('turns the loop on over the current section, and a second press releases it', async () => {
     const { rig, viewer } = await startPlaying(21);
 
-    rig.midi.send(SWITCH_1);
+    rig.midi.send(PEDAL, SWITCH_1);
 
     await vi.waitFor(() =>
       expect(controlMessages()).toEqual([
@@ -96,7 +102,7 @@ describe('switch 1', () => {
     );
     await viewer.snapshot(looping(VERSE));
 
-    rig.midi.send(SWITCH_1);
+    rig.midi.send(PEDAL, SWITCH_1);
 
     await vi.waitFor(() => expect(controlMessages().at(-1)).toEqual(loopTo(0)));
   });
@@ -104,9 +110,9 @@ describe('switch 1', () => {
 
 describe('a switch that alternates between two messages', () => {
   it('turns the loop on with the first message, and the second releases it', async () => {
-    const { rig, viewer } = await startPlaying(21, { pedalConfig: LIST_CONFIG });
+    const { rig, viewer } = await startPlaying(21, { pedalConfig: LIST_CONFIG, connectionsConfig: PEDAL_SOURCE });
 
-    rig.midi.send([0xb0, 0x50, 0x7f]);
+    rig.midi.send(PEDAL, [0xb0, 0x50, 0x7f]);
 
     await vi.waitFor(() =>
       expect(controlMessages()).toEqual([
@@ -117,7 +123,7 @@ describe('a switch that alternates between two messages', () => {
     );
     await viewer.snapshot(looping(VERSE));
 
-    rig.midi.send([0xb0, 0x50, 0x00]);
+    rig.midi.send(PEDAL, [0xb0, 0x50, 0x00]);
 
     await vi.waitFor(() => expect(controlMessages().at(-1)).toEqual(loopTo(0)));
   });
@@ -125,13 +131,13 @@ describe('a switch that alternates between two messages', () => {
   it('jumps one section forward for each message', async () => {
     // Stopped, so each jump lands at once in the fake Live, and Next counts from the section it
     // landed in, not from the one before it.
-    rig = await startRig(SET, { playing: false, position: 21 }, { pedalConfig: LIST_CONFIG });
+    rig = await startRig(SET, { playing: false, position: 21 }, { pedalConfig: LIST_CONFIG, connectionsConfig: PEDAL_SOURCE });
     const viewer = await rig.connectViewer();
     await viewer.snapshot(at(21));
 
-    rig.midi.send([0xb0, 0x51, 0x7f]);
+    rig.midi.send(PEDAL, [0xb0, 0x51, 0x7f]);
     await viewer.snapshot(at(32));
-    rig.midi.send([0xb0, 0x51, 0x00]);
+    rig.midi.send(PEDAL, [0xb0, 0x51, 0x00]);
 
     await vi.waitFor(() => expect(controlMessages()).toEqual([jumpTo(CUES.chorus), jumpTo(CUES.bridge)]));
   });
@@ -141,7 +147,7 @@ describe('switch 2', () => {
   it('jumps to the next section', async () => {
     const { rig } = await startPlaying(21);
 
-    rig.midi.send(SWITCH_2);
+    rig.midi.send(PEDAL, SWITCH_2);
 
     await vi.waitFor(() => expect(controlMessages()).toEqual([jumpTo(CUES.chorus)]));
   });
@@ -149,17 +155,17 @@ describe('switch 2', () => {
   it("jumps to the song's End on its last section, as the leader page's Next does", async () => {
     const { rig } = await startPlaying(53);
 
-    rig.midi.send(SWITCH_2);
+    rig.midi.send(PEDAL, SWITCH_2);
 
     await vi.waitFor(() => expect(controlMessages()).toEqual([jumpTo(CUES.songOneEnd)]));
   });
 
   it('releases the loop before it jumps, as the leader page does', async () => {
     const { rig, viewer } = await startPlaying(21);
-    rig.midi.send(SWITCH_1);
+    rig.midi.send(PEDAL, SWITCH_1);
     await viewer.snapshot(looping(VERSE));
 
-    rig.midi.send(SWITCH_2);
+    rig.midi.send(PEDAL, SWITCH_2);
 
     await vi.waitFor(() => expect(controlMessages().slice(3)).toEqual([loopTo(0), jumpTo(CUES.chorus)]));
   });
@@ -169,7 +175,7 @@ describe('switch 3', () => {
   it('jumps to the previous section', async () => {
     const { rig } = await startPlaying(37);
 
-    rig.midi.send(SWITCH_3);
+    rig.midi.send(PEDAL, SWITCH_3);
 
     await vi.waitFor(() => expect(controlMessages()).toEqual([jumpTo(CUES.verse)]));
   });
@@ -177,7 +183,7 @@ describe('switch 3', () => {
   it("jumps back to the start of a song's first section", async () => {
     const { rig } = await startPlaying(5);
 
-    rig.midi.send(SWITCH_3);
+    rig.midi.send(PEDAL, SWITCH_3);
 
     await vi.waitFor(() => expect(controlMessages()).toEqual([jumpTo(CUES.songOneIntro)]));
   });
@@ -190,8 +196,8 @@ describe('an unmapped message', () => {
     const before = viewer.received.length;
 
     // Switch 1's release, and switch 1's press on channel 2.
-    rig.midi.send([0xb0, 0x50, 0x00]);
-    rig.midi.send([0xb1, 0x50, 0x7f]);
+    rig.midi.send(PEDAL, [0xb0, 0x50, 0x00]);
+    rig.midi.send(PEDAL, [0xb1, 0x50, 0x7f]);
 
     const status = await rig.pedal(monitorHas(2));
     expect(status.monitor.map((entry) => entry.action)).toEqual([null, null]);
@@ -202,9 +208,69 @@ describe('an unmapped message', () => {
   });
 });
 
+describe("the pedal's MIDI source", () => {
+  // Presses every switch from the pedal's source and from another, and resolves once the monitor has
+  // all six and Live has everything the pedal could have sent.
+  async function pressEverySwitch(rig: Rig, leader: Client) {
+    for (const source of [PEDAL, OTHER]) for (const message of [SWITCH_1, SWITCH_2, SWITCH_3]) rig.midi.send(source, message);
+    await rig.pedal(monitorHas(6));
+    await leaderBarrier(leader);
+  }
+
+  it('moves the set for a mapped message from the source the connections config names, and not for the same message from any other', async () => {
+    const { rig, viewer } = await startPlaying(21);
+    const leader = await rig.connectLeader();
+    const before = viewer.received.length;
+
+    rig.midi.send(OTHER, SWITCH_2);
+    rig.midi.send(OTHER, SWITCH_1);
+    await rig.pedal(monitorHas(2));
+    await viewer.flush();
+    expect(viewer.received).toHaveLength(before);
+    expect(controlMessages()).toEqual([]);
+
+    rig.midi.send(PEDAL, SWITCH_2);
+    await vi.waitFor(() => expect(controlMessages()).toEqual([jumpTo(CUES.chorus)]));
+    await leaderBarrier(leader);
+    expect(controlMessages()).toEqual([jumpTo(CUES.chorus), jumpTo(CUES.bridge)]);
+    expect((await rig.pedal()).source).toBe(PEDAL);
+  });
+
+  for (const [what, connectionsConfig] of [
+    ['with no connections config file', undefined],
+    ['with a connections config file that names no MIDI source', connections('good.json')],
+  ] as const) {
+    it(`hears nothing from any source ${what}`, async () => {
+      const { rig } = await startPlaying(21, { pedalConfig: DEFAULT_CONFIG, connectionsConfig });
+      const leader = await rig.connectLeader();
+
+      await pressEverySwitch(rig, leader);
+
+      expect(controlMessages()).toEqual([jumpTo(CUES.bridge)]);
+      const pedal = await rig.pedal();
+      expect(pedal).toMatchObject({ config: 'loaded', source: null, sourceProblems: [] });
+    });
+  }
+
+  it("hears nothing from any source when the connections config's MIDI entry is bad, and lists its problems", async () => {
+    const { rig } = await startPlaying(21, { pedalConfig: DEFAULT_CONFIG, connectionsConfig: connections('midi-bad-pedal.json') });
+    const leader = await rig.connectLeader();
+
+    await pressEverySwitch(rig, leader);
+
+    expect(controlMessages()).toEqual([jumpTo(CUES.bridge)]);
+    const pedal = await rig.pedal();
+    expect(pedal.source).toBeNull();
+    expect(pedal.sourceProblems).toEqual([
+      'The "midi" entry\'s "pedal" needs to be the pedal\'s MIDI source name, such as "MIDI Commander".',
+      '"pedals" is not part of the "midi" entry, which names only the "pedal" source.',
+    ]);
+  });
+});
+
 describe('Stop and the pedal', () => {
   it('rejects a config that maps a switch to Stop, and keeps every switch unmapped', async () => {
-    const { rig } = await startPlaying(21, { pedalConfig: fixture('stop.json') });
+    const { rig } = await startPlaying(21, { pedalConfig: fixture('stop.json'), connectionsConfig: PEDAL_SOURCE });
 
     const pedal = await rig.pedal();
     expect(pedal.config).toBe('invalid');
@@ -212,7 +278,7 @@ describe('Stop and the pedal', () => {
     expect(pedal.mappings).toEqual([]);
 
     const leader = await rig.connectLeader();
-    for (const message of [SWITCH_1, SWITCH_2, SWITCH_3]) rig.midi.send(message);
+    for (const message of [SWITCH_1, SWITCH_2, SWITCH_3]) rig.midi.send(PEDAL, message);
     await rig.pedal(monitorHas(3));
     await leaderBarrier(leader);
     expect(controlMessages()).toEqual([jumpTo(CUES.bridge)]);
@@ -228,7 +294,7 @@ describe('Stop and the pedal', () => {
       for (let channel = 0; channel < 16; channel += 1) {
         for (const first of values) {
           for (const second of kind === 0xc0 ? [undefined] : values) {
-            rig.midi.send(second === undefined ? [kind | channel, first] : [kind | channel, first, second]);
+            rig.midi.send(PEDAL, second === undefined ? [kind | channel, first] : [kind | channel, first, second]);
             sent += 1;
           }
         }
@@ -237,7 +303,7 @@ describe('Stop and the pedal', () => {
     await rig.pedal(monitorHas(sent));
     // Live receives in the order the server sends, so once this last press's jump arrives, anything
     // the sweep sent has arrived before it. The sweep's own presses sent the loop, Next and Previous.
-    rig.midi.send(SWITCH_2);
+    rig.midi.send(PEDAL, SWITCH_2);
     await vi.waitFor(() => expect(rig.received(JUMP)).toEqual([jumpTo(CUES.chorus), jumpTo(CUES.songOneIntro), jumpTo(CUES.chorus)]));
 
     expect(rig.received(LOOP)[0]).toEqual(loopTo(1));
@@ -255,16 +321,18 @@ describe('the pedal config file', () => {
       { switch: 3, message: 'B0 52 7F', action: 'previous' },
     ],
     input: { kind: 'ready' },
+    source: PEDAL,
+    sourceProblems: [],
   };
 
   it('maps switch 1 to the loop, switch 2 to next and switch 3 to previous by default', async () => {
-    rig = await startRig(SET, {}, { pedalConfig: DEFAULT_CONFIG });
+    rig = await startRig(SET, {}, { pedalConfig: DEFAULT_CONFIG, connectionsConfig: PEDAL_SOURCE });
 
     expect(await rig.pedal()).toEqual({ ...LOADED, configPath: DEFAULT_CONFIG, monitor: [] });
   });
 
   it("maps every message in a switch's list, for a pedal that alternates between two messages", async () => {
-    rig = await startRig(SET, {}, { pedalConfig: LIST_CONFIG });
+    rig = await startRig(SET, {}, { pedalConfig: LIST_CONFIG, connectionsConfig: PEDAL_SOURCE });
 
     expect(await rig.pedal()).toEqual({
       ...LOADED,
@@ -339,44 +407,60 @@ describe('the pedal config file', () => {
 
 describe('the MIDI monitor', () => {
   it('shows every message fed through the MIDI input, in order, as hex and in words, with the action it ran', async () => {
-    rig = await startRig(SET, {}, { pedalConfig: DEFAULT_CONFIG });
+    rig = await startRig(SET, {}, { pedalConfig: DEFAULT_CONFIG, connectionsConfig: PEDAL_SOURCE });
     expect((await rig.pedal()).monitor).toEqual([]);
 
-    rig.midi.send(SWITCH_2);
-    rig.midi.send([0x90, 0x3c, 0x64]);
-    rig.midi.send([0x83, 0x3c, 0x00]);
-    rig.midi.send([0xc0, 0x05]);
-    rig.midi.send([0xe1, 0x00, 0x40]);
-    rig.midi.send([0xf8]);
-    rig.midi.send(SWITCH_2);
+    rig.midi.send(PEDAL, SWITCH_2);
+    rig.midi.send(PEDAL, [0x90, 0x3c, 0x64]);
+    rig.midi.send(PEDAL, [0x83, 0x3c, 0x00]);
+    rig.midi.send(PEDAL, [0xc0, 0x05]);
+    rig.midi.send(PEDAL, [0xe1, 0x00, 0x40]);
+    rig.midi.send(PEDAL, [0xf8]);
+    rig.midi.send(PEDAL, SWITCH_2);
 
     expect((await rig.pedal(monitorHas(7))).monitor).toEqual([
-      { id: 1, message: 'B0 51 7F', description: 'Control change 81, value 127, channel 1', action: 'next' },
-      { id: 2, message: '90 3C 64', description: 'Note on 60, velocity 100, channel 1', action: null },
-      { id: 3, message: '83 3C 00', description: 'Note off 60, velocity 0, channel 4', action: null },
-      { id: 4, message: 'C0 05', description: 'Program change 5, channel 1', action: null },
-      { id: 5, message: 'E1 00 40', description: 'Pitch bend 8192, channel 2', action: null },
-      { id: 6, message: 'F8', description: 'System message', action: null },
-      { id: 7, message: 'B0 51 7F', description: 'Control change 81, value 127, channel 1', action: 'next' },
+      { id: 1, source: PEDAL, message: 'B0 51 7F', description: 'Control change 81, value 127, channel 1', action: 'next' },
+      { id: 2, source: PEDAL, message: '90 3C 64', description: 'Note on 60, velocity 100, channel 1', action: null },
+      { id: 3, source: PEDAL, message: '83 3C 00', description: 'Note off 60, velocity 0, channel 4', action: null },
+      { id: 4, source: PEDAL, message: 'C0 05', description: 'Program change 5, channel 1', action: null },
+      { id: 5, source: PEDAL, message: 'E1 00 40', description: 'Pitch bend 8192, channel 2', action: null },
+      { id: 6, source: PEDAL, message: 'F8', description: 'System message', action: null },
+      { id: 7, source: PEDAL, message: 'B0 51 7F', description: 'Control change 81, value 127, channel 1', action: 'next' },
+    ]);
+  });
+
+  it('shows every message from every source, in order, each with its source, and runs an action for the pedal\'s source alone', async () => {
+    rig = await startRig(SET, {}, { pedalConfig: DEFAULT_CONFIG, connectionsConfig: PEDAL_SOURCE });
+
+    rig.midi.send(PEDAL, SWITCH_2);
+    rig.midi.send(OTHER, SWITCH_2);
+    rig.midi.send(OTHER, [0x90, 0x3c, 0x64]);
+    rig.midi.send(PEDAL, [0xb0, 0x50, 0x00]);
+
+    expect((await rig.pedal(monitorHas(4))).monitor).toEqual([
+      { id: 1, source: PEDAL, message: 'B0 51 7F', description: 'Control change 81, value 127, channel 1', action: 'next' },
+      { id: 2, source: OTHER, message: 'B0 51 7F', description: 'Control change 81, value 127, channel 1', action: null },
+      { id: 3, source: OTHER, message: '90 3C 64', description: 'Note on 60, velocity 100, channel 1', action: null },
+      { id: 4, source: PEDAL, message: 'B0 50 00', description: 'Control change 80, value 0, channel 1', action: null },
     ]);
   });
 
   it("shows the switch's action on a line for each message in its list", async () => {
-    rig = await startRig(SET, {}, { pedalConfig: LIST_CONFIG });
+    rig = await startRig(SET, {}, { pedalConfig: LIST_CONFIG, connectionsConfig: PEDAL_SOURCE });
 
-    rig.midi.send([0xb0, 0x51, 0x7f]);
-    rig.midi.send([0xb0, 0x51, 0x00]);
+    rig.midi.send(PEDAL, [0xb0, 0x51, 0x7f]);
+    rig.midi.send(PEDAL, [0xb0, 0x51, 0x00]);
 
     expect((await rig.pedal(monitorHas(2))).monitor).toEqual([
-      { id: 1, message: 'B0 51 7F', description: 'Control change 81, value 127, channel 1', action: 'next' },
-      { id: 2, message: 'B0 51 00', description: 'Control change 81, value 0, channel 1', action: 'next' },
+      { id: 1, source: PEDAL, message: 'B0 51 7F', description: 'Control change 81, value 127, channel 1', action: 'next' },
+      { id: 2, source: PEDAL, message: 'B0 51 00', description: 'Control change 81, value 0, channel 1', action: 'next' },
     ]);
   });
 
   it('keeps only the last 20 messages', async () => {
     rig = await startRig(SET);
 
-    for (let value = 0; value < 25; value += 1) rig.midi.send([0xb0, 0x40, value]);
+    for (let value = 0; value < 25; value += 1) rig.midi.send(PEDAL, [0xb0, 0x40, value]);
 
     const { monitor } = await rig.pedal(monitorHas(25));
     expect(monitor.map((entry) => entry.id)).toEqual(Array.from({ length: 20 }, (_, index) => index + 6));
@@ -388,14 +472,14 @@ describe('the MIDI monitor', () => {
 // the snapshot every page gets.
 describe("the band's pages", () => {
   it('receive nothing while an expression pedal sweeps through every value', async () => {
-    rig = await startRig(SET, {}, { pedalConfig: DEFAULT_CONFIG });
+    rig = await startRig(SET, {}, { pedalConfig: DEFAULT_CONFIG, connectionsConfig: PEDAL_SOURCE });
     const viewer = await rig.connectViewer();
     const leader = await rig.connectLeader();
     await viewer.snapshot(loaded);
     await leader.snapshot(loaded);
     const before = [viewer.received.length, leader.received.length];
 
-    for (let value = 0; value < 128; value += 1) rig.midi.send([0xb0, 0x0b, value]);
+    for (let value = 0; value < 128; value += 1) rig.midi.send(PEDAL, [0xb0, 0x0b, value]);
 
     await rig.pedal(monitorHas(128));
     // The server sends in order, so a snapshot the sweep published reaches each client before its pong.
@@ -405,10 +489,10 @@ describe("the band's pages", () => {
   });
 
   it('never carry the pedal config path or any pedal field', async () => {
-    rig = await startRig(SET, {}, { pedalConfig: DEFAULT_CONFIG });
+    rig = await startRig(SET, {}, { pedalConfig: DEFAULT_CONFIG, connectionsConfig: PEDAL_SOURCE });
     const viewer = await rig.connectViewer();
     const leader = await rig.connectLeader();
-    rig.midi.send(SWITCH_2);
+    rig.midi.send(PEDAL, SWITCH_2);
     await rig.pedal(monitorHas(1));
     await viewer.snapshot(loaded);
     await leader.snapshot(loaded);

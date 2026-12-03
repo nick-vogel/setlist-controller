@@ -1,9 +1,9 @@
 import { Input, verifyLibraryLoaded } from '@julusian/midi/lazy';
-import type { MidiInput } from './midi-input.ts';
+import type { MidiInput, MidiMessage } from './midi-input.ts';
 
-// The production MIDI input: every CoreMIDI source on the laptop, through RtMidi. Only
-// native-loaders.ts loads this module, by dynamic import, when main.ts asks, so no test and no other
-// module ever loads the native package.
+// The production MIDI input: every CoreMIDI source on the laptop, through RtMidi, each message with
+// its source's name. Only native-loaders.ts loads this module, by dynamic import, when main.ts asks,
+// so no test and no other module ever loads the native package.
 //
 // The server often starts before the pedal is plugged in, so the sources are
 // scanned again on a timer and a new one is opened as it appears. Sysex, MIDI clock and active
@@ -15,7 +15,7 @@ const RESCAN_MS = 3000;
 // Throws when the native binding did not load. native-loaders.ts reports that on the setup screen.
 export function startCoreMidiInput(): MidiInput {
   verifyLibraryLoaded();
-  const listeners: ((bytes: number[]) => void)[] = [];
+  const listeners: ((message: MidiMessage) => void)[] = [];
   // Open inputs by source, keyed by name and the name's place among sources of the same name, so two
   // pedals of one model are both opened.
   const open = new Map<string, Input>();
@@ -39,8 +39,10 @@ export function startCoreMidiInput(): MidiInput {
       const input = new Input();
       try {
         input.ignoreTypes(true, true, true);
+        // The bare name, as getPortNames() lists it and the monitor shows it, so a connections config
+        // that names a pedal's model hears both of two pedals of that model.
         input.on('message', (_deltaTime, message) => {
-          for (const listener of listeners) listener([...message]);
+          for (const listener of listeners) listener({ source: name, bytes: [...message] });
         });
         input.openPort(index);
         open.set(key, input);
