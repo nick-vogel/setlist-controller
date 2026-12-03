@@ -1,0 +1,13 @@
+diff --git a/src/server/playback-controller.ts b/src/server/playback-controller.ts
+index 1bddbc0..e06bd07 100644
+--- a/src/server/playback-controller.ts
++++ b/src/server/playback-controller.ts
+@@ -1593,7 +1593,7 @@ export function startPlaybackController(
+           // its own still waiting for its read. A section skipChange protects, or one already as asked, is ignored.
+           // The rename keeps every other part of the locator's name as Live holds it, and the read straight after it
+           // changes the set, and only then the snapshot (setlist-controller#61).
+-          if (playing || stopWait || startSent || countIn || renameWaiting) return;
++          if (playing || startSent || countIn || renameWaiting) return;
+           const song = set?.songs.find((candidate) => candidate.number === command.song);
+           const section = song?.sections[command.section];
+           const name = section && locatorNames[section.cue];

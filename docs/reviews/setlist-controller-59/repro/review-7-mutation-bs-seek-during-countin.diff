@@ -1,0 +1,13 @@
+diff --git a/src/server/playback-controller.ts b/src/server/playback-controller.ts
+index 1bddbc0..8e5cd38 100644
+--- a/src/server/playback-controller.ts
++++ b/src/server/playback-controller.ts
+@@ -1435,7 +1435,7 @@ export function startPlaybackController(
+           // Only while Live is stopped, with no start or stop on its way to Live and no count-in held:
+           // Live is playing then, or about to. The server has snapped the beat to a bar line, so it
+           // sits in a section; one that sits in none is ignored.
+-          if (playing || stopWait || startSent || countIn) return;
++          if (playing || stopWait || startSent) return;
+           const address = now(command.beat);
+           const section = address && sectionAt(set, address);
+           if (!section) return;
