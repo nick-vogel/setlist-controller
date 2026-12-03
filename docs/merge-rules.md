@@ -19,7 +19,7 @@ Read by the merge owner session before the first gate. Source: GitHub settings o
   found no private terms file, stop and tell Nick: on this Mac the file must exist.
 - **Post-merge run:** none. A push to `main` starts no workflow.
 - **After the merge:** in the main checkout, `git pull --ff-only` and `pnpm install --frozen-lockfile`, then
-  `scripts/install-launcher.sh`. The server serves the web app from `dist/web`, which git does not hold, so the leader
-  and band pages show a merge only after the script rebuilds it. The script stops the server, so first check
+  `scripts/install-launcher.sh`. The Production server runs the release the script builds from `main`
+  (`releases/current`, docs/install.md section 4), so the stage runs a merge only after the script installs it. The script stops the server, so first check
   `launchctl list | grep com.nlvogel.setlist-controller`. When the server runs, ask Nick to quit the app and wait for
   his word before the script runs. After the script, tell Nick to open the app again.

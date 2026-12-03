@@ -67,24 +67,38 @@ Every old producer bookmark then stops working, and the leader URL stays as it i
 
 The Setlist Controller app owns the server's life. Open it when you need the controller: it asks which connections to use, starts the server with them, and opens the setup screen at `http://localhost:8080/setup`. While the app is open, the dot under it in the Dock says the server is running, and launchd starts the server again about a second after it crashes. Live keeps playing while the server is down. Quit the app to stop the server. Nothing starts the server at login, so it runs only while the app is open.
 
-To install it, from the repository folder:
+To install it, from the repository's main checkout, on `main` with nothing uncommitted:
 
 ```sh
 scripts/install-launcher.sh
 ```
 
-The script installs the dependencies, builds the web app (the server serves it from `dist/web`), writes the server's two launchd jobs to `~/Library/Application Support/setlist-controller`, and builds the app at `~/Applications/Setlist Controller.app`. It never starts the server. The Production job, `com.nlvogel.setlist-controller.production.plist`, starts the server with `connections-production.json`, and the Dev job, `com.nlvogel.setlist-controller.dev.plist`, with `connections-dev.json`, both from the same folder (section 7). If a login agent from before the app is installed, the script stops it and deletes `~/Library/LaunchAgents/com.nlvogel.setlist-controller.plist`, so the server no longer starts at login. Drag the app from `~/Applications` to the Dock once.
+The script installs a release: a copy of the checkout's current commit, built on its own, that the stage runs instead of the checkout. It writes the server's two launchd jobs to `~/Library/Application Support/setlist-controller` and builds the app at `~/Applications/Setlist Controller.app`. It never starts the server. The Production job, `com.nlvogel.setlist-controller.production.plist`, starts the server with `connections-production.json`, and the Dev job, `com.nlvogel.setlist-controller.dev.plist`, with `connections-dev.json`, both from the same folder (section 7). If a login agent from before the app is installed, the script stops it and deletes `~/Library/LaunchAgents/com.nlvogel.setlist-controller.plist`, so the server no longer starts at login. Drag the app from `~/Applications` to the Dock once.
+
+The releases live in `~/Library/Application Support/setlist-controller/releases`, one folder per commit, named for the commit's full sha. `releases/current` is a link to the release in use. The Production job runs the server from `releases/current`, and the app runs its start and stop from there too. Nothing the stage runs comes from the checkout, so a `git pull`, a branch switch or a `pnpm build` in the checkout changes nothing the stage runs, even on a restart after a crash in the middle of a service. A change reaches the stage only through a new install from `main`.
+
+The Dev job runs the server from the checkout, as it did before, since it is for work away from the stage. It serves the web app the checkout last built, so run `pnpm build` in the checkout before you open the app with Dev. `pnpm build-set`, `pnpm dev`, `pnpm dev:server` and the tests run from the checkout too.
+
+The script refuses, and changes nothing, in three cases:
+
+- The checkout has changes: an edited file, or a new one that is not committed. It lists them. The release is the commit alone, so commit the changes through a pull request to `main`, or remove them, and run the script again.
+- It cannot fetch `origin`, so it cannot tell whether the commit is on `main`. Connect to the internet and run the script again.
+- The checkout's commit is not on `origin/main` after the fetch, such as a branch's commit, or one not pushed. Check out `main`, pull, and run the script again.
+
+Otherwise it copies the commit's files (`git archive`) to a new folder inside `releases`, then runs `pnpm install --frozen-lockfile` and `pnpm build` there. The server serves the web app from the release's own `dist/web`. Only a build that finishes becomes `releases/<sha>`. If the build fails, the script prints the build's error and stops, and `releases/current` and the running server stay as they were. A release that already exists for the commit is used again, with no new build. The script then stops the server, if it runs, and moves `releases/current` to the release in one step, so the link always names a whole release.
+
+The script keeps the five newest releases, the one before the release in use among them, and deletes older ones. It never deletes the release `releases/current` names. The connections files stay where they are, outside `releases`.
 
 The script also moves an install from before the app asked which connections to use. It deletes the old job, `com.nlvogel.setlist-controller.plist`, in the same folder. It renames the old `connections.json` to `connections-dev.json` when no `connections-dev.json` exists. When both files exist, the script stops before it changes anything and names both paths: keep the Dev targets in `connections-dev.json`, delete `connections.json`, and run the script again. With neither file, it changes nothing. It never writes `connections-production.json`: write that file yourself with the stage's targets.
 
-The job and the app hold two absolute paths: the repository folder and the `node` your shell finds when you run the install script (`command -v node`), such as Homebrew's `/opt/homebrew/bin/node`. That path stays put through a `brew upgrade`. Run the install script again after you switch Node installs (for example from Homebrew to nvm), or after you move the repository, or the app keeps pointing at the old ones and the server does not start.
+The jobs and the app hold the absolute path of the `node` your shell finds when you run the install script (`command -v node`), such as Homebrew's `/opt/homebrew/bin/node`. That path stays put through a `brew upgrade`. The Dev job holds the checkout's path too. Run the install script again after you switch Node installs (for example from Homebrew to nvm), or after you move the repository, or the app keeps pointing at the old ones and the server does not start.
 
-Run the script from the repository's main checkout, never from a linked git worktree such as a lane's. A worktree goes when its work lands, and the app would go on naming it, so the script stops before it changes anything and names the main checkout to run it from.
+Run the script from the repository's main checkout, never from a linked git worktree such as a lane's. A worktree goes when its work lands, and the Dev job would go on naming it, so the script stops before it changes anything and names the main checkout to run it from. A copy of the repository with no git is refused too, since it has no commit of `main` to release.
 
 To update:
 
 1. Before you update, name the foot pedal's MIDI source in the `midi` entry (section 7) of both connections config files, `connections-production.json` and `connections-dev.json`, since the server reads the one the app picks. The updated server's pedal hears only the source that entry names, and an install from before the entry has none. With the pedal plugged in, the server's log, `~/Library/Logs/setlist-controller/server.log`, names each MIDI source it opens as `Setlist server: reading MIDI from <name>`. Copy the pedal's name from that line exactly, such as `"midi": { "pedal": "MIDI Commander" }` beside `"targets"`. With no connections config file yet, create each one in `~/Library/Application Support/setlist-controller` as `{ "midi": { "pedal": "MIDI Commander" }, "targets": {} }`. A server from before the entry ignores it.
-2. Quit the app and pick Stop, pull the new code, run the install script again, then open the app.
+2. Quit the app and pick Stop. In the main checkout, on `main`, pull the new code, run the install script again, then open the app.
 3. Check that the setup screen's pedal section names the source, such as "Pedal source: MIDI Commander.". If it says "No pedal source is named in the connections config, so the pedal hears nothing.", or the MIDI monitor shows the pedal's presses as `ignored`, copy the source name off the monitor as section 5, step 3 says, then restart the server as its step 5 says.
 
 When you open the app, it asks "Which connections?" with three buttons:
@@ -134,7 +148,7 @@ To remove it:
 scripts/uninstall-launcher.sh
 ```
 
-That stops the server, and removes the app and both of the server's jobs. The logs stay.
+That stops the server, and removes the app, both of the server's jobs and the releases. The logs and the connections files stay.
 
 The app runs in the operator's login session, so the Mac must be logged in, not sitting at the login window, for the server to run.
 
