@@ -172,3 +172,26 @@ test('in Edit mode a drag scrolls the strip and a song tab brings its song into 
   expect(rig.received(SET_NAME)).toEqual([]);
   await expect(edit).toHaveAttribute('aria-pressed', 'true');
 });
+
+test('a song tab in Edit mode leaves the strip on its song through a Skip, and Edit off puts the strip back under the playhead', async ({ page }) => {
+  const { rig, edit } = await openTimeline(page);
+  const scrollLeft = () => page.locator('.timeline-scroll').evaluate((el) => el.scrollLeft);
+  const songTab = page.getByRole('navigation', { name: 'Songs' }).getByRole('button', { name: /Goodness of God/ });
+  const underPlayhead = await scrollLeft();
+
+  await edit.click();
+  await songTab.click();
+  await expect.poll(scrollLeft).toBeGreaterThan(underPlayhead + 100);
+  await edit.click();
+  await expect.poll(scrollLeft).toBe(underPlayhead);
+
+  await edit.click();
+  await songTab.click();
+  await expect.poll(scrollLeft).toBeGreaterThan(underPlayhead + 100);
+  const onSong = await scrollLeft();
+  // A click event, not a pointer tap, so the browser does not scroll the Chorus into view first.
+  await page.getByRole('button', { name: 'Skip Chorus, Build My Life' }).dispatchEvent('click');
+  await expect(page.getByRole('button', { name: 'Restore Chorus, Build My Life' })).toBeAttached();
+  expect(await scrollLeft()).toBe(onSong);
+  expect(rig.received(JUMP)).toEqual([]);
+});

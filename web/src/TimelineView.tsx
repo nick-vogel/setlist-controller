@@ -421,9 +421,11 @@ export function TimelineView({
               aria-current={isCurrent ? 'true' : undefined}
               onClick={() => {
                 // Stopped, a song tab parks Live on the song's first locator. In Edit mode it only brings the song into
-                // view.
-                if (editing) scrollToX(layout.beatToX(song.startBeat));
-                else if (seeking) seekTo({ beat: song.startBeat, address: { song: song.number, section: 0 }, bar: 1 });
+                // view, and lets go of the playhead as an Edit-mode drag does, so a snapshot does not snap the strip back.
+                if (editing) {
+                  updateFollowing(false);
+                  scrollToX(layout.beatToX(song.startBeat));
+                } else if (seeking) seekTo({ beat: song.startBeat, address: { song: song.number, section: 0 }, bar: 1 });
                 else peekSong(song.startBeat);
               }}
             >
