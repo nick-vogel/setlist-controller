@@ -14,16 +14,16 @@ source "$(dirname "${BASH_SOURCE[0]}")/launcher-common.sh"
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$REPO_ROOT"
 
-# A linked git worktree, such as a lane's, goes when its work lands, and the job files and the applet would go on
-# naming it, so the app could neither start nor stop the server (setlist-controller#44). Only the main checkout, whose
-# git folder is the common one, installs.
+# A linked git worktree, such as a lane's, goes when its work lands, and the Dev job would go on naming it, so the app
+# could not start the server with Dev (setlist-controller#44). Only the main checkout, whose git folder is the common
+# one, installs.
 if ! GIT_DIRS="$(git -C "$REPO_ROOT" rev-parse --path-format=absolute --git-dir --git-common-dir 2>/dev/null)"; then
   echo "$REPO_ROOT is not a git checkout, so there is no commit of main to release. Nothing was installed. Run the script from the main checkout." >&2
   exit 1
 fi
 if [[ "$(sed -n 1p <<<"$GIT_DIRS")" != "$(sed -n 2p <<<"$GIT_DIRS")" ]]; then
   MAIN_CHECKOUT="$(git -C "$REPO_ROOT" worktree list --porcelain | sed -n '1s/^worktree //p')"
-  echo "$REPO_ROOT is a linked git worktree, and the app would stop working once it is removed. Nothing was installed. Run $MAIN_CHECKOUT/scripts/install-launcher.sh from the main checkout instead." >&2
+  echo "$REPO_ROOT is a linked git worktree, and the Dev job would stop working once it is removed. Nothing was installed. Run $MAIN_CHECKOUT/scripts/install-launcher.sh from the main checkout instead." >&2
   exit 1
 fi
 
@@ -93,7 +93,7 @@ touch "$RELEASE"
 ln -sfh "$SHA" "$RELEASES/.current.next"
 mv -fh "$RELEASES/.current.next" "$CURRENT"
 
-# The five newest releases stay, so the one before current is on disk to go back to. current is kept whatever its date,
+# The KEEP_RELEASES newest releases stay, so the one before current is on disk to go back to. current is kept whatever its date,
 # since a clock set back makes a new release older than the ones before it.
 KEPT=1
 for NAME in $(ls -t "$RELEASES"); do

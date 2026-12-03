@@ -77,7 +77,7 @@ The script installs a release: a copy of the checkout's current commit, built on
 
 The releases live in `~/Library/Application Support/setlist-controller/releases`, one folder per commit, named for the commit's full sha. `releases/current` is a link to the release in use. The Production job runs the server from `releases/current`, and the app runs its start and stop from there too. Nothing the stage runs comes from the checkout, so a `git pull`, a branch switch or a `pnpm build` in the checkout changes nothing the stage runs, even on a restart after a crash in the middle of a service. A change reaches the stage only through a new install from `main`.
 
-The Dev job runs the server from the checkout, as it did before, since it is for work away from the stage. It serves the web app the checkout last built, so run `pnpm build` in the checkout before you open the app with Dev. `pnpm build-set`, `pnpm dev`, `pnpm dev:server` and the tests run from the checkout too.
+The Dev job runs the server from the checkout, as it did before, since it is for work away from the stage. It runs the dependencies and the web app the checkout last installed and built, so run `pnpm install` and `pnpm build` in the checkout before you open the app with Dev. `pnpm build-set`, `pnpm dev`, `pnpm dev:server` and the tests run from the checkout too.
 
 The script refuses, and changes nothing, in three cases:
 
