@@ -1,8 +1,9 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import { createServer, type AddressInfo } from 'node:net';
-import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { cp, mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { FLAGS } from '../src/server/flags.ts';
 import { REPO_ROOT } from './set-builder-harness.ts';
@@ -176,6 +177,20 @@ describe('pnpm check:config', () => {
 
     expect(status).toBe(0);
     expect(connections).toBe(0);
+  });
+
+  it('runs from a checkout with no installed packages, as the install script runs it on a fresh clone', async ({ onTestFinished }) => {
+    const bare = await mkdtemp(join(tmpdir(), 'check-config-bare-'));
+    onTestFinished(() => rm(bare, { recursive: true, force: true }));
+    for (const part of ['src/check-config', 'src/server', 'src/shared', 'config']) {
+      await mkdir(dirname(join(bare, part)), { recursive: true });
+      await cp(join(REPO_ROOT, part), join(bare, part), { recursive: true });
+    }
+
+    const result = spawnSync('node', [join(bare, 'src/check-config/main.ts')], { encoding: 'utf8' });
+
+    expect(result.stderr).toBe('');
+    expect(result.status).toBe(0);
   });
 
   it("passes the repository's own config folder", () => {

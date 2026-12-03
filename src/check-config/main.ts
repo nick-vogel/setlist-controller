@@ -6,7 +6,7 @@ import { atemKind, type SwitcherClient } from '../server/atem.ts';
 import { loadConnectionsConfig } from '../server/connections-config.ts';
 import { FLAGS, readFlags } from '../server/flags.ts';
 import { loadPedalConfig } from '../server/pedal.ts';
-import { targetKinds } from '../server/start-up.ts';
+import { targetKinds } from '../server/target-kinds.ts';
 import { isPrivateAddress } from '../shared/address.ts';
 import { DEV_CONNECTIONS_FILE, PRODUCTION_CONNECTIONS_FILE } from '../shared/setup.ts';
 

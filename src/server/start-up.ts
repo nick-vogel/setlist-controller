@@ -1,14 +1,13 @@
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { leaderPagePath, producerPagePath, SETUP_PAGE } from '../shared/routes.ts';
 import { SET_MANIFEST_FILE } from '../shared/set-manifest.ts';
 import { startAdvertising, type Advertiser, type Register } from './advertise.ts';
 import { realClock } from './clock.ts';
-import type { TargetKind, TargetKinds } from './connections-config.ts';
-import { eosKind } from './eos.ts';
+import type { TargetKind } from './connections-config.ts';
 import { DEFAULT_LATENESS_LOG } from './lateness-log.ts';
 import { readLeaderSecret, readProducerSecret } from './leader-secret.ts';
-import { proPresenterKind } from './propresenter.ts';
+import { targetKinds } from './target-kinds.ts';
 import type { MidiInput } from './midi-input.ts';
 import type { PowerSource } from './power.ts';
 import { DEFAULTS, startServer, type Server } from './server.ts';
@@ -31,19 +30,6 @@ export type Natives = {
 // A command line the server cannot start from. main.ts prints its message alone and exits 2, as a
 // usage error, before it loads a native package.
 export class StartUpUsageError extends Error {}
-
-// The kinds of connection target the connections config file may name, by their key in the file.
-// Each target's epic registers its kind here, and pnpm check:config reads the files through the same
-// registry (src/check-config/main.ts). The lights need no native package, so their kind is built
-// here; the ATEM's is handed in, since it loads one.
-export function targetKinds({ atem, appSupport }: { atem: TargetKind; appSupport: string }): TargetKinds {
-  return {
-    atem,
-    eos: eosKind(),
-    // The slide timing file of the copy the server runs, the release for Production (slide-timing.ts).
-    propresenter: proPresenterKind({ statePath: join(appSupport, 'propresenter-picks.json'), slideTimingPath: resolve(import.meta.dirname, '../../config/slide-timing.json') }),
-  };
-}
 
 // Starts the server as main.ts does, from the command line's arguments, and logs where it is. The
 // caller closes what it returns.
