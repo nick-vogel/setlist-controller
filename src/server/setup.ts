@@ -1,5 +1,6 @@
 import { networkInterfaces } from 'node:os';
 import { encode } from 'uqr';
+import { isPrivateAddress } from '../shared/address.ts';
 import { leaderPagePath, producerPagePath, VIEW_PAGE } from '../shared/routes.ts';
 import type { JoinLink, SetupInfo } from '../shared/setup.ts';
 
@@ -44,14 +45,9 @@ export function laptopAddress(): string | undefined {
   const candidates = Object.entries(networkInterfaces()).flatMap(([name, addresses = []]) =>
     addresses
       .filter((entry) => entry.family === 'IPv4' && !entry.internal && !entry.address.startsWith('169.254.'))
-      .map((entry) => ({ address: entry.address, rank: (isPrivate(entry.address) ? 0 : 2) + (/^en\d/.test(name) ? 0 : 1) })),
+      .map((entry) => ({ address: entry.address, rank: (isPrivateAddress(entry.address) ? 0 : 2) + (/^en\d/.test(name) ? 0 : 1) })),
   );
   // A stable sort, so equal ranks keep the order the system lists them in.
   return candidates.sort((a, b) => a.rank - b.rank)[0]?.address;
 }
 
-// The private ranges a stage network router hands out (RFC 1918).
-function isPrivate(address: string): boolean {
-  const [first = 0, second = 0] = address.split('.').map(Number);
-  return first === 10 || (first === 172 && second >= 16 && second <= 31) || (first === 192 && second === 168);
-}

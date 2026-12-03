@@ -2,6 +2,8 @@
 # Installs the Setlist Controller app on the stage MacBook: a release of the main checkout's HEAD in the app support
 # folder, the server's two launchd job definitions beside it, one for each choice of connections, and the applet in
 # ~/Applications that asks which connections to use when it opens, loads the matching job, and removes it when it quits.
+# It copies the stage config from the repository's config folder beside them, after pnpm check:config passes
+# (install-config.sh).
 # The Production job and the applet run the release at releases/current, never the checkout, so a change reaches the
 # stage only through a new install from main; the Dev job runs the checkout. It never starts the server, and login never
 # loads either job. Run it from the main checkout, never a linked git worktree, with the app quit. Run it again after a
@@ -13,6 +15,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/launcher-common.sh"
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$REPO_ROOT"
+"$REPO_ROOT/scripts/install-config.sh" check
 
 # A linked git worktree, such as a lane's, goes when its work lands, and the Dev job would go on naming it, so the app
 # could not start the server with Dev (setlist-controller#44). Only the main checkout, whose git folder is the common
@@ -85,6 +88,7 @@ if [[ -e "$OLD_CONNECTIONS" ]]; then
 fi
 
 mkdir -p "$SUPPORT" "$LOGS" "$HOME/Applications"
+"$REPO_ROOT/scripts/install-config.sh" install
 
 # A new symlink renamed over the old one, so current names one whole release at every moment. mv -h renames the link
 # itself rather than moving it into the release current points to. The release's mtime is when it last became current,
