@@ -3,7 +3,7 @@ import { join, resolve } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { CuePoint, FakeLiveOptions, Track } from '../src/fake-live/fake-live.ts';
 import { manualClock } from '../src/server/clock.ts';
-import { startPlaybackController } from '../src/server/playback-controller.ts';
+import { COUNT_IN_LANDING_MS, startPlaybackController } from '../src/server/playback-controller.ts';
 import type { Connection, ProducerSnapshot } from '../src/shared/snapshot.ts';
 import { fakeTarget, type FakeTarget } from './fake-target.ts';
 import { heardCountIn, loaded, startRig, type Rig, type RigOptions } from './harness.ts';
@@ -289,10 +289,15 @@ describe('a count-in to a later section', () => {
   });
 
   it("delivers the section Live plays on as played into when the move to the count's start is lost", async () => {
-    const { target, lead, play } = await armedRig(SET, { playing: false, position: 24 });
+    const { target, lead, liveHas, play } = await armedRig(SET, { playing: false, position: 24 });
     rig!.live.loseNext(SET_TIME);
 
-    await lead(countIn(1, BRIDGE), (snapshot) => snapshot.playing && near(snapshot.position, 24));
+    // Live already sits on the Verse's locator, so it reports no jump, and the start goes once
+    // COUNT_IN_LANDING_MS has passed.
+    const counting = lead(countIn(1, BRIDGE), (snapshot) => snapshot.playing && near(snapshot.position, 24));
+    await liveHas(JUMP, 1);
+    rig!.clock.advance(COUNT_IN_LANDING_MS);
+    await counting;
     await play(1, 25);
 
     expect(target.cues).toEqual([{ song: 1, title: null, section: 2, name: 'Verse', cause: 'played-into' }]);
@@ -307,6 +312,9 @@ describe('a count-in to a later section', () => {
     rig!.live.holdReplies();
 
     await lead(countIn(1, BRIDGE), (snapshot) => snapshot.countIn);
+    // Live's report of the jump waits too, so the start goes once COUNT_IN_LANDING_MS has passed.
+    await liveHas(JUMP, 1);
+    rig!.clock.advance(COUNT_IN_LANDING_MS);
     await liveHas(SET_TIME, 1);
     const pressed = lead({ kind: 'stop' }, () => true);
     await liveHas(STOP, 1);
@@ -548,9 +556,11 @@ describe('the music coming back over a count-in', () => {
     played.fromLive({ kind: 'count-in-length', bars });
 
     played.command({ kind: 'count-in', song: 2, section: 2 });
+    // Live's report of the jump to song 2's Count Off, which sends the start, and the word with it.
+    played.fromLive({ kind: 'position', beats: 64 });
     expect(words).toEqual([{ ms, countIn: true }]);
 
-    // Live's reports of the move into song 2's Count Off, the start, and the count playing on.
+    // Live's reports of the move into the count, the start, and the count playing on.
     played.fromLive({ kind: 'position', beats: from });
     played.fromLive({ kind: 'playing', playing: true });
     for (let beats = from + 1; beats < 76; beats += 1) played.fromLive({ kind: 'position', beats });
@@ -561,8 +571,8 @@ describe('the music coming back over a count-in', () => {
   });
 });
 
-// The count-in jumps a stopped Live to the locator of the section its count starts in, then sends
-// start_playing and the set into the count together. start_playing plays from that locator, the
+// The count-in jumps a stopped Live to the locator of the section its count starts in, then, once Live
+// reports the jump, sends start_playing and the set into the count together. start_playing plays from that locator, the
 // landing, so Live may report the playhead there while playing before the set's report puts it in the
 // count. That report is no proof a move was lost, and no section entry: the count-in holds, and the
 // fade comes back once, over the whole count. Read at the controller's inputs, since the fake Live
@@ -614,6 +624,10 @@ describe("the start's report on the locator the count-in jumped to", () => {
 
     played.command({ kind: 'count-in', song: 2, section: 2 });
     expect(jumps).toEqual([SONG_2_COUNT_OFF_CUE]);
+    // The start, the set and the word wait for Live's report of the jump.
+    expect(moves).toEqual([]);
+    expect(words).toEqual([]);
+    played.fromLive({ kind: 'position', beats: 64 });
     expect(moves).toEqual([68]);
     expect(words).toEqual([{ ms: 4000, countIn: true }]);
     return { played, words, jumps };

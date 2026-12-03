@@ -5,6 +5,7 @@ import {
   PLAYS_FROM_LOCATOR,
   PLAYS_FROM_SET_TIME,
   PLAYS_FROM_SET_TIME_AFTER_JUMP,
+  PLAYS_FROM_SET_TIME_IN_JUMP_TICK,
   RESUMES_AT_STOP_POINT,
   SECOND_JUMP_REPLACES,
   type RunRecord,
@@ -42,7 +43,12 @@ const BEHAVIOURS: { label: string; step: string; observation: string; fake: stri
   { label: 'A jump then start_playing plays from the locator', ...PLAYS_FROM_LOCATOR, fake: 'yes' },
   { label: 'A set current_song_time while stopped then start_playing plays from that beat', ...PLAYS_FROM_SET_TIME, fake: 'no' },
   {
-    label: 'A jump while stopped, then start_playing and set current_song_time together, plays from that beat',
+    label: 'A jump while stopped, start_playing and set current_song_time in one tick play from that beat',
+    ...PLAYS_FROM_SET_TIME_IN_JUMP_TICK,
+    fake: 'no',
+  },
+  {
+    label: 'A jump while stopped, then start_playing and set current_song_time together once Live reports the jump, plays from that beat',
     ...PLAYS_FROM_SET_TIME_AFTER_JUMP,
     fake: 'yes',
   },
