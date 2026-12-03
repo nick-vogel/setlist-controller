@@ -69,7 +69,9 @@ const SET: CuePoint[] = [
 ];
 
 const near = (a: number | null, b: number) => a !== null && Math.abs(a - b) < 1e-3;
-const at = (beats: number) => (snapshot: Snapshot) => loaded(snapshot) && near(snapshot.position, beats);
+// Live names its tracks right after it reports the set, which is one more snapshot, so a wait at a beat
+// also waits for that answer: a count started there does not take it for a broadcast of its own.
+const at = (beats: number) => (snapshot: Snapshot) => loaded(snapshot) && snapshot.cuesTrack !== null && near(snapshot.position, beats);
 
 // Past the sum of Linux's TCP buffer maxima (tcp_wmem 4 MiB plus tcp_rmem 6 MiB, read with sysctl in
 // the node:24 image on 2026-11-25), so a paused reader backs the hub up on every OS.

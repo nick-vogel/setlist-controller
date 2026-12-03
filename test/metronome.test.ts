@@ -26,6 +26,9 @@ const LISTEN = '/live/song/start_listen/is_playing';
 
 const playing = (snapshot: Snapshot) => snapshot.playing;
 const stopped = (snapshot: Snapshot) => loaded(snapshot) && !snapshot.playing && !snapshot.starting;
+// Live names its tracks right after it reports the set, which is one more snapshot, so a rig is ready
+// once that answer is in: a later wait for a stopped Live never takes it for the stop.
+const settled = (snapshot: Snapshot) => loaded(snapshot) && snapshot.cuesTrack !== null;
 
 // Each press that starts Live from stopped, and the transport message it sends.
 const PRESSES = [
@@ -39,7 +42,7 @@ const metronomeAndStarts = () => (rig?.live.received ?? []).filter(({ address })
 async function stoppedRig() {
   rig = await startRig(SET, { playing: false, position: 26 });
   const leader = await rig.connectLeader();
-  await leader.snapshot(stopped);
+  await leader.snapshot((snapshot) => settled(snapshot) && stopped(snapshot));
   return leader;
 }
 
@@ -121,7 +124,7 @@ describe("The leader's Click", () => {
   const playingRig = async () => {
     rig = await startRig(SET, { playing: true, position: 26, metronome: true });
     const leader = await rig.connectLeader();
-    await leader.snapshot((snapshot) => loaded(snapshot) && snapshot.metronome === true);
+    await leader.snapshot((snapshot) => settled(snapshot) && snapshot.metronome === true);
     return leader;
   };
 
