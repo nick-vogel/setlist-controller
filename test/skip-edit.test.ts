@@ -148,6 +148,77 @@ describe('a skip from Edit mode', () => {
   });
 });
 
+describe('a set-skip aimed at the locators Live holds now', () => {
+  it('renames the section where Live holds it after a locator added at the laptop since the last read', async () => {
+    const { rig, viewer, leader } = await startSkipRig();
+    const edited = [SET[0]!, { name: '1 - Intro', time: 2 }, ...SET.slice(1)];
+    rig.live.setCuePoints(edited);
+
+    leader.send({ kind: 'set-skip', song: 1, section: 1, skip: true });
+
+    await vi.waitFor(() => expect(renames()).toHaveLength(1));
+    expect(renames()).toEqual([[CUE.alphaVerse + 1, '1 - Verse +SKIP']]);
+    expect(rig.live.cuePoints()).toEqual([SET[0], { name: '1 - Intro', time: 2 }, { name: '1 - Verse +SKIP', time: 4 }, ...SET.slice(2)]);
+    const marked = await viewer.snapshot(skipped(1, 2));
+    expect(section(marked, 1, 1)).toMatchObject({ name: 'Intro' });
+  });
+
+  it("renames nothing when the section's locator was moved or renamed at the laptop since the last read, and takes the next set-skip", async () => {
+    const { rig, viewer, leader } = await startSkipRig();
+    const moved = SET.map((cuePoint, index) => (index === CUE.alphaVerse ? { name: '1 - Verse', time: 8 } : cuePoint));
+    rig.live.setCuePoints(moved);
+    leader.send({ kind: 'set-skip', song: 1, section: 1, skip: true });
+    await viewer.snapshot((snapshot) => section(snapshot, 1, 1)?.time === 8);
+
+    const renamed = moved.map((cuePoint, index) => (index === CUE.alphaChorus ? { name: '1 - Refrain +LOOP:2', time: 20 } : cuePoint));
+    rig.live.setCuePoints(renamed);
+    leader.send({ kind: 'set-skip', song: 1, section: 2, skip: true });
+    await viewer.snapshot((snapshot) => section(snapshot, 1, 2)?.name === 'Refrain');
+    expect(renames()).toEqual([]);
+
+    leader.send({ kind: 'set-skip', song: 1, section: 4, skip: true });
+    await viewer.snapshot(skipped(1, 4));
+    expect(renames()).toEqual([[CUE.alphaBridge, '1 - Bridge +SKIP >>> Chorus@1']]);
+    expect(rig.live.cuePoints()).toEqual(renamed.map((cuePoint, index) => (index === CUE.alphaBridge ? { name: '1 - Bridge +SKIP >>> Chorus@1', time: 44 } : cuePoint)));
+  });
+
+  it('renames nothing when Live has started before the read after the tap comes back', async () => {
+    const { rig, leader } = await startSkipRig();
+    rig.live.holdReplies();
+    rig.live.setPlaying(true);
+    const reads = rig.received(CUE_POINTS).length;
+
+    leader.send({ kind: 'set-skip', song: 1, section: 1, skip: true });
+    await vi.waitFor(() => expect(rig.received(CUE_POINTS).length).toBeGreaterThan(reads));
+    rig.live.releaseReplies();
+    await leader.snapshot((snapshot) => snapshot.playing);
+    await settle(leader);
+
+    expect(renames()).toEqual([]);
+    expect(rig.live.cuePoints()).toEqual(SET);
+  });
+
+  it('ignores a set-skip after the rename until the read after it comes back', async () => {
+    const { rig, viewer, leader } = await startSkipRig();
+    rig.live.holdReplies();
+    const reads = rig.received(CUE_POINTS).length;
+    leader.send({ kind: 'set-skip', song: 1, section: 1, skip: true });
+    await vi.waitFor(() => expect(rig.received(CUE_POINTS).length).toBeGreaterThan(reads));
+    rig.live.loseNext(CUE_POINTS);
+    rig.live.releaseReplies();
+    await vi.waitFor(() => expect(renames()).toHaveLength(1));
+
+    leader.send({ kind: 'set-skip', song: 1, section: 2, skip: true });
+    await settle(leader);
+    expect(renames()).toEqual([[CUE.alphaVerse, '1 - Verse +SKIP']]);
+
+    await rig.advanceConnected(5000);
+    await viewer.snapshot(skipped(1, 1));
+    leader.send({ kind: 'set-skip', song: 1, section: 2, skip: true });
+    await viewer.snapshot(skipped(1, 2));
+  });
+});
+
 describe('a restore from Edit mode', () => {
   it('strips a +SKIP Planning Center wrote, and the restored section plays in order and loops', async () => {
     const { rig, viewer, leader } = await startSkipRig();
@@ -281,9 +352,10 @@ describe('a set-skip that is refused', () => {
   it("ignores a second set-skip before the first one's read comes back", async () => {
     const { rig, viewer, leader } = await startSkipRig();
     rig.live.holdReplies();
+    const reads = rig.received(CUE_POINTS).length;
 
     leader.send({ kind: 'set-skip', song: 1, section: 1, skip: true });
-    await vi.waitFor(() => expect(renames()).toHaveLength(1));
+    await vi.waitFor(() => expect(rig.received(CUE_POINTS).length).toBeGreaterThan(reads));
     leader.send({ kind: 'set-skip', song: 1, section: 2, skip: true });
     await settle(leader);
     rig.live.releaseReplies();

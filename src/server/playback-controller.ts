@@ -302,10 +302,12 @@ export function startPlaybackController(
   // Each locator's name as Live's last cue-points read the controller took gave it, flags and all, by cue index, which
   // Edit mode's rename keeps every other part of (setlist-controller#61).
   let locatorNames: string[] = [];
-  // Whether a rename the controller sent waits for the cue-points read after it. One rename at a time: the last
-  // active section's protection reads the set held, so a second rename before the read would judge an old set. The
-  // next read, or a lost Live, ends the wait; the set poll reads again while Live is stopped.
+  // Whether a set-skip waits for the cue-points read that aims its rename, or the rename sent for the read after it,
+  // which askedSkip tells apart. One rename at a time: the last active section's protection reads the set held, so a
+  // second rename before the read would judge an old set. The next read, or a lost Live, ends the wait; the set poll
+  // reads again while Live is stopped.
   let renameWaiting = false;
+  let askedSkip: { name: string; time: number; skip: boolean } | null = null;
 
   // The bar a seek parked the playhead on while Live is stopped, and the start of the section that
   // holds it, where the seek's jump moved Live's start marker. Live never plays from a beat set while
@@ -1194,6 +1196,7 @@ export function startPlaybackController(
             clearJump();
             parked = null;
             renameWaiting = false;
+            askedSkip = null;
           }
           break;
         case 'cue-points': {
@@ -1202,9 +1205,16 @@ export function startPlaybackController(
           // parser builds a set in a fixed key order, so equal sets give equal JSON. Once a set is
           // loaded, a read answered while Live plays is dropped, so the set cannot change mid-song,
           // a read sent on reconnecting included; the poll reads it again once Live stops.
+          const asked = askedSkip;
+          askedSkip = null;
+          const at = asked && !playing ? event.cuePoints.findIndex((cuePoint) => cuePoint.name === asked.name && near(cuePoint.time, asked.time)) : -1;
+          if (asked && at >= 0) {
+            renameCuePoint(at, withSkip(asked.name, asked.skip));
+            requestCuePoints();
+          }
           if (set && playing) return unchanged();
           locatorNames = event.cuePoints.map((cuePoint) => cuePoint.name);
-          renameWaiting = false;
+          renameWaiting = at >= 0;
           const read = parseSet(event.cuePoints);
           if (set && JSON.stringify(read) === JSON.stringify(set)) return unchanged();
           // A set that differs only in which sections are skipped, as Edit mode's rename or a +SKIP typed at the
@@ -1591,15 +1601,17 @@ export function startPlaybackController(
         case 'set-skip': {
           // Only while Live is stopped, with no start or stop on its way to Live, no count-in held and no rename of
           // its own still waiting for its read. A section skipChange protects, or one already as asked, is ignored.
-          // The rename keeps every other part of the locator's name as Live holds it, and the read straight after it
-          // changes the set, and only then the snapshot (setlist-controller#61).
+          // The rename waits for a fresh read and goes to the locator in it with the section's name and beat, or to none:
+          // a locator added, moved or deleted at the laptop since the last read shifts the indexes, and AbletonOSC
+          // reports no such edit. It keeps every other part of the locator's name as Live holds it, and the read
+          // straight after it changes the set, and only then the snapshot (setlist-controller#61).
           if (playing || stopWait || startSent || countIn || renameWaiting) return;
           const song = set?.songs.find((candidate) => candidate.number === command.song);
           const section = song?.sections[command.section];
           const name = section && locatorNames[section.cue];
           if (!song || !section || name === undefined) return;
           if (skipChange(song, command.section) !== (command.skip ? 'skip' : 'restore')) return;
-          renameCuePoint(section.cue, withSkip(name, command.skip));
+          askedSkip = { name, time: section.time, skip: command.skip };
           renameWaiting = true;
           requestCuePoints();
           return;
