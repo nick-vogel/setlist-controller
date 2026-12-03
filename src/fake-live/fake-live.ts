@@ -162,10 +162,11 @@ export function startFakeLive({
     metronome,
   };
   // Live keeps two positions besides the playhead (setlist-controller#13, Live Lite 12.4.6). The start
-  // marker is where start_playing plays from: a jump or a set current_song_time while stopped moves it,
-  // and a start while stopped leaves it where that start began. The stop point is where playback last
-  // stopped, which continue_playing resumes from whatever moved while stopped. Whether a jump while
-  // playing moves the start marker is unconfirmed; here it does not.
+  // marker is where start_playing plays from: a jump while stopped moves it, and a start while stopped
+  // leaves it where that start began. The stop point is where playback last stopped, which
+  // continue_playing resumes from whatever moved while stopped. A set current_song_time while stopped
+  // moves neither (setlist-controller-archive#619, Live 12.4.16). Whether a jump while playing moves
+  // the start marker is unconfirmed; here it does not.
   let startMarker = position;
   let stopPoint = position;
   const listening = new Set<string>();
@@ -321,12 +322,16 @@ export function startFakeLive({
       // Plays from the start marker, and while playing restarts there at once. Sends no reply.
       playFrom(startMarker);
     } else if (message.address === '/live/song/set/current_song_time') {
-      // Moves the playhead at once. While stopped it moves the start marker as a jump does, and while
-      // playing it does not wait for the bar line (unconfirmed in Live; the controller never sends it).
+      // Moves the playhead at once and reports it, and sends no reply. While stopped it moves the
+      // playhead alone: the start marker, the stop point and the loop brace stay where they were, so
+      // neither start_playing nor continue_playing plays from it. While playing, right after a
+      // start_playing included, playback moves there at once, with no wait for the bar line
+      // (setlist-controller-archive#619, Live 12.4.16). Live's same-tick quirks are not modelled: a
+      // set to the beat Live already sits on right after start_playing, a set beside
+      // continue_playing, and a set across into another song's bar grid.
       const [beats] = message.args;
       if (typeof beats !== 'number') return;
-      if (transport.playing) change({ position: beats });
-      else moveWhileStopped(beats);
+      change({ position: beats });
     } else if (message.address === '/live/song/stop_playing') {
       // Records the stop point, which continue_playing resumes from. Where Live leaves the playhead
       // after a stop is unconfirmed; leaving it where it stopped is the stand-in. Sends no reply.

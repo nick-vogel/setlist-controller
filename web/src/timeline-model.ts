@@ -1,3 +1,4 @@
+import { barLines, songBeatsPerBar } from '../../src/shared/bar-grid.ts';
 import { COUNT_OFF, isPad } from '../../src/shared/count-in.ts';
 import { songTitle, type Loop, type Section, type SetList, type Song } from '../../src/shared/snapshot.ts';
 
@@ -95,11 +96,6 @@ type BeatSpan = {
   beatsPerBar: number;
 };
 
-function beatsForSong(songMeters: Record<number, number>, songNumber: number): number {
-  const value = songMeters[songNumber];
-  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : 4;
-}
-
 function sectionKind(section: Section): TimelineSectionKind {
   if (section.name === COUNT_OFF) return 'count-off';
   if (isPad(section.name)) return 'pad';
@@ -147,9 +143,9 @@ export function buildTimeline(
   }
 
   const songBounds = nonEmptySongs.map((song, index) => {
-    const bpb = beatsForSong(songMeters, song.number);
+    const bpb = songBeatsPerBar(songMeters, song.number);
     const next = nonEmptySongs[index + 1];
-    const nextBpb = next ? beatsForSong(songMeters, next.number) : bpb;
+    const nextBpb = next ? songBeatsPerBar(songMeters, next.number) : bpb;
     const padStart = next ? (song.sections.find((section) => isPad(section.name))?.time ?? null) : null;
     const startBeat = song.sections[0]!.time;
     const nextStart = next?.sections[0]?.time ?? null;
@@ -240,7 +236,13 @@ export function buildTimeline(
   const sections: TimelineSection[] = [];
   const ends: TimelineEnd[] = [];
 
-  for (const { song, bpb, nextBpb, padStart, startBeat, endBeat } of songBounds) {
+  // The bar grid's lines, shared with the bar seek's snap, so a tick and a snap never disagree. A
+  // section with no end runs to its song's end as laid out here.
+  const songEnds = new Map(songBounds.map(({ song, endBeat }) => [song.number, endBeat]));
+  const grid = barLines(set, songMeters, ({ song }) => songEnds.get(song) ?? 0);
+  const gridOf = (song: number, section: number) => grid.find(({ address }) => address.song === song && address.section === section);
+
+  for (const { song, bpb, startBeat, endBeat } of songBounds) {
     const songLeft = beatToX(startBeat);
     const songRight = beatToX(endBeat);
     const title = songTitle(song);
@@ -265,7 +267,8 @@ export function buildTimeline(
     }
 
     song.sections.forEach((section, index) => {
-      const sectionBpb = padStart !== null && section.time >= padStart - EPSILON ? nextBpb : bpb;
+      const lines = gridOf(song.number, index);
+      const sectionBpb = lines?.beatsPerBar ?? bpb;
       const sectionEnd = section.end ?? endBeat;
       const left = beatToX(section.time);
       const right = beatToX(sectionEnd);
@@ -273,16 +276,11 @@ export function buildTimeline(
       const beatLength = Math.max(0, sectionEnd - section.time);
       const bars = Math.max(1, Math.ceil(beatLength / sectionBpb - EPSILON));
 
-      const ticks: TimelineBarTick[] = [];
-      for (let barIndex = 0; barIndex < bars; barIndex += 1) {
-        const beat = section.time + barIndex * sectionBpb;
-        if (beat >= sectionEnd - EPSILON && barIndex > 0) break;
-        ticks.push({
-          bar: barIndex + 1,
-          beat,
-          offsetX: Math.max(0, beatToX(beat) - left),
-        });
-      }
+      const ticks: TimelineBarTick[] = (lines?.beats ?? [section.time]).map((beat, barIndex) => ({
+        bar: barIndex + 1,
+        beat,
+        offsetX: Math.max(0, beatToX(beat) - left),
+      }));
 
       sections.push({
         song: song.number,

@@ -66,6 +66,9 @@ export type LiveBridge = {
   // Plays from the start marker, which a jump while stopped moves. While playing it restarts there.
   startPlaying(): void;
   stopPlaying(): void;
+  // Moves the playhead to the beat. While stopped neither start nor continue plays from it; straight
+  // after startPlaying it moves the start there (abletonosc.ts setSongTime).
+  setSongTime(beat: number): void;
   // Braces the arrangement loop from start for length beats, then turns it on. Live sends no reply;
   // the loop listeners report the change.
   loopOn(start: number, length: number): void;
@@ -192,6 +195,7 @@ export function startLiveBridge({ sendPort, receivePort, clock, onLiveEvent }: L
         continuePlaying: () => send(abletonosc.continuePlaying()),
         startPlaying: () => send(abletonosc.startPlaying()),
         stopPlaying: () => send(abletonosc.stopPlaying()),
+        setSongTime: (beat) => send(abletonosc.setSongTime(beat)),
         loopOn: (start, length) => {
           for (const message of abletonosc.loopOn(start, length)) send(message);
         },

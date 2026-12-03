@@ -2,6 +2,7 @@ import { createReadStream } from 'node:fs';
 import { stat } from 'node:fs/promises';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { extname, join, normalize, resolve, sep } from 'node:path';
+import { nearestBarLine } from '../shared/bar-grid.ts';
 import type { Command } from '../shared/command.ts';
 import type { Device } from '../shared/devices.ts';
 import { CHARTS_API, SETUP_API, SETUP_CONNECTIONS_API, SETUP_DEVICES_API, SETUP_PEDAL_API, SETUP_REFRESH_API, SETUP_REFUSED } from '../shared/routes.ts';
@@ -106,6 +107,8 @@ const SET_POLL_MS = 5000;
 // scheduled ahead of its beat was predicted on. Loop is not one: the connections read the loop the
 // controller asked for, so a press it takes reschedules on the new path at once (command below), and
 // a press it ignores, with no section playing or the End waiting, changes no loop and drops nothing.
+// Nor is a bar seek: the controller takes one only while Live is stopped, when nothing is scheduled,
+// and one that reaches the server while Live plays must not drop the slides of the song playing.
 const CANCELS_SCHEDULE = new Set<Command['kind']>(['stop', 'jump', 'next', 'previous', 'play-from-start', 'count-in']);
 
 export async function startServer(options: ServerOptions): Promise<Server> {
@@ -210,6 +213,7 @@ export async function startServer(options: ServerOptions): Promise<Server> {
       live.stopPlaying();
       fade.cancel();
     },
+    setSongTime: (beat) => live.setSongTime(beat),
     loopOn: (start, length) => live.loopOn(start, length),
     loopOff: () => live.loopOff(),
     setMetronome: (on) => live.setMetronome(on),
@@ -293,7 +297,12 @@ export async function startServer(options: ServerOptions): Promise<Server> {
   // Loop press the controller took changes the loop it asked for, which the targets with a lead see
   // at once, before Live reports the loop, so no slide past the section's end goes for a vamp that
   // stays in it.
-  const command = (command: Command) => {
+  // A seek's beat snaps to the nearest bar line of the set's bar grid, in each song's meter as the
+  // pages draw it, before the cues and the controller see it. The server snaps whatever the page sent,
+  // and drops a seek with no bar line to snap to, as before the set is read.
+  const command = (given: Command) => {
+    const command = given.kind === 'seek' ? snapSeek(given.beat) : given;
+    if (!command) return;
     if (controller.refuses(command)) return;
     cues.command(command);
     if (CANCELS_SCHEDULE.has(command.kind)) connections.cancel();
@@ -309,6 +318,11 @@ export async function startServer(options: ServerOptions): Promise<Server> {
     command({ kind: 'refresh' });
     connections.checkAll();
     void manifest.reload();
+  };
+  const snapSeek = (beat: number): Command | null => {
+    const { set } = controller.snapshot();
+    const line = set && nearestBarLine(set, songMeters(set), beat);
+    return line ? { kind: 'seek', beat: line.beat } : null;
   };
   const songMeters = (set: Snapshot['set']): Record<number, number> => {
     if (!set) return {};

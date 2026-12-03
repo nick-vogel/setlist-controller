@@ -263,6 +263,22 @@ describe('leader view switcher and Timeline markup', () => {
     expect(markup).not.toContain('Continue into next song');
   });
 
+  it("shows one Play and Pause button: Play while Live is stopped, off while a start waits, and Pause while it plays", () => {
+    const transportButton = (markup: string) => markup.match(/<section class="timeline-transport"[^>]*>\s*(<button[^>]*>.*?<\/button>)/)?.[1] ?? '';
+
+    const stopped = transportButton(render('leader', 'timeline', { ...SNAPSHOT, playing: false }));
+    expect(stopped).toMatch(/^<button type="button" class="timeline-play">Play<\/button>$/);
+
+    const starting = transportButton(render('leader', 'timeline', { ...SNAPSHOT, playing: false, starting: true }));
+    expect(starting).toContain('class="timeline-play unavailable"');
+    expect(starting).toContain('disabled=""');
+
+    const playing = transportButton(render('leader', 'timeline', { ...SNAPSHOT, playing: true }));
+    expect(playing).toContain('timeline-pause');
+    expect(playing).toContain('Hold to pause');
+    expect(playing).not.toContain('timeline-play');
+  });
+
   it('styles Pad/Pad Out, Count Off, silent gaps, and skipped sections distinctly in CSS', () => {
     const inLane = (element: Element): Element[] => [
       { tag: 'html' },

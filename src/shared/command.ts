@@ -8,8 +8,12 @@ export type Command =
   | ({ kind: 'jump' } & SectionAddress)
   // Jump to a song's first locator and play from there.
   | { kind: 'play-from-start'; song: number }
-  // While Live is stopped, resume from where playback last stopped.
+  // While Live is stopped, resume from where playback last stopped, or start from the bar a seek
+  // parked the playhead on.
   | { kind: 'play' }
+  // While Live is stopped, park the playhead on the bar line nearest the beat, which the server snaps
+  // to the set's bar grid (bar-grid.ts). Play then starts from that bar.
+  | { kind: 'seek'; beat: number }
   // While Live is stopped, play the song's Count Off and land on a section of it on the bar line where
   // the Count Off ends (count-in.ts).
   | ({ kind: 'count-in' } & SectionAddress)
@@ -43,7 +47,7 @@ export function parseCommand(data: unknown): Command | null {
     return null;
   }
   if (typeof value !== 'object' || value === null) return null;
-  const { kind, song, section, toggle, enabled, on } = value as Record<string, unknown>;
+  const { kind, song, section, toggle, enabled, on, beat } = value as Record<string, unknown>;
   // A count-in names a section, never a song's End, which is not one.
   if ((kind === 'jump' || kind === 'count-in') && Number.isInteger(song) && Number.isInteger(section)) {
     return { kind, song: song as number, section: section as number };
@@ -53,6 +57,9 @@ export function parseCommand(data: unknown): Command | null {
   }
   if (kind === 'play' || kind === 'stop' || kind === 'loop' || kind === 'next' || kind === 'previous' || kind === 'refresh' || kind === 'fade-out' || kind === 'fade-in') {
     return { kind };
+  }
+  if (kind === 'seek' && typeof beat === 'number' && Number.isFinite(beat)) {
+    return { kind, beat };
   }
   if (kind === 'set-end-toggle' && Number.isInteger(song) && END_TOGGLES.includes(toggle as EndToggle)) {
     return { kind, song: song as number, toggle: toggle as EndToggle };

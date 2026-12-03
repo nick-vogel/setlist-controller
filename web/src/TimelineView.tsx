@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent, type PointerEvent } from 'react';
+import { barStartAt, nearestBarLine, type BarLine } from '../../src/shared/bar-grid.ts';
 import type { Command } from '../../src/shared/command.ts';
 import { countInLandsOn } from '../../src/shared/count-in.ts';
 import { activeSong } from '../../src/shared/safe-mode.ts';
@@ -20,6 +21,15 @@ const DRAG_THRESHOLD_PX = 8;
 // Share of the timeline viewport to the left of the pinned playhead, leaving 75% ahead of the band.
 const PLAYHEAD_RATIO = 0.25;
 
+// While Live is stopped, a scroll with no mouse drag behind it, a touch scroll and its momentum
+// included, counts as settled once this long passes with no scroll event. WebKit before 18.2 has no
+// scrollend, so this idle wait stands in for it.
+const SCROLL_SETTLE_MS = 150;
+
+// How long the readout keeps a seek's bar once the page sent it, while the snapshot that parks Live
+// there is on its way. A seek the server ignores leaves the readout on Live's playhead after it.
+const PREVIEW_HOLD_MS = 1000;
+
 export function TimelineView({
   set,
   snapshot,
@@ -35,8 +45,11 @@ export function TimelineView({
   onLeaderView(view: LeaderView): void;
   send(command: Command): void;
 }) {
-  const { live, playing, position, now, jump, countIn, loop, fade, songMeters, safeMode, metronome } = snapshot;
+  const { live, playing, position, now, jump, countIn, starting, loop, fade, songMeters, safeMode, metronome } = snapshot;
   const liveReady = connected && live === 'connected';
+  // While Live is stopped the strip seeks: a drag, a tap on a bar and a song tab each park Live's
+  // playhead on a bar (setlist-controller#60). While it plays they peek and jump, as before.
+  const seeking = liveReady && !playing;
   const guardedSong = activeSong(countIn, jump, now);
   const playheadSong = set.songs.find((song) => song.number === now?.song);
   const playheadSection = now && playheadSong?.sections[now.section];
@@ -68,11 +81,22 @@ export function TimelineView({
   const [following, setFollowing] = useState(true);
   const [dragging, setDragging] = useState(false);
 
-  // Re-attach to the live playhead whenever Live starts playing.
+  // Re-attach to the live playhead whenever Live starts or stops playing. While stopped the strip
+  // never detaches: it slides under the pinned playhead, with no Follow button.
   const [prevPlaying, setPrevPlaying] = useState(playing);
   if (prevPlaying !== playing) {
     setPrevPlaying(playing);
-    if (playing) setFollowing(true);
+    setFollowing(true);
+  }
+
+  // The bar under the playhead while the leader drags or scrolls the stopped strip, and the bar a
+  // seek just went to, which the readout shows in place of Live's playhead. A seek's bar stays until
+  // the playhead moves or PREVIEW_HOLD_MS passes. Null while there is none.
+  const [preview, setPreview] = useState<BarLine | null>(null);
+  const [prevPosition, setPrevPosition] = useState(position);
+  if (prevPosition !== position) {
+    setPrevPosition(position);
+    setPreview(null);
   }
 
   const playingRef = useRef(playing);
@@ -91,6 +115,8 @@ export function TimelineView({
   }, []);
 
   const idleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const settleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const previewTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const expectedScrollLeftRef = useRef<number | null>(null);
   const suppressClickRef = useRef(false);
   const dragRef = useRef({ pointerId: -1, pointerType: '', startX: 0, startScrollLeft: 0, active: false, moved: false });
@@ -102,7 +128,14 @@ export function TimelineView({
     }
   }, []);
 
-  useEffect(() => () => clearAutoReturn(), [clearAutoReturn]);
+  useEffect(
+    () => () => {
+      clearAutoReturn();
+      if (settleTimerRef.current !== null) clearTimeout(settleTimerRef.current);
+      if (previewTimerRef.current !== null) clearTimeout(previewTimerRef.current);
+    },
+    [clearAutoReturn],
+  );
 
   const scheduleAutoReturn = useCallback(() => {
     clearAutoReturn();
@@ -123,9 +156,73 @@ export function TimelineView({
   }, []);
 
   useLayoutEffect(() => {
-    if (!following || position === null) return;
+    if (!following || position === null || dragging || settleTimerRef.current !== null) return;
     scrollToX(layout.beatToX(position));
-  }, [following, position, layout, viewportWidth, scrollToX]);
+  }, [following, position, layout, viewportWidth, dragging, scrollToX]);
+
+  // The values the pointer and scroll handlers read when they fire, which may be after a render.
+  const latest = useRef({ seeking, set, songMeters, layout, send });
+  useLayoutEffect(() => {
+    latest.current = { seeking, set, songMeters, layout, send };
+  });
+
+  // The bar line nearest the beat under the pinned playhead: the strip's scroll offset is that beat's
+  // x on the track, since the canvas is padded by the playhead's offset.
+  const lineUnderPlayhead = useCallback(() => {
+    const scroll = scrollRef.current;
+    const { set: current, songMeters: meters, layout: shown } = latest.current;
+    return scroll ? nearestBarLine(current, meters, shown.xToBeat(scroll.scrollLeft)) : null;
+  }, []);
+
+  // Sends one seek to the bar, slides the strip to it, and shows it in the readout until the
+  // snapshot that parks Live there arrives.
+  const seekTo = useCallback(
+    (line: BarLine) => {
+      if (settleTimerRef.current !== null) clearTimeout(settleTimerRef.current);
+      settleTimerRef.current = null;
+      latest.current.send({ kind: 'seek', beat: line.beat });
+      scrollToX(latest.current.layout.beatToX(line.beat));
+      setPreview(line);
+      if (previewTimerRef.current !== null) clearTimeout(previewTimerRef.current);
+      previewTimerRef.current = setTimeout(() => {
+        previewTimerRef.current = null;
+        setPreview(null);
+      }, PREVIEW_HOLD_MS);
+    },
+    [scrollToX],
+  );
+
+  const seekUnderPlayhead = useCallback(() => {
+    const line = lineUnderPlayhead();
+    if (line) seekTo(line);
+  }, [lineUnderPlayhead, seekTo]);
+
+  // A stopped scroll with no mouse drag behind it seeks once it settles: SCROLL_SETTLE_MS with no
+  // scroll event and no finger down, or scrollend where the browser has it.
+  const scheduleSettle = useCallback(() => {
+    if (settleTimerRef.current !== null) clearTimeout(settleTimerRef.current);
+    settleTimerRef.current = setTimeout(function settle() {
+      if (dragRef.current.active) {
+        settleTimerRef.current = setTimeout(settle, SCROLL_SETTLE_MS);
+        return;
+      }
+      settleTimerRef.current = null;
+      if (latest.current.seeking) seekUnderPlayhead();
+    }, SCROLL_SETTLE_MS);
+  }, [seekUnderPlayhead]);
+
+  useEffect(() => {
+    const scroll = scrollRef.current;
+    if (!scroll) return;
+    const onScrollEnd = () => {
+      if (settleTimerRef.current === null || dragRef.current.active) return;
+      clearTimeout(settleTimerRef.current);
+      settleTimerRef.current = null;
+      if (latest.current.seeking) seekUnderPlayhead();
+    };
+    scroll.addEventListener('scrollend', onScrollEnd);
+    return () => scroll.removeEventListener('scrollend', onScrollEnd);
+  }, [seekUnderPlayhead]);
 
   const resumeFollow = useCallback(() => {
     clearAutoReturn();
@@ -156,10 +253,12 @@ export function TimelineView({
         setTimeout(() => {
           suppressClickRef.current = false;
         }, 0);
+        // A mouse drag of the stopped strip seeks once, on release, never during it.
+        if (latest.current.seeking) seekUnderPlayhead();
       }
       if (!followingRef.current) scheduleAutoReturn();
     },
-    [scheduleAutoReturn],
+    [scheduleAutoReturn, seekUnderPlayhead],
   );
 
   useEffect(() => {
@@ -205,8 +304,10 @@ export function TimelineView({
     if (!drag.moved) {
       drag.moved = true;
       setDragging(true);
-      updateFollowing(false);
-      clearAutoReturn();
+      if (!latest.current.seeking) {
+        updateFollowing(false);
+        clearAutoReturn();
+      }
       try {
         scroll.setPointerCapture(event.pointerId);
       } catch {
@@ -234,15 +335,26 @@ export function TimelineView({
     const expected = expectedScrollLeftRef.current;
     if (expected !== null && Math.abs(scroll.scrollLeft - expected) <= 2) return;
     expectedScrollLeftRef.current = null;
+    // Stopped, the readout previews the bar under the playhead, and a scroll with no mouse drag
+    // behind it, as a touch scroll is, seeks once it settles.
+    if (seeking) {
+      setPreview(lineUnderPlayhead());
+      const drag = dragRef.current;
+      if (!drag.active || drag.pointerType !== 'mouse') scheduleSettle();
+      return;
+    }
     updateFollowing(false);
     if (!dragRef.current.active) scheduleAutoReturn();
   };
+
+  const previewSong = preview && set.songs.find((song) => song.number === preview.address.song);
+  const previewSection = preview && previewSong?.sections[preview.address.section];
+  const previewBlock = preview && layout.sections.find((block) => block.song === preview.address.song && block.section === preview.address.section);
 
   const jumpTarget = jump && (jump.section === 'end' ? 'End' : sectionAt(set, jump)?.name);
   const loopedSection = loop?.section && sectionAt(set, loop.section);
 
   const { looping, canPrevious, canNext, canLoop } = sectionControlState(set, now, jump, countIn, loop);
-  const canPause = liveReady && playing;
 
   return (
     <div className="timeline-view">
@@ -251,7 +363,13 @@ export function TimelineView({
           <LiveNotConnected />
         ) : (
           <section className="timeline-readout" aria-label="Now playing">
-            {now && playheadSong && playheadSection ? (
+            {previewSong && previewSection && previewBlock ? (
+              <div className="timeline-readout-primary">
+                <span className="timeline-readout-song">{songTitle(previewSong)}</span>
+                <span className="timeline-readout-section">{previewSection.name}</span>
+                <span className="timeline-readout-bar">{`bar ${preview!.bar} of ${previewBlock.bars}`}</span>
+              </div>
+            ) : now && playheadSong && playheadSection ? (
               <div className="timeline-readout-primary">
                 <span className="timeline-readout-song">{songTitle(playheadSong)}</span>
                 <span className="timeline-readout-section">{playheadSection.name}</span>
@@ -290,7 +408,11 @@ export function TimelineView({
               type="button"
               className={['timeline-song-tab', isCurrent && 'current'].filter(Boolean).join(' ')}
               aria-current={isCurrent ? 'true' : undefined}
-              onClick={() => peekSong(song.startBeat)}
+              onClick={() => {
+                // Stopped, a song tab parks Live on the song's first locator.
+                if (seeking) seekTo({ beat: song.startBeat, address: { song: song.number, section: 0 }, bar: 1 });
+                else peekSong(song.startBeat);
+              }}
             >
               {!isUntitled && <span className="timeline-song-tab-number">{song.number}</span>}
               <span className="timeline-song-tab-title">{song.title}</span>
@@ -396,7 +518,15 @@ export function TimelineView({
                       aria-disabled={safeGuarded || undefined}
                       aria-label={`${block.name}, ${title}`}
                       disabled={!enabled}
-                      onClick={() => {
+                      onClick={(event) => {
+                        // Stopped, a tap parks Live on the start of the bar under it. A click from the
+                        // keyboard has no position, and goes to the section's start.
+                        if (seeking) {
+                          const into = event.detail === 0 ? null : event.clientX - event.currentTarget.getBoundingClientRect().left;
+                          const line = into === null ? null : barStartAt(set, songMeters, layout.xToBeat(block.left + into));
+                          seekTo(line ?? { beat: block.time, address, bar: 1 });
+                          return;
+                        }
                         if (!safeGuarded) send({ kind: 'jump', ...address });
                       }}
                     >
@@ -456,7 +586,7 @@ export function TimelineView({
       </div>
 
       <section className="timeline-transport" aria-label="Timeline transport">
-        <TimelinePauseButton available={canPause} safeMode={safeMode} send={send} />
+        <TimelinePauseButton available={liveReady} playing={playing} countIn={countIn} starting={starting} safeMode={safeMode} send={send} />
         <button
           type="button"
           className={['section-control', !(liveReady && canPrevious) && 'unavailable'].filter(Boolean).join(' ')}
