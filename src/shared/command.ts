@@ -40,7 +40,12 @@ export type Command =
   // Fade the music to silence over 6 seconds. Live plays on.
   | { kind: 'fade-out' }
   // Fade the music back in from silence over 6 seconds.
-  | { kind: 'fade-in' };
+  | { kind: 'fade-in' }
+  // While Live is stopped, skip a song's section (`skip` true) or restore a skipped one (false) from Edit mode: the
+  // server renames its locator in Live with `+SKIP` added or stripped, by the rule in section-skip.ts
+  // (setlist-controller#61). The state asked for, not a toggle, so a tap sent from a snapshot one read behind asks for
+  // what the page showed.
+  | ({ kind: 'set-skip'; skip: boolean } & SectionAddress);
 
 // Null for anything that is not a well-formed command, so a bad message never throws.
 export function parseCommand(data: unknown): Command | null {
@@ -51,7 +56,7 @@ export function parseCommand(data: unknown): Command | null {
     return null;
   }
   if (typeof value !== 'object' || value === null) return null;
-  const { kind, song, section, toggle, enabled, on, beat, across } = value as Record<string, unknown>;
+  const { kind, song, section, toggle, enabled, on, beat, across, skip } = value as Record<string, unknown>;
   // A count-in names a section, never a song's End, which is not one.
   if ((kind === 'jump' || kind === 'count-in') && Number.isInteger(song) && Number.isInteger(section)) {
     return { kind, song: song as number, section: section as number };
@@ -77,6 +82,9 @@ export function parseCommand(data: unknown): Command | null {
   }
   if (kind === 'set-metronome' && typeof on === 'boolean') {
     return { kind, on };
+  }
+  if (kind === 'set-skip' && Number.isInteger(song) && Number.isInteger(section) && typeof skip === 'boolean') {
+    return { kind, song: song as number, section: section as number, skip };
   }
   return null;
 }

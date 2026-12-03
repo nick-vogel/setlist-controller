@@ -227,6 +227,8 @@ export async function startServer(options: ServerOptions): Promise<Server> {
     setMetronome: (on) => live.setMetronome(on),
     // The track names come with the set, so the controller knows which track holds its spoken cues.
     requestCuePoints: () => readSet(),
+    // Edit mode's skip and restore (setlist-controller#61). The controller reads the set straight after.
+    renameCuePoint: (cue, name) => live.renameCuePoint(cue, name),
     // A spoken cue on the CUES track. Live starts it on the next bar line.
     fireCue: (track, slot) => live.fireClipSlot(track, slot),
     // The GUIDE track goes quiet while a spoken cue takes its place. The fade sets volumes only, and

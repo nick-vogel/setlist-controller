@@ -58,3 +58,25 @@ export function readFlags(locatorName: string): { name: string } & SectionFlags 
   }
   return { name, ...(skip && { skip: true as const }), ...(loop && { loop }), ...(jump && { jump }) };
 }
+
+// The whole locator name as Live holds it (`3 - Verse 2`, `1 - Intro (Title)`, `3 - Bridge +LOOP >>> Chorus@2`) with
+// `+SKIP` added or stripped, for Edit mode's rename (setlist-controller#61), every other part kept as written: the song
+// number, the separator, a title, a loop flag and a jump flag. Added, it goes before a jump flag, else at the end, since
+// readFlags reads the jump off the end first; stripped, every `+SKIP` among the `+` flags goes, in any letter case. A
+// name already in the asked state comes back unchanged.
+export function withSkip(locatorName: string, skip: boolean): string {
+  const jumpMatch = JUMP_FLAG.exec(locatorName);
+  const head = jumpMatch?.[1] && jumpMatch[2] ? jumpMatch[1] : locatorName;
+  const jump = locatorName.slice(head.length);
+  // The `+` flags at the end of the head, each with the white space before it, in the order written.
+  const plus: string[] = [];
+  let name = head;
+  for (let match = PLUS_FLAG.exec(name); match?.[1] && match[2]; match = PLUS_FLAG.exec(name)) {
+    plus.unshift(name.slice(match[1].length));
+    name = match[1];
+  }
+  const isSkip = (flag: string) => flag.trim().toLowerCase() === '+skip';
+  if (plus.some(isSkip) === skip) return locatorName;
+  if (skip) return `${head} +SKIP${jump}`;
+  return `${name}${plus.filter((flag) => !isSkip(flag)).join('')}${jump}`;
+}

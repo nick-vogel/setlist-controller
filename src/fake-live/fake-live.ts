@@ -85,6 +85,8 @@ export type FakeLive = {
   // Replaces the locators, as the operator does at the laptop. Sends nothing: AbletonOSC has no cue
   // point listener, so the server learns of it only when it reads them again.
   setCuePoints(cuePoints: CuePoint[]): void;
+  // The locators as Live holds them now, a cue_point/set/name rename included.
+  cuePoints(): CuePoint[];
   // Moves the playhead by the beats that many milliseconds hold at the current tempo, while playing.
   advance(ms: number): void;
   // Each track's mixer volume now, in track order.
@@ -377,6 +379,13 @@ export function startFakeLive({
     } else if (message.address === '/live/song/cue_point/jump') {
       const [index] = message.args;
       if (message.types[0] === 'i' && typeof index === 'number') jump(index);
+    } else if (message.address === '/live/song/cue_point/set/name') {
+      // Renames song.cue_points[index] in place, for an int index and a string name: the locator keeps its beat and its
+      // place in the list, and every other locator stays as it was. Sends no reply (setlist-controller-archive#619
+      // section 3, Live 12.4.16). Any other argument, a float index included, or an index out of range, does nothing.
+      const [index, name] = message.args;
+      const cuePoint = message.types[0] === 'i' && typeof index === 'number' ? cuePoints[index] : undefined;
+      if (cuePoint && typeof name === 'string') cuePoints = cuePoints.map((each) => (each === cuePoint ? { ...each, name } : each));
     } else if (message.address === '/live/song/continue_playing') {
       // Resumes from the stop point, whatever moved while stopped, and does nothing while playing.
       // Sends no reply.
@@ -491,6 +500,7 @@ export function startFakeLive({
         setCuePoints: (update) => {
           cuePoints = [...update];
         },
+        cuePoints: () => cuePoints.map((cuePoint) => ({ ...cuePoint })),
         setMetronome: (on) => change({ metronome: on }),
         metronome: () => transport.metronome,
         advance,

@@ -317,6 +317,23 @@ describe('leader view switcher and Timeline markup', () => {
     expect(playing).not.toContain('timeline-play');
   });
 
+  // Edit mode (setlist-controller#61): a toggle after Click, enabled only while Live is connected and stopped.
+  it('holds an Edit toggle after Click in the transport bar, off while Live plays or is not connected', () => {
+    const transport = (snapshot: Snapshot) => render('leader', 'timeline', snapshot).match(/<section class="timeline-transport"[^>]*>(.*?)<\/section>/)?.[1] ?? '';
+    const editButton = (markup: string) => markup.match(/<button[^>]*class="timeline-edit[^"]*"[^>]*>[^<]*<\/button>/)?.[0] ?? '';
+
+    const stopped = transport({ ...SNAPSHOT, playing: false });
+    expect(editButton(stopped)).toBe('<button type="button" class="timeline-edit" aria-pressed="false">Edit</button>');
+    expect(stopped.indexOf('timeline-edit')).toBeGreaterThan(stopped.indexOf('click-toggle'));
+
+    for (const snapshot of [{ ...SNAPSHOT, playing: true }, { ...SNAPSHOT, playing: false, live: 'not-connected' as const }]) {
+      const button = editButton(transport(snapshot));
+      expect(button).toContain('class="timeline-edit unavailable"');
+      expect(button).toContain('disabled=""');
+      expect(button).toContain('>Edit<');
+    }
+  });
+
   it('styles Pad/Pad Out, Count Off, silent gaps, and skipped sections distinctly in CSS', () => {
     const inLane = (element: Element): Element[] => [
       { tag: 'html' },

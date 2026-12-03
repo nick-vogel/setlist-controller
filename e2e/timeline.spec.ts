@@ -294,6 +294,8 @@ test('MD transport bar: single-tap Pause stops Live (while Setlist Stop still ho
   await switchToTimeline(page);
 
   const transport = page.getByRole('region', { name: 'Timeline transport' });
+  // Edit mode's toggle sits in the transport bar, off while Live plays (setlist-controller#61).
+  await expect(transport.getByRole('button', { name: 'Edit' })).toBeDisabled();
   await expect(page.getByRole('button', { name: 'Stop at end' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Continue into next song' })).toHaveCount(0);
 
