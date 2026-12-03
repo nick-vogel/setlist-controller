@@ -1,4 +1,6 @@
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
+import { once } from 'node:events';
+import { createServer, type AddressInfo } from 'node:net';
 import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -136,6 +138,7 @@ describe('pnpm check:config', () => {
     ['a .local name in an eos "hosts" list', { eos: { host: '10.0.0.5', cueList: 1, hosts: [{ name: 'Console', host: 'console.local' }] } }, 'console.local'],
     ['a public address in an eos "hosts" list', { eos: { host: '10.0.0.5', cueList: 1, hosts: [{ name: 'Console', host: '1.2.3.4' }] } }, '1.2.3.4'],
     ['an IPv4 address with an octet past 255', { atem: { host: '10.0.0.256', pro: 2, camera: 1 } }, '10.0.0.256'],
+    ['a host nested deeper in a section', { propresenter: { host: '192.168.1.20', backup: { host: '8.8.4.4' } } }, '8.8.4.4'],
   ])('fails %s as a host, and names the file and the host', async (_, targets, host) => {
     const result = await withTargets({ ...GOOD_CONNECTIONS.targets, ...targets });
     expect(result.status).toBe(1);
@@ -151,6 +154,28 @@ describe('pnpm check:config', () => {
     });
     expect(result.stderr).toBe('');
     expect(result.status).toBe(0);
+  });
+
+  it('opens no connection to any target', async ({ onTestFinished }) => {
+    let connections = 0;
+    const listener = createServer((socket) => {
+      connections += 1;
+      socket.destroy();
+    });
+    listener.listen(0, '127.0.0.1');
+    await once(listener, 'listening');
+    onTestFinished(() => void listener.close());
+    const { port } = listener.address() as AddressInfo;
+    const at = await folder({
+      'connections-production.json': { targets: { propresenter: { host: '127.0.0.1', port }, eos: { host: '127.0.0.1', port, cueList: 1 }, atem: { host: '127.0.0.1', pro: 2, camera: 1 } } },
+    });
+
+    const child = spawn('node', [COMMAND, '--folder', at]);
+    const [status] = (await once(child, 'exit')) as [number];
+    await new Promise((settle) => setTimeout(settle, 200));
+
+    expect(status).toBe(0);
+    expect(connections).toBe(0);
   });
 
   it("passes the repository's own config folder", () => {
