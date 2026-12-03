@@ -364,7 +364,7 @@ The check names each section whose group holds more slides than the section has 
 
 The check also notes each unnamed group with words that no section reaches, such as "Holy Forever: unnamed group 12 (2 slides), no section shows it", with the position to give an entry's `group`.
 
-The server reads the slide timing file with the set and the presentations, and again on every Refresh. After you change it, press Refresh: no restart is needed.
+The server reads the slide timing file with the set and the presentations, and again on every Refresh. With Dev, after you change the checkout's file, press Refresh: no restart is needed. With Production, a change reaches the stage only once it is merged to `main` and installed (section 4).
 
 ## 8. The Planning Center token file
 

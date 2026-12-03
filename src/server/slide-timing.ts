@@ -43,7 +43,8 @@ import { nameKey } from '../shared/match-name.ts';
 // not the song it misspells plays this week.
 //
 // The file is read with the set and the presentations, on each ProPresenter check, so on Refresh too,
-// and an edit takes effect from the next Refresh with nothing to restart.
+// and an edit to the copy the server runs takes effect from the next Refresh with nothing to restart.
+// Production runs a release, so a change reaches the stage only through a merge to main and an install.
 
 // A song whose value is not a list of entries: one entry that is this, so the check names the song.
 export const NOT_A_LIST = Symbol('not a list');
