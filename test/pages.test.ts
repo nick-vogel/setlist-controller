@@ -3122,6 +3122,28 @@ describe('a skipped section and a planned jump', () => {
     expect(stylesheet.value([...item, { tag: 'span', classes: ['section-mark'] }], 'border')).toBe('1px solid currentColor');
   });
 
+  it('shows a skipped section a leader calls back in the text colour of any current section while it plays', () => {
+    const shown = (path: Element[]) => {
+      for (let end = path.length; end > 0; end -= 1) {
+        const found = stylesheet.value(path.slice(0, end), 'color');
+        if (found !== undefined && found !== 'inherit') return found;
+      }
+      throw new Error(`No rule sets color on ${JSON.stringify(path.at(-1))} or its ancestors`);
+    };
+    const item: Element[] = [{ tag: 'html' }, { tag: 'body' }, { tag: 'div' }, { tag: 'main' }, { tag: 'section', classes: ['song'] }, { tag: 'ol', classes: ['sections'] }];
+    const target: Element[] = [{ tag: 'html' }, { tag: 'body' }, { tag: 'div' }, { tag: 'main' }, { tag: 'section', classes: ['jump-targets'] }];
+    const block: Element[] = [{ tag: 'html' }, { tag: 'body' }, { tag: 'div' }, { tag: 'main' }, { tag: 'ol', classes: ['chart-blocks'] }];
+    for (const [parent, element] of [
+      [item, { tag: 'li', classes: [] }],
+      [target, { tag: 'button', classes: ['jump-target'] }],
+      [block, { tag: 'li', classes: ['chart-block'] }],
+    ] as const) {
+      const current = shown([...parent, { ...element, classes: [...element.classes, 'current'] }]);
+      expect(shown([...parent, { ...element, classes: [...element.classes, 'current', 'skipped'] }]), element.tag).toBe(current);
+      expect(current, element.tag).not.toBe('#8a8a8a');
+    }
+  });
+
   // The band comes in on a count-in's target, and from it the playhead goes where the flags send it.
   it("names a count-in's target's planned next on the Next line, past a skip and along a planned jump", () => {
     const nextLine = (section: number) =>

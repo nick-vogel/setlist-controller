@@ -272,6 +272,12 @@ main.leader-page {
   color: #8a8a8a;
 }
 
+.sections li.current.skipped,
+.chart-block.current.skipped,
+.jump-target.current.skipped {
+  color: inherit;
+}
+
 /* Skip on a skipped section, and "to <name>" on one with a planned jump, after its name. */
 .section-mark {
   margin-left: 0.5rem;
