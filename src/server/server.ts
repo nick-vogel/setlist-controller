@@ -4,11 +4,11 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { extname, join, normalize, resolve, sep } from 'node:path';
 import type { Command } from '../shared/command.ts';
 import type { Device } from '../shared/devices.ts';
-import { CHARTS_API, SETUP_API, SETUP_CONNECTIONS_API, SETUP_DEVICES_API, SETUP_PEDAL_API, SETUP_REFRESH_API, SETUP_REFUSED } from '../shared/routes.ts';
+import { CHARTS_API, SETUP_API, SETUP_CONNECTIONS_API, SETUP_DEVICES_API, SETUP_FLAGS_API, SETUP_PEDAL_API, SETUP_REFRESH_API, SETUP_REFUSED } from '../shared/routes.ts';
 import { UNKNOWN_POWER } from '../shared/power.ts';
 import { meterForSong, type SetCharts } from '../shared/set-manifest.ts';
 import { createSongTimer } from './song-timings.ts';
-import type { ConnectionsStatus, PedalStatus } from '../shared/setup.ts';
+import type { ConnectionsStatus, FlagsStatus, PedalStatus } from '../shared/setup.ts';
 import type { ConnectionsPart, Snapshot } from '../shared/snapshot.ts';
 import { chartsTarget } from './charts.ts';
 import { realClock, type Clock } from './clock.ts';
@@ -16,6 +16,7 @@ import { loadConnectionsConfig, type TargetKinds } from './connections-config.ts
 import { startConnections } from './connections.ts';
 import { cueAt, cueBeat, startCues, type Cue } from './cues.ts';
 import { startFadeOut } from './fade-out.ts';
+import { FLAGS, readFlags, type FlagDefinition, type Flags } from './flags.ts';
 import { startHub, type HubSecrets } from './hub.ts';
 import { openLatenessLog } from './lateness-log.ts';
 import { startLiveBridge } from './live-bridge.ts';
@@ -58,6 +59,10 @@ export type ServerOptions = {
   // The kinds of target the connections config file may name, each with the factory that builds one.
   // None by default, so every section in the file names an unknown kind.
   targetKinds?: TargetKinds;
+  // The feature flag registry (flags.ts), whose values come from the connections config file's
+  // "features" block. The real registry by default; a test passes its own, so it can turn a flag on
+  // with a fixture.
+  flags?: readonly FlagDefinition[];
   // The set manifest, read at start, on Refresh and when the file changes, and served on CHARTS_API.
   // With none, or no file there, no song has a chart. Given, the server adds the Charts target
   // (charts.ts) last to the connection targets, whose check holds the set against the manifest and
@@ -96,7 +101,7 @@ export const DEFAULTS = {
   webRoot: resolve(import.meta.dirname, '../../dist/web'),
   clock: realClock,
   hubClock: realClock,
-} satisfies Required<Omit<ServerOptions, 'midiInput' | 'pedalConfigPath' | 'targets' | 'connectionsConfigPath' | 'targetKinds' | 'setManifestPath' | 'leaderSecret' | 'producerSecret' | 'latenessLog' | 'powerSource'>>;
+} satisfies Required<Omit<ServerOptions, 'midiInput' | 'pedalConfigPath' | 'targets' | 'connectionsConfigPath' | 'targetKinds' | 'flags' | 'setManifestPath' | 'leaderSecret' | 'producerSecret' | 'latenessLog' | 'powerSource'>>;
 
 // AbletonOSC has no cue point listener, so the set is read again on this beat. The controller sends
 // the read only while Live is stopped, as it does for the leader's Refresh.
@@ -110,13 +115,16 @@ const CANCELS_SCHEDULE = new Set<Command['kind']>(['stop', 'jump', 'next', 'prev
 
 export async function startServer(options: ServerOptions): Promise<Server> {
   const { httpHost, httpPort, oscSendPort, oscReceivePort, webRoot, clock, hubClock } = { ...DEFAULTS, ...options };
-  const { midiInput, pedalConfigPath, targets = [], connectionsConfigPath, targetKinds = {}, setManifestPath, leaderSecret, producerSecret, latenessLog, powerSource } = options;
+  const { midiInput, pedalConfigPath, targets = [], connectionsConfigPath, targetKinds = {}, flags: registry = FLAGS, setManifestPath, leaderSecret, producerSecret, latenessLog, powerSource } = options;
   const log = latenessLog ? openLatenessLog(latenessLog) : null;
   const secrets: HubSecrets = { leader: leaderSecret, producer: producerSecret };
   // Read once at start, so the setup screen's first read of the pedal already says what is wrong with it.
   const pedalConfig = await loadPedalConfig(pedalConfigPath ?? null);
   // Read once at start too. A section the file gets wrong disables its target alone.
   const connectionsConfig = await loadConnectionsConfig(connectionsConfigPath, targetKinds);
+  // The one reader of the feature flags, from the same file's "features" block. Every call site that
+  // reads a flag gets it from here.
+  const flags: Flags = readFlags(connectionsConfig.features, registry);
   // Read at start, so the first snapshot already carries its revision. A read that finds the file
   // changed publishes, so every page sees the new revision and fetches the charts again. Nothing runs
   // between here and the hub's start, so no change can publish before there is a hub. A change runs
@@ -140,7 +148,7 @@ export async function startServer(options: ServerOptions): Promise<Server> {
 
   const http = createServer(
     (request, response) =>
-      void serveWeb(webRoot, secrets, { refresh: () => refresh(), pedalStatus: () => pedal.status(), connectionsStatus: () => connectionsStatus(), devices: () => hub.devices(), charts: () => manifest.charts() }, request, response),
+      void serveWeb(webRoot, secrets, { refresh: () => refresh(), pedalStatus: () => pedal.status(), connectionsStatus: () => connectionsStatus(), flags: () => flags.status(), devices: () => hub.devices(), charts: () => manifest.charts() }, request, response),
   );
   // The controller and the bridge each call the other, so the controller reaches the bridge, the
   // fade and the hub by late reference. Commands reach the controller through the hub, the setup
@@ -430,6 +438,7 @@ type SetupActions = {
   refresh(): void;
   pedalStatus(): PedalStatus;
   connectionsStatus(): ConnectionsStatus;
+  flags(): FlagsStatus;
   devices(): Device[];
   charts(): SetCharts;
 };
@@ -441,6 +450,7 @@ async function serveWeb(webRoot: string, secrets: HubSecrets, setup: SetupAction
     else if (path === SETUP_REFRESH_API) serveSetupRefresh(request, response, setup.refresh);
     else if (path === SETUP_PEDAL_API) serveLaptopJson(request, response, setup.pedalStatus);
     else if (path === SETUP_CONNECTIONS_API) serveLaptopJson(request, response, setup.connectionsStatus);
+    else if (path === SETUP_FLAGS_API) serveLaptopJson(request, response, setup.flags);
     else if (path === SETUP_DEVICES_API) serveLaptopJson(request, response, setup.devices);
     else if (path === CHARTS_API) serveJson(request, response, setup.charts);
     else await serveFile(webRoot, request, response);
@@ -487,7 +497,8 @@ function serveSetupRefresh(request: IncomingMessage, response: ServerResponse, r
 // The foot pedal's status, the connections' status and the devices, each for the laptop alone, as the
 // join codes are: the pedal's config path and mappings are no band page's business, and the monitor
 // changes on every MIDI message; the connections config, a target's row and its pre-service check,
-// and each device's name and battery, are the producer's and the operator's, never a band page's.
+// the feature flags, and each device's name and battery, are the producer's and the operator's,
+// never a band page's.
 function serveLaptopJson(request: IncomingMessage, response: ServerResponse, read: () => unknown) {
   if (request.method !== 'GET' && request.method !== 'HEAD') {
     response.writeHead(405).end();

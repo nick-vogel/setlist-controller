@@ -4,7 +4,8 @@ import type { NetworkInterfaceInfo } from 'node:os';
 import jsqr from 'jsqr';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { CuePoint } from '../src/fake-live/fake-live.ts';
-import { SETUP_CONNECTIONS_API, SETUP_DEVICES_API, SETUP_PEDAL_API, SETUP_REFRESH_API, SETUP_REFUSED } from '../src/shared/routes.ts';
+import type { FlagDefinition } from '../src/server/flags.ts';
+import { SETUP_CONNECTIONS_API, SETUP_DEVICES_API, SETUP_FLAGS_API, SETUP_PEDAL_API, SETUP_REFRESH_API, SETUP_REFUSED } from '../src/shared/routes.ts';
 import type { SetupInfo } from '../src/shared/setup.ts';
 import { fakeTarget } from './fake-target.ts';
 import { loaded, startRig, type Rig } from './harness.ts';
@@ -34,6 +35,9 @@ const SET: CuePoint[] = [
 const CUE_POINTS = '/live/song/get/cue_points';
 const PEDAL_CONFIG = resolve(import.meta.dirname, 'fixtures/pedal/default.json');
 const JUMP = '/live/song/cue_point/jump';
+// A features block that turns the test registry's one flag on.
+const FEATURES = resolve(import.meta.dirname, 'fixtures/connections/features.json');
+const FLAG_REGISTRY: FlagDefinition[] = [{ name: 'release_sample_feature', kind: 'release', default: false, epic: 'setlist-controller#1' }];
 
 // A GET from the given local address, with no keep-alive, so closing the server does not wait on
 // an idle connection.
@@ -198,6 +202,24 @@ describe('the setup screen', () => {
     const answered = await get(rig.server.httpPort, SETUP_CONNECTIONS_API, '127.0.0.1');
     expect(answered.status).toBe(200);
     expect(answered.body).toContain('ProPresenter');
+  });
+
+  it('answers the flags only to a GET or a HEAD', async () => {
+    rig = await startRig(SET, {}, { connectionsConfig: FEATURES, flags: FLAG_REGISTRY });
+
+    expect((await get(rig.server.httpPort, SETUP_FLAGS_API, '127.0.0.1', 'POST')).status).toBe(405);
+    expect(await get(rig.server.httpPort, SETUP_FLAGS_API, '127.0.0.1', 'HEAD')).toEqual({ status: 200, body: '' });
+    expect((await get(rig.server.httpPort, SETUP_FLAGS_API)).body).toContain('release_sample_feature');
+  });
+
+  it.runIf(process.platform === 'linux')('refuses the flags to any machine but the laptop', async () => {
+    rig = await startRig(SET, {}, { connectionsConfig: FEATURES, flags: FLAG_REGISTRY });
+
+    const refused = await get(rig.server.httpPort, SETUP_FLAGS_API, '127.0.0.2');
+    expect(refused).toEqual({ status: 403, body: `${SETUP_REFUSED}\n` });
+    const answered = await get(rig.server.httpPort, SETUP_FLAGS_API, '127.0.0.1');
+    expect(answered.status).toBe(200);
+    expect(answered.body).toContain('release_sample_feature');
   });
 
   it.runIf(process.platform === 'linux')('refuses the devices to any machine but the laptop', async () => {

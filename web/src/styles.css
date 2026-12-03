@@ -1116,6 +1116,41 @@ main.leader-page {
   font-size: 1.125rem;
 }
 
+/* The setup screen's Flags section: each feature flag's name, its kind, and On or Off, then each
+   problem with the features block in the pedal problems' style. */
+.setup-flags {
+  margin: 0 0 0.5rem;
+  padding: 0;
+  list-style: none;
+  font-size: 1.125rem;
+}
+
+.setup-flags li + li,
+.flag-problem + .flag-problem {
+  margin-top: 0.25rem;
+}
+
+.flag-name {
+  font-family: ui-monospace, Menlo, monospace;
+  /* A long flag name has no space to break at, so it would widen the page on a narrow window. */
+  overflow-wrap: anywhere;
+}
+
+.flag-kind {
+  color: #aaa;
+}
+
+.flag.on .flag-value {
+  color: #46a758;
+}
+
+.flag-problems {
+  margin: 0 0 0.5rem;
+  padding-left: 1.25rem;
+  font-size: 1.125rem;
+  color: #f0b429;
+}
+
 /* The setup screen's Connections section: what the server made of the connections config file, then
    each target's label, whether it is online, and its pre-service check or its problems. */
 .connections-config,

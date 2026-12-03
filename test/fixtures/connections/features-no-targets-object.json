@@ -1,0 +1,6 @@
+{
+  "fake": { "port": 4031 },
+  "features": {
+    "release_sample_feature": true
+  }
+}

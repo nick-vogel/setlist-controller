@@ -80,3 +80,19 @@ export type ConnectionsStatus = {
   // One row per target, as the producer's panel has them, the disabled ones included.
   connections: Connection[];
 };
+
+// One flag in the server's registry (flags.ts), with the value the server reads for it.
+export type FlagStatus = {
+  name: string;
+  kind: 'release' | 'ops';
+  value: boolean;
+  // A release flag's epic, as a qualified issue reference. An ops flag has none.
+  epic?: string;
+};
+
+// Every flag in the server's registry, in its order, and each problem with the connections config
+// file's "features" block, as a sentence for the setup screen.
+export type FlagsStatus = {
+  flags: FlagStatus[];
+  problems: string[];
+};
