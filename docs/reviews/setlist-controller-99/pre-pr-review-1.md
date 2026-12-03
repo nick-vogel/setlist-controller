@@ -102,3 +102,16 @@ Tests added: 5 (4 in `test/flags.test.ts`, 1 in `e2e/setup.spec.ts`) · green ag
 
 ## Verdict
 **Ready to open a PR with follow-ups** (or as-is if the single LOW is accepted/deferred). Zero CRITICAL, HIGH, or MEDIUM findings. The only confirmed issue is Finding 1 (LOW, duplicate direct `read` unit test in `test/flags.test.ts:160-163`), which is optional before merge and cheap to drop via `/pr-review-remediate`.
+
+## Remediation — 2026-12-03
+| Finding | Commit | Proof | Comments added | Verify verdict |
+| --- | --- | --- | --- | --- |
+| 1 (LOW) | — deferred | — | — | LOW tail, left for Nick (eng-pipeline#34) |
+
+The review confirmed no CRITICAL, HIGH, or MEDIUM finding, so this round changed no code and ran no proof, suite, or verify agent.
+
+### Known regressions, deferred
+None.
+
+### Rework briefs
+None.
