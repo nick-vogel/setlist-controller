@@ -106,6 +106,12 @@ async function heldAtRename() {
   return { live: fake, running, interrupt: () => interrupted.abort() };
 }
 
+// Matches a message of the listen step, the step after the rename step.
+const listening = (message: OscMessage) => message.address.startsWith('/live/song/start_listen/');
+
+const observation = (record: Awaited<ReturnType<typeof runContractCheck>>, key: { step: string; observation: string }) =>
+  record.steps.find((step) => step.name === key.step)?.observations[key.observation];
+
 // The test set's tracks at the volumes the fake Live starts them at.
 const START_VOLUMES = [0.75, 0.5, 1, 1];
 
@@ -331,14 +337,39 @@ describe('the contract check', () => {
       { address: SET_NAME, args: [1, '1 - Verse +SKIP'], types: 'is' },
       { address: SET_NAME, args: [1, '1 - Verse'], types: 'is' },
     ]);
-    const observed = (key: { step: string; observation: string }) => record.steps.find((step) => step.name === key.step)?.observations[key.observation];
-    expect(observed(RENAME_IN_PLACE)).toBe('yes');
-    expect(observed(RENAME_RESTORES)).toBe('yes');
+    expect(observation(record, RENAME_IN_PLACE)).toBe('yes');
+    expect(observation(record, RENAME_RESTORES)).toBe('yes');
     expect(live?.cuePoints()).toEqual(TEST_SET);
     // The step runs before anything plays.
     const addresses = live?.received.map((message) => message.address) ?? [];
     expect(addresses.lastIndexOf(SET_NAME)).toBeLessThan(addresses.indexOf(START));
     expect(toReport(record)).toContain('A locator renamed with cue_point/set/name keeps its index and beat');
+  }, 10_000);
+
+  it('records that a rename did not land in place when Live loses it', async () => {
+    const { running, interrupt } = await interruptedRun(listening, TEST_SET_TRACKS, 5000, { lose: SET_NAME });
+
+    interrupt();
+    const record = await running;
+
+    expect(live?.lost.map((message) => message.args)).toEqual([[1, '1 - Verse +SKIP']]);
+    expect(observation(record, RENAME_IN_PLACE)).toBe('no');
+    expect(observation(record, RENAME_RESTORES)).toBe('yes');
+  }, 10_000);
+
+  it('records that a second rename did not restore the Verse when Live loses it, and puts the name back itself', async () => {
+    const { live: fake, running, interrupt } = await heldAtRename();
+    fake.loseNext(SET_NAME);
+    fake.releaseReplies();
+    await vi.waitFor(() => expect(fake.received.some(listening)).toBe(true));
+
+    interrupt();
+    const record = await running;
+
+    expect(fake.lost.map((message) => message.args)).toEqual([[1, '1 - Verse']]);
+    expect(observation(record, RENAME_IN_PLACE)).toBe('yes');
+    expect(observation(record, RENAME_RESTORES)).toBe('no');
+    await vi.waitFor(() => expect(fake.cuePoints()).toEqual(TEST_SET));
   }, 10_000);
 
   it("puts the Verse's name back when it is interrupted between the step's two renames", async () => {
