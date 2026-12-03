@@ -302,3 +302,18 @@ Tests added: 26 that run and 1 skipped in `test/check-config.test.ts` and `test/
 
 ## Verdict
 Ready to open the PR once finding 1 is fixed. It is the one finding that stops an install the doc describes, and its fix is a moved function and one test. Findings 2 to 5 are LOW and can ride in the same remediation pass or follow as tickets. Nothing found blocks an install on a Mac whose main checkout already holds its packages. No prior review findings were claimed, so none are counted.
+
+## Remediation — 2026-12-03
+| Finding | Commit | Proof | Comments added | Verify verdict |
+| --- | --- | --- | --- | --- |
+| 1 (MEDIUM) | `f0ad3cc` setlist-controller#189 pre-PR review 1 finding 1: the install's config check needed the checkout's installed packages | red→green: `pnpm exec vitest run test/check-config.test.ts -t 'no installed packages'` (ERR_MODULE_NOT_FOUND for `uqr` before, pass after); `repro/bare-checkout-check.sh` `exit=1` before, `exit=0` after; preserve suites `test/start-up.test.ts`, `test/native-loaders.test.ts`, `test/check-config.test.ts`, `test/install-config.test.ts`, `test/server-job.test.ts` green | 1 (the moved comment gains one sentence: the module imports no package, so the check runs with Node alone) | fixed, proved by execution |
+| 2 (LOW) | — deferred | — | — | LOW tail, not worked this round |
+| 3 (LOW) | — deferred | — | — | LOW tail, not worked this round |
+| 4 (LOW) | — deferred | — | — | LOW tail, not worked this round |
+| 5 (LOW) | — deferred | — | — | LOW tail, not worked this round |
+
+### Known regressions, deferred
+- None.
+
+### Rework briefs
+- None.
