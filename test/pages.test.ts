@@ -7,7 +7,7 @@ import { MESSAGE_PRESETS } from '../src/shared/messages.ts';
 import { controls, leaderPagePath, leaderSocketPath, pageRole, producerPagePath, producerSocketPath, type Role } from '../src/shared/routes.ts';
 import { activeSong } from '../src/shared/safe-mode.ts';
 import type { SetCharts } from '../src/shared/set-manifest.ts';
-import type { ConnectionsStatus, PedalStatus } from '../src/shared/setup.ts';
+import type { ConnectionsStatus, FlagsStatus, PedalStatus } from '../src/shared/setup.ts';
 import type { Connection, ProducerSnapshot, SetList, Snapshot } from '../src/shared/snapshot.ts';
 import { Page } from '../web/src/App.tsx';
 import { CHORD_NAMES, DISPLAYS, FONT_SIZES, PARTS, VIEWS, type ChordNames, type Display, type FontSize, type Part, type View } from '../web/src/device-settings.ts';
@@ -16,6 +16,7 @@ import { ConnectionsSetup } from '../web/src/ConnectionsSetup.tsx';
 import { AUTO_LOCK_TIP } from '../web/src/AutoLockTip.tsx';
 import { CountInButton } from '../web/src/CountInButton.tsx';
 import { FadeOutButton } from '../web/src/FadeOutButton.tsx';
+import { FlagsSetup } from '../web/src/FlagsSetup.tsx';
 import { NowPlaying } from '../web/src/NowPlaying.tsx';
 import { PedalSetup } from '../web/src/PedalSetup.tsx';
 import { PlayButton } from '../web/src/PlayButton.tsx';
@@ -507,6 +508,8 @@ const NO_PEDAL: PedalStatus = {
   problems: ['No pedal config file was given. The pedal does nothing.'],
   mappings: [],
   input: { kind: 'none' },
+  source: null,
+  sourceProblems: [],
   monitor: [],
 };
 const SNAPSHOT: Snapshot = {
@@ -605,6 +608,8 @@ describe("the setup screen's pedal section", () => {
       { switch: 3, message: 'B0 52 7F', action: 'previous' },
     ],
     input: { kind: 'ready' },
+    source: 'MIDI Commander',
+    sourceProblems: [],
     monitor: [],
   };
   // The setup screen reads the pedal status on its own route, so the section is drawn from it directly.
@@ -671,19 +676,45 @@ describe("the setup screen's pedal section", () => {
     );
   });
 
-  it('shows the MIDI monitor newest first, each message as hex, in words, and the action it ran', () => {
+  it("names the MIDI source the pedal hears, or says it hears nothing when none is named", () => {
+    expect(text(pedalMarkup(LOADED))).toContain('Pedal source: MIDI Commander.');
+    expect(text(pedalMarkup(NO_PEDAL))).toContain('No pedal source is named in the connections config, so the pedal hears nothing.');
+    expect(text(pedalMarkup(NO_PEDAL))).not.toContain('Pedal source:');
+  });
+
+  it("lists each problem with the connections config's MIDI entry", () => {
+    // The text helper does not unescape entities, so these carry no quotes.
+    const sourceProblems = ['The MIDI entry needs to be an object.', 'There is a second problem.'];
+    const markup = pedalMarkup({ ...NO_PEDAL, sourceProblems });
+
+    expect(items(markup, 'pedal-source-problems')).toEqual(sourceProblems);
+    expect(pedalMarkup(LOADED)).not.toContain('pedal-source-problems');
+  });
+
+  it('shows the MIDI monitor newest first, each message with its source, as hex, in words, and the action it ran', () => {
     const markup = pedalMarkup({
       ...LOADED,
       monitor: [
-        { id: 1, message: 'B0 50 7F', description: 'Control change 80, value 127, channel 1', action: 'loop' },
-        { id: 2, message: 'B0 50 00', description: 'Control change 80, value 0, channel 1', action: null },
+        { id: 1, source: 'MIDI Commander', message: 'B0 50 7F', description: 'Control change 80, value 127, channel 1', action: 'loop' },
+        { id: 2, source: 'MIDI Commander', message: 'B0 50 00', description: 'Control change 80, value 0, channel 1', action: null },
+        { id: 3, source: 'IAC Driver Bus 1', message: 'B0 50 7F', description: 'Control change 80, value 127, channel 1', action: null },
       ],
     });
 
     expect(items(markup, 'midi-monitor')).toEqual([
-      'B0 50 00 Control change 80, value 0, channel 1 unmapped',
-      'B0 50 7F Control change 80, value 127, channel 1 Loop',
+      'IAC Driver Bus 1 B0 50 7F Control change 80, value 127, channel 1 ignored',
+      'MIDI Commander B0 50 00 Control change 80, value 0, channel 1 unmapped',
+      'MIDI Commander B0 50 7F Control change 80, value 127, channel 1 Loop',
     ]);
+  });
+
+  it('marks every message ignored when the pedal hears no source', () => {
+    const markup = pedalMarkup({
+      ...NO_PEDAL,
+      monitor: [{ id: 1, source: 'MIDI Commander', message: 'B0 50 7F', description: 'Control change 80, value 127, channel 1', action: null }],
+    });
+
+    expect(items(markup, 'midi-monitor')).toEqual(['MIDI Commander B0 50 7F Control change 80, value 127, channel 1 ignored']);
   });
 
   it('asks for a press while the MIDI monitor is empty', () => {
@@ -870,6 +901,52 @@ describe("the setup screen's connections section", () => {
     const markup = setupOf({ configPath: '/config/connections.json', config: 'invalid', problems: ['The file is not valid JSON.'], connections: [] });
 
     expect(text(markup)).toBe('Connections Connections config rejected. File: /config/connections.json The file is not valid JSON.');
+  });
+});
+
+describe("the setup screen's flags section", () => {
+  const flagsOf = (status: FlagsStatus) => renderToStaticMarkup(createElement(FlagsSetup, { status }));
+  const RELEASE = { name: 'release_sample_feature', kind: 'release', value: true, epic: 'setlist-controller#1' } as const;
+  const OPS = { name: 'ops_sample_switch', kind: 'ops', value: false } as const;
+
+  it('holds the flags section, loading the flags, after the connections and before the devices', () => {
+    for (const snapshot of [null, SNAPSHOT]) {
+      const markup = renderToStaticMarkup(createElement(Setup, { snapshot, connected: true }));
+      expect(markup).toContain('<h2 id="setup-flags">Flags</h2>');
+      expect(text(markup)).toContain('Loading the flags.');
+      expect(markup.indexOf('id="setup-connections"')).toBeLessThan(markup.indexOf('id="setup-flags"'));
+      expect(markup.indexOf('id="setup-flags"')).toBeLessThan(markup.indexOf('id="devices"'));
+    }
+  });
+
+  it('lists every flag with its name, its kind and its value, and a release flag its epic', () => {
+    const markup = flagsOf({ flags: [RELEASE, OPS], problems: [] });
+
+    expect(text(markup)).toBe('Flags release_sample_feature Release, setlist-controller#1 On ops_sample_switch Ops Off');
+    expect([...markup.matchAll(/<li class="flag (on|off)" aria-label="([^"]*)">/g)].map(([, value, name]) => `${name} ${value}`)).toEqual([
+      'release_sample_feature on',
+      'ops_sample_switch off',
+    ]);
+    expect(markup).not.toContain('flag-problems');
+  });
+
+  it('lists each problem with the features block under the flags', () => {
+    const problems = ['"release_retired_feature" in the "features" block is not a flag this server knows, so it is not used.', 'A second problem.'];
+    const markup = flagsOf({ flags: [OPS], problems });
+
+    expect(text(markup)).toBe(`Flags ops_sample_switch Ops Off ${problems.join(' ')}`.replaceAll('"', '&quot;'));
+    expect([...markup.matchAll(/<li class="flag-problem">([^<]*)<\/li>/g)].map(([, problem = '']) => problem.replaceAll('&quot;', '"'))).toEqual(problems);
+  });
+
+  it('says so when the registry holds no flag, with any problem still listed', () => {
+    expect(text(flagsOf({ flags: [], problems: [] }))).toBe('Flags No flags are defined.');
+    expect(text(flagsOf({ flags: [], problems: ['A problem.'] }))).toBe('Flags No flags are defined. A problem.');
+  });
+
+  it('sets a flag name in a monospaced face that wraps anywhere, so a long name never widens the page', () => {
+    const name: Element[] = [{ tag: 'ul', classes: ['setup-flags'] }, { tag: 'li', classes: ['flag', 'on'] }, { tag: 'code', classes: ['flag-name'] }];
+    expect(stylesheet.value(name, 'font-family')).toMatch(/monospace/);
+    expect(stylesheet.value(name, 'overflow-wrap')).toBe('anywhere');
   });
 });
 

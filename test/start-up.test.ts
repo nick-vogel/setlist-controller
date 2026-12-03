@@ -198,11 +198,11 @@ describe('the MIDI input the server starts with', () => {
     const midi = manualMidiInput();
     const { server } = await start({ openMidiInput: async () => midi }, ['--connections-config', NO_CONNECTIONS]);
 
-    midi.send([0xb0, 0x50, 0x7f]);
+    midi.send('MIDI Commander', [0xb0, 0x50, 0x7f]);
     const status = await readSetup<PedalStatus>(server.httpPort, SETUP_PEDAL_API, 'a pedal status');
 
     expect(status.input).toEqual({ kind: 'ready' });
-    expect(status.monitor.map((entry) => entry.message)).toEqual(['B0 50 7F']);
+    expect(status.monitor.map(({ source, message }) => ({ source, message }))).toEqual([{ source: 'MIDI Commander', message: 'B0 50 7F' }]);
   });
 });
 

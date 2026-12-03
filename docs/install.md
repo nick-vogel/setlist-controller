@@ -95,7 +95,11 @@ The job and the app hold two absolute paths: the repository folder and the `node
 
 Run the script from the repository's main checkout, never from a linked git worktree such as a lane's. A worktree goes when its work lands, and the app would go on naming it, so the script stops before it changes anything and names the main checkout to run it from.
 
-To update: quit the app and pick Stop, pull the new code, run the install script again, then open the app.
+To update:
+
+1. Before you update, name the foot pedal's MIDI source in the `midi` entry (section 7) of both connections config files, `connections-production.json` and `connections-dev.json`, since the server reads the one the app picks. The updated server's pedal hears only the source that entry names, and an install from before the entry has none. With the pedal plugged in, the server's log, `~/Library/Logs/setlist-controller/server.log`, names each MIDI source it opens as `Setlist server: reading MIDI from <name>`. Copy the pedal's name from that line exactly, such as `"midi": { "pedal": "MIDI Commander" }` beside `"targets"`. With no connections config file yet, create each one in `~/Library/Application Support/setlist-controller` as `{ "midi": { "pedal": "MIDI Commander" }, "targets": {} }`. A server from before the entry ignores it.
+2. Quit the app and pick Stop, pull the new code, run the install script again, then open the app.
+3. Check that the setup screen's pedal section names the source, such as "Pedal source: MIDI Commander.". If it says "No pedal source is named in the connections config, so the pedal hears nothing.", or the MIDI monitor shows the pedal's presses as `ignored`, copy the source name off the monitor as section 5, step 3 says, then restart the server as its step 5 says.
 
 When you open the app, it asks "Which connections?" with three buttons:
 
@@ -152,6 +156,8 @@ The app runs in the operator's login session, so the Mac must be logged in, not 
 
 The server reads the leader's MIDI foot pedal directly, with no second app. A config file on the laptop maps the pedal's MIDI messages to actions, so the server works with any pedal without knowing its messages in advance.
 
+The pedal hears one MIDI source only: the one the connections config names in its `midi` entry, by its exact CoreMIDI name, such as `"midi": { "pedal": "MIDI Commander" }` (section 7). With no source named, the pedal hears nothing, so a MIDI device nobody configured, such as a keyboard someone plugs in, cannot move the set during a service. A message from any other source is ignored. The setup screen's pedal section names the source the pedal hears, or says "No pedal source is named in the connections config, so the pedal hears nothing."
+
 The defaults are: switch 1 toggles the loop, switch 2 jumps to the next section, and switch 3 jumps to the previous section. Further switches do nothing. Stop can never be mapped to a pedal switch, so a stray foot cannot stop the tracks: the server rejects a config that maps anything to Stop, says so on the setup screen, and starts with Stop unmapped. With no config file, the pedal does nothing and the server runs as usual.
 
 The file lives at `~/Library/Application Support/setlist-controller/pedal.json`. The server the app starts uses that path, so it needs no change. To read a file somewhere else, start the server with `--pedal-config <path>`.
@@ -192,11 +198,12 @@ Any problem in the file (a mapping to Stop, a switch other than 1 to 3, a messag
 
 To fill in the file for a new pedal:
 
-1. Plug the pedal into the laptop and open the setup screen at `http://localhost:8080/setup`. A pedal plugged in after the server started should appear within a few seconds. If pressing a switch shows nothing, restart the server (step 4 below).
-2. Press each switch two times, one switch after another. The setup screen's MIDI monitor lists each MIDI message as it arrives, newest first, such as `B0 50 7F Control change 80, value 127, channel 1 unmapped`. A switch that shows two lines on a single press sends a press and a release.
-3. Copy the hex at the start of each switch's first press line, such as `B0 50 7F`, into that switch's `message` in the config file. When the second press of a switch sends a different message, such as `B0 50 00`, list both: `"message": ["B0 50 7F", "B0 50 00"]`. Create the folder first if it is not there: `mkdir -p ~/Library/Application\ Support/setlist-controller`.
-4. Restart the server, so it reads the new file: quit the Setlist Controller app, pick Stop, and open the app again.
-5. Check the setup screen says "Pedal config loaded." and lists each switch with its message and action. Then check each switch from the leader page: switch 1 starts and ends the loop, switch 2 and switch 3 move between sections. The monitor shows the action each press ran.
+1. Plug the pedal into the laptop and open the setup screen at `http://localhost:8080/setup`. A pedal plugged in after the server started should appear within a few seconds. If pressing a switch shows nothing, restart the server (step 5 below).
+2. Press each switch two times, one switch after another. The setup screen's MIDI monitor lists each MIDI message from every source as it arrives, newest first, with its source's name first, such as `MIDI Commander B0 50 7F Control change 80, value 127, channel 1 ignored`. The line ends in the action the message ran, `unmapped` for a message from the pedal's source that no switch sends, or `ignored` for a message from a source the pedal does not hear, as every source is before step 3. A switch that shows two lines on a single press sends a press and a release.
+3. Copy the source name at the start of the pedal's lines, such as `MIDI Commander`, exactly as the monitor shows it, into the `midi` entry of both connections config files, `connections-production.json` and `connections-dev.json`: `"midi": { "pedal": "MIDI Commander" }` beside `"targets"` (section 7). With no connections config file yet, create each one in `~/Library/Application Support/setlist-controller` as `{ "midi": { "pedal": "MIDI Commander" }, "targets": {} }`.
+4. Copy the hex after the source name on each switch's first press line, such as `B0 50 7F`, into that switch's `message` in the config file. When the second press of a switch sends a different message, such as `B0 50 00`, list both: `"message": ["B0 50 7F", "B0 50 00"]`. Create the folder first if it is not there: `mkdir -p ~/Library/Application\ Support/setlist-controller`.
+5. Restart the server, so it reads the new files: quit the Setlist Controller app, pick Stop, and open the app again.
+6. Check the setup screen says "Pedal config loaded.", names the pedal's source as "Pedal source: MIDI Commander.", and lists each switch with its message and action. Then check each switch from the leader page: switch 1 starts and ends the loop, switch 2 and switch 3 move between sections. The monitor shows the action each press ran.
 
 ## 6. The fake Live contract check
 
@@ -283,15 +290,20 @@ There are two files in `~/Library/Application Support/setlist-controller`, besid
 
 The server has no default file. Started with no `--connections-config`, it stops at start, prints one line that names the flag, and exits 2. When the file the flag names does not exist, no target starts and the controller runs as it does without one. The producer page's Connections panel says no connections are configured, and the setup screen says "No connections config."
 
-The file is JSON, with one section per target under `targets`, keyed by the target's kind:
+The file is JSON, with one section per target under `targets`, keyed by the target's kind, and an optional `midi` entry beside it:
 
 ```json
 {
+  "midi": { "pedal": "MIDI Commander" },
   "targets": {
     "<kind>": { "...": "the target's own fields" }
   }
 }
 ```
+
+The `midi` entry names the MIDI source the foot pedal hears, by its exact CoreMIDI name as the setup screen's MIDI monitor shows it (section 5). The name must match exactly, capitals and spaces included. Two pedals of one model share a name, and the pedal hears both. Leave the entry out, and the pedal hears nothing. A file that names only the pedal's source still needs `"targets": {}`.
+
+A bad `midi` entry (one that is not an object, a `pedal` that is not a name, or a key other than `pedal`) disables only the pedal's source: the setup screen's pedal section lists the problem, and every target still starts. A key other than `pedal` is only a problem, and the pedal still hears the source `pedal` names. A file rejected whole leaves the pedal hearing nothing.
 
 The kinds the server knows are `propresenter`, `eos` and `atem`, and any other key names a kind it does not know. ProPresenter's fields are in section 11 and its slide rules in the paragraphs below, the lights' (`eos`) in section 9, and the ATEM's (`atem`) in section 10.
 
@@ -302,6 +314,32 @@ ProPresenter's presentations must carry no Go To Next timers. The server trigger
 A problem with the file itself starts no target at all: a file that is not JSON, a file with no `targets` object, or a file the server cannot read. The Connections panel and the setup screen show the one problem, and the setup screen says "Connections config rejected."
 
 The server reads the file only at start. After you change it, restart the server: quit the Setlist Controller app, pick Stop, and open the app again. Then check the setup screen at `http://localhost:8080/setup`: it says "Connections config loaded." and lists each target as Online, Offline or Not configured.
+
+### The features block
+
+The same file holds the server's feature flags, in an optional `features` block beside `midi` and `targets`. A flag is off unless the block turns it on:
+
+```json
+{
+  "midi": { "pedal": "MIDI Commander" },
+  "targets": { "...": "the targets, as above" },
+  "features": {
+    "release_<feature>": true
+  }
+}
+```
+
+Every flag the server has is in its registry, `src/server/flags.ts`. A flag's name is its kind and then the feature, in snake_case: a `release_` flag hides an epic's unfinished work until it ships, and goes once the epic is done; an `ops_` flag is a lasting switch. Every flag is off by default, and a flag the block leaves out reads off.
+
+Turning a flag on or off is an edit of the block and a restart of the server, as for any change to the file. Each environment's file holds its own values, so a flag can be on in `connections-dev.json` and off in `connections-production.json`.
+
+The setup screen's Flags section lists every flag in the registry with its kind and On or Off, or says "No flags are defined." when the registry is empty. Under the list it shows each problem with the block:
+
+- A name the registry does not hold, such as a misspelt flag, is reported and never used.
+- A value that is not `true` or `false` is reported, and that flag reads off.
+- A `features` value that is not an object is reported once, and every flag reads off.
+
+The block is read even from a file with no `targets` object, whose targets the server still rejects. A file that is missing, cannot be read or is not JSON turns every flag off, and the Connections section shows the file's problem.
 
 ### The slide timing file
 

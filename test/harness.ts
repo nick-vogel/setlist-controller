@@ -10,6 +10,7 @@ import { manualMidiInput, type ManualMidiInput } from '../src/server/midi-input.
 import type { ManualPowerSource } from '../src/server/power.ts';
 import { startServer, type Server } from '../src/server/server.ts';
 import type { TargetKinds } from '../src/server/connections-config.ts';
+import type { FlagDefinition } from '../src/server/flags.ts';
 import type { Target } from '../src/server/target.ts';
 import { PROBE } from '../src/shared/abletonosc.ts';
 import { isReload } from '../src/shared/devices.ts';
@@ -17,9 +18,9 @@ import { readMessageFrame, type BandMessage } from '../src/shared/messages.ts';
 import { SET_MANIFEST_FILE, type ManifestSong } from '../src/shared/set-manifest.ts';
 import { isHeartbeat } from '../src/shared/heartbeat.ts';
 import type { OscMessage } from '../src/shared/osc.ts';
-import { leaderSocketPath, producerSocketPath, SETUP_CONNECTIONS_API, SETUP_DEVICES_API, SETUP_PEDAL_API, SOCKET_PATHS } from '../src/shared/routes.ts';
+import { leaderSocketPath, producerSocketPath, SETUP_CONNECTIONS_API, SETUP_DEVICES_API, SETUP_FLAGS_API, SETUP_PEDAL_API, SOCKET_PATHS } from '../src/shared/routes.ts';
 import type { Device } from '../src/shared/devices.ts';
-import type { ConnectionsStatus, PedalStatus } from '../src/shared/setup.ts';
+import type { ConnectionsStatus, FlagsStatus, PedalStatus } from '../src/shared/setup.ts';
 import type { ProducerSnapshot, Snapshot } from '../src/shared/snapshot.ts';
 
 // Every start_listen the server sends Live when it connects, in the order it sends them. Written out, not
@@ -69,6 +70,10 @@ export type Rig = {
   // itself. Resolves with the first read that matches, asking again until one does. Rejects after
   // WAIT_TIMEOUT_MS.
   connectionsStatus(matches?: (status: ConnectionsStatus) => boolean): Promise<ConnectionsStatus>;
+  // Every feature flag and its value, with each problem with the features block, as the setup screen
+  // reads them, from the laptop itself. Resolves with the first read that matches, asking again until
+  // one does. Rejects after WAIT_TIMEOUT_MS.
+  flags(matches?: (status: FlagsStatus) => boolean): Promise<FlagsStatus>;
   // Every device in the hub's registry as the setup screen reads it, from the laptop itself. Resolves
   // with the first read that matches, asking again until one does. Rejects after WAIT_TIMEOUT_MS.
   devices(matches?: (devices: Device[]) => boolean): Promise<Device[]>;
@@ -124,6 +129,10 @@ export type RigOptions = {
   connectionsConfig?: string;
   // The target kinds that file may name, such as a fake kind (fake-target.ts). None by default.
   targetKinds?: TargetKinds;
+  // The feature flag registry, such as one a flagged epic's test turns on with a features fixture.
+  // The real registry by default, so with the default connections config every flag reads its
+  // registry default.
+  flags?: FlagDefinition[];
   // The lateness log the server writes. None by default, so no test writes one unless it asks.
   latenessLog?: { path: string; maxBytes?: number };
   // The set manifest the server reads and watches, always inside the worktree. None by default, so no
@@ -141,7 +150,7 @@ export type RigOptions = {
 export async function startRig(
   cuePoints: CuePoint[],
   setup: LiveSetup = {},
-  { liveRunning = true, pedalConfig, targets, connectionsConfig = NO_CONNECTIONS, targetKinds, latenessLog, setManifest, hubClock, power }: RigOptions = {},
+  { liveRunning = true, pedalConfig, targets, connectionsConfig = NO_CONNECTIONS, targetKinds, flags, latenessLog, setManifest, hubClock, power }: RigOptions = {},
 ): Promise<Rig> {
   let live = await startFakeLive({ cuePoints, ...setup });
   let running = true;
@@ -168,6 +177,7 @@ export async function startRig(
     targets,
     connectionsConfigPath: connectionsConfig,
     targetKinds,
+    flags,
     setManifestPath: setManifest,
     leaderSecret,
     producerSecret,
@@ -205,6 +215,7 @@ export async function startRig(
     midi,
     pedal: (matches = any) => readUntil<PedalStatus>(server.httpPort, SETUP_PEDAL_API, 'a pedal status', matches),
     connectionsStatus: (matches = any) => readUntil<ConnectionsStatus>(server.httpPort, SETUP_CONNECTIONS_API, 'a connections status', matches),
+    flags: (matches = any) => readUntil<FlagsStatus>(server.httpPort, SETUP_FLAGS_API, 'the flags', matches),
     devices: (matches = any) => readUntil<Device[]>(server.httpPort, SETUP_DEVICES_API, 'the devices', matches),
     stopLive,
     async startLive(changes = {}) {
