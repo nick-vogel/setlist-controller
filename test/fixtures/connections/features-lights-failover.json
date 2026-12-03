@@ -1,0 +1,4 @@
+{
+  "targets": {},
+  "features": { "release_lights_failover": true }
+}

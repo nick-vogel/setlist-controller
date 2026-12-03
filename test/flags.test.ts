@@ -28,6 +28,8 @@ const NO_TARGETS_OBJECT = fixture('features-no-targets-object.json');
 const NO_BLOCK = fixture('good.json');
 // A trailing comma and no closing brace, so not JSON.
 const NOT_JSON = fixture('not-json.json');
+// The lights failover epic's release flag on (setlist-controller#98).
+const LIGHTS_FAILOVER = fixture('features-lights-failover.json');
 
 const SET: CuePoint[] = [
   { name: '1 - Intro', time: 0 },
@@ -133,6 +135,38 @@ describe('the read function', () => {
   });
 });
 
+// The lights failover epic's release flag (setlist-controller#98), read from the real registry, as
+// the server takes it with no registry of a test's own.
+describe('release_lights_failover', () => {
+  const LIGHTS_FAILOVER_FLAG = { name: 'release_lights_failover', kind: 'release', epic: 'setlist-controller#98' } as const;
+  const realReader = async (path: string) => readFlags((await loadConnectionsConfig(path, {})).features, FLAGS);
+
+  it('lists the flag off on the setup screen when the connections config has no features block', async () => {
+    rig = await startRig(SET, {}, { connectionsConfig: NO_BLOCK });
+
+    const status = await rig.flags();
+    expect(status.flags).toContainEqual({ ...LIGHTS_FAILOVER_FLAG, value: false });
+    expect(status.problems).toEqual([]);
+  });
+
+  it('lists the flag on when the features block turns it on, with no problem', async () => {
+    rig = await startRig(SET, {}, { connectionsConfig: LIGHTS_FAILOVER });
+
+    const status = await rig.flags();
+    expect(status.flags).toContainEqual({ ...LIGHTS_FAILOVER_FLAG, value: true });
+    expect(status.problems).toEqual([]);
+  });
+
+  it('reads off with no features block, and on when the block turns it on', async () => {
+    expect((await realReader(NO_BLOCK)).read('release_lights_failover')).toBe(false);
+    expect((await realReader(LIGHTS_FAILOVER)).read('release_lights_failover')).toBe(true);
+  });
+
+  it("takes the flag's name on the server's reader", () => {
+    expectTypeOf<'release_lights_failover'>().toExtend<Parameters<Flags['read']>[0]>();
+  });
+});
+
 describe('a connections config with no features block', () => {
   it.each([
     ['has no block', NO_BLOCK],
@@ -173,7 +207,8 @@ describe('the flag registry', () => {
     expect(new Set(REAL_REGISTRY.map((flag) => flag.name)).size).toBe(REAL_REGISTRY.length);
   });
 
-  // The registry starts empty, so the check is shown to catch each break on entries of its own.
+  // The check is shown to catch each break on entries of its own, since the real registry holds only
+  // entries that keep the contract.
   it('has a contract check that catches each way an entry can break it', () => {
     const broken = [
       { name: 'release_New_Thing', kind: 'release', default: false, epic: 'setlist-controller#1' },

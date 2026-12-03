@@ -21,9 +21,12 @@ export type OpsFlag = { name: `ops_${string}`; kind: 'ops'; default: false };
 // never shows unfinished work.
 export type FlagDefinition = ReleaseFlag | OpsFlag;
 
-// The registry: every flag the server has. Empty until a flagged epic's first ticket adds its
-// release flag here.
-export const FLAGS = [] as const satisfies readonly FlagDefinition[];
+// The registry: every flag the server has. Each flagged epic's first ticket adds its release flag
+// here, and the epic's removal ticket takes it out.
+export const FLAGS = [
+  // The lights fail over between two Macs during a service.
+  { name: 'release_lights_failover', kind: 'release', default: false, epic: 'setlist-controller#98' },
+] as const satisfies readonly FlagDefinition[];
 export type FlagName = (typeof FLAGS)[number]['name'];
 
 // The one way the server reads a flag. Every call site gets it from startServer.

@@ -5,7 +5,7 @@ import { cp, mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { FLAGS } from '../src/server/flags.ts';
+import { FLAGS, type FlagDefinition } from '../src/server/flags.ts';
 import { REPO_ROOT } from './set-builder-harness.ts';
 
 // pnpm check:config as Nick and CI run it, against scratch folders of config files. Its hosts are stand-ins from the
@@ -115,10 +115,12 @@ describe('pnpm check:config', () => {
     expect(result.stderr).toContain('release_no_such_flag');
   });
 
-  // The registry is empty until a flagged epic adds its release flag (src/server/flags.ts), and with no flag in it no
-  // value can reach the value check, so this case runs once the registry holds one.
-  it.skipIf(FLAGS.length === 0)('fails a flag value that is not true or false, and names the file and the flag', async () => {
-    const name = (FLAGS as readonly { name: string }[])[0]!.name;
+  // The registry is empty between flagged epics (src/server/flags.ts), and with no flag in it no value can reach the
+  // value check, so this case runs while the registry holds one. Read as the wide type, since the registry's own type
+  // knows its length.
+  const registry: readonly FlagDefinition[] = FLAGS;
+  it.skipIf(registry.length === 0)('fails a flag value that is not true or false, and names the file and the flag', async () => {
+    const name = registry[0]!.name;
     const result = check(await folder({ 'connections-production.json': { ...GOOD_CONNECTIONS, features: { [name]: 'yes' } } }));
     expect(result.status).toBe(1);
     expect(result.stderr).toContain('connections-production.json');
