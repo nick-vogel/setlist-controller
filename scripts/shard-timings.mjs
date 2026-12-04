@@ -1,19 +1,37 @@
 #!/usr/bin/env node
-// Writes test/shard-timings.json, the seconds each test file took, from a Vitest JSON report. CI weighs its shards by
-// these (test/shard-plan.ts). `pnpm test:timings` runs the suite and this script; rerun it after a test file is added,
-// split or made much slower or faster, and commit the result.
+// Writes the seconds each test file took, which CI weighs its shards by (test/shard-plan.ts).
 //
-//   node scripts/shard-timings.mjs <report.json>
+//   node scripts/shard-timings.mjs <report.json> [--out <file>]
+//       from a Vitest JSON report, to test/shard-timings.json or to --out. `pnpm test:timings` runs the suite on this Mac
+//       and this; each CI shard runs it on its own report and uploads the result as the artifact shard-timings-<n>.
+//   node scripts/shard-timings.mjs --merge <shard-timings.json>...
+//       joins the timings of CI's shards into test/shard-timings.json. Take them from the newest green CI run:
+//         gh run download <run id> --pattern 'shard-timings-*' --dir dist/ci-timings
+//         node scripts/shard-timings.mjs --merge dist/ci-timings/*/shard-timings.json
+//
+// CI's seconds weigh the shards best, since a file that starts many commands is two to three times slower there than on
+// a Mac. Refresh them after a test file is added, split, or made much slower or faster, and commit the result.
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { timingsFromReport } from '../test/shard-plan.ts';
+import { parseArgs } from 'node:util';
+import { mergeTimings, timingsFromReport } from '../test/shard-plan.ts';
 
-const [reportPath] = process.argv.slice(2);
-if (!reportPath) {
-  console.error('usage: node scripts/shard-timings.mjs <report.json>');
-  process.exit(2);
-}
 const root = join(import.meta.dirname, '..');
-const timings = timingsFromReport(JSON.parse(readFileSync(reportPath, 'utf8')), root);
-writeFileSync(join(root, 'test/shard-timings.json'), `${JSON.stringify(timings, null, 2)}\n`);
-console.log(`Wrote the seconds of ${Object.keys(timings).length} test files to test/shard-timings.json.`);
+const usage = () => {
+  console.error('usage: node scripts/shard-timings.mjs <report.json> [--out <file>]\n       node scripts/shard-timings.mjs --merge <shard-timings.json>...');
+  process.exit(2);
+};
+let parsed;
+try {
+  parsed = parseArgs({ allowPositionals: true, options: { out: { type: 'string' }, merge: { type: 'boolean' } } });
+} catch {
+  usage();
+}
+const { values, positionals } = parsed;
+if (positionals.length === 0 || (!values.merge && positionals.length !== 1) || (values.merge && values.out !== undefined)) usage();
+
+const read = (path) => JSON.parse(readFileSync(path, 'utf8'));
+const timings = values.merge ? mergeTimings(positionals.map(read)) : timingsFromReport(read(positionals[0]), root);
+const out = values.out ?? join(root, 'test/shard-timings.json');
+writeFileSync(out, `${JSON.stringify(timings, null, 2)}\n`);
+console.log(`Wrote the seconds of ${Object.keys(timings).length} test files to ${out}.`);

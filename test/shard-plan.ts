@@ -2,8 +2,9 @@ import { relative } from 'node:path';
 
 // How CI splits the test files over its shards (setlist-controller#227). Vitest's own split gives each shard an equal
 // count of files by the hash of each path, so one shard can hold most of the slow files. This one weighs each file by
-// the seconds it took in the last recorded run (test/shard-timings.json, written by `pnpm test:timings`) and gives each
-// file in turn, longest first, to the shard with the fewest seconds so far, or, at equal seconds, the fewest files.
+// the seconds it took in a recorded run (test/shard-timings.json, from CI's shards, or from `pnpm test:timings` on a
+// Mac) and gives each file in turn, longest first, to the shard with the fewest seconds so far, or, at equal seconds,
+// the fewest files.
 
 /** Files are paths from the repository root, such as `test/eos.test.ts`. Returns `count` shards, each sorted by path. */
 export function planShards(files: string[], seconds: Record<string, number>, count: number): string[][] {
@@ -28,6 +29,14 @@ type Report = { testResults: { name: string; startTime: number; endTime: number 
 
 /** The seconds of each file of a Vitest JSON report, by its path from `root`, to a tenth, sorted by path. */
 export function timingsFromReport(report: Report, root: string): Record<string, number> {
-  const entries = report.testResults.map((file) => [relative(root, file.name), Math.round((file.endTime - file.startTime) / 100) / 10] as const);
+  return sortedByPath(report.testResults.map((file) => [relative(root, file.name), Math.round((file.endTime - file.startTime) / 100) / 10]));
+}
+
+/** The timings of several shards as one, sorted by path. */
+export function mergeTimings(shards: Record<string, number>[]): Record<string, number> {
+  return sortedByPath(shards.flatMap((shard) => Object.entries(shard)));
+}
+
+function sortedByPath(entries: [string, number][]): Record<string, number> {
   return Object.fromEntries(entries.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
 }

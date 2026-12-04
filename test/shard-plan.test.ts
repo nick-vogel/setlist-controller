@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { planShards, timingsFromReport } from './shard-plan.ts';
+import { mergeTimings, planShards, timingsFromReport } from './shard-plan.ts';
 
 // How CI splits the test files over its shards (setlist-controller#227): by each file's recorded seconds, so that every
 // shard ends near the same time, where Vitest's own split takes equal file counts by the hash of each path.
@@ -59,5 +59,13 @@ describe('timingsFromReport', () => {
     };
     expect(timingsFromReport(report, '/repo')).toEqual({ 'test/a.test.ts': 0.8, 'test/b.test.ts': 12.5 });
     expect(Object.keys(timingsFromReport(report, '/repo'))).toEqual(['test/a.test.ts', 'test/b.test.ts']);
+  });
+});
+
+describe('mergeTimings', () => {
+  it("joins the timings of each CI shard into one, sorted by path, so the next split weighs every file by CI's seconds", () => {
+    const merged = mergeTimings([{ 'test/c.test.ts': 3, 'test/a.test.ts': 1 }, { 'test/b.test.ts': 2 }]);
+    expect(merged).toEqual({ 'test/a.test.ts': 1, 'test/b.test.ts': 2, 'test/c.test.ts': 3 });
+    expect(Object.keys(merged)).toEqual(['test/a.test.ts', 'test/b.test.ts', 'test/c.test.ts']);
   });
 });
