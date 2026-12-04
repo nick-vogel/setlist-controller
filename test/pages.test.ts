@@ -1,7 +1,7 @@
 import { resolve } from 'node:path';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Command, PageCommand } from '../src/shared/command.ts';
 import { MESSAGE_PRESETS } from '../src/shared/messages.ts';
 import { controls, leaderPagePath, leaderSocketPath, pageRole, producerPagePath, producerSocketPath, type Role } from '../src/shared/routes.ts';
@@ -2030,6 +2030,61 @@ describe('the producer page', () => {
     expect(text(markup)).toContain('Mac: iMac');
     expect(text(markup)).not.toContain('until the set is read from Live');
     expect(selectOf(rowOf(LIGHTS_PICK, false))?.disabled).toBe(true);
+  });
+
+  // A pick whose choices carry the question the page asks before it sends one, as the lights' Macs do.
+  const ASKING_MACS = [
+    { id: 'iMac', label: 'iMac', question: 'Move the lights to iMac? Move the Gadget II and open the show file there first.' },
+    { id: 'Production Mac', label: 'Production Mac', question: 'Move the lights to Production Mac? Move the Gadget II and open the show file there first.' },
+  ];
+  const ASKING_PICK: Connection = { ...LIGHTS_PICK, connection: 'online', pick: { label: 'Mac', options: ASKING_MACS, picked: { id: 'iMac', label: 'iMac' }, anyTime: true } };
+  type PickSelect = { props: { onChange?: (event: { target: { value: string } }) => void } };
+  // The panel's selects, found in the rendered tree without a browser.
+  const pickSelectsIn = (node: unknown): PickSelect[] => {
+    if (!node || typeof node !== 'object') return [];
+    if (Array.isArray(node)) return node.flatMap(pickSelectsIn);
+    const { type, props } = node as { type: unknown; props: { children?: unknown } };
+    if (typeof type === 'function') return pickSelectsIn((type as (props: unknown) => unknown)(props));
+    return type === 'select' ? [node as PickSelect] : pickSelectsIn(props?.children);
+  };
+  // Picks each choice on its row's select, in the rows' order, with the browser's question answered
+  // as answer, and returns what the page sent and every question it asked.
+  const pickWith = (rows: Connection[], choices: string[], answer: boolean) => {
+    const sent: PageCommand[] = [];
+    const asked: string[] = [];
+    vi.stubGlobal('window', {
+      confirm: (question: string) => {
+        asked.push(question);
+        return answer;
+      },
+    });
+    const selects = pickSelectsIn(panel(rows, true, (command) => sent.push(command)));
+    choices.forEach((choice, index) => selects[index]?.props.onChange?.({ target: { value: choice } }));
+    return { sent, asked };
+  };
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('asks the question a choice carries before it sends it, and sends the pick once the producer confirms', () => {
+    const { sent, asked } = pickWith([ASKING_PICK], ['Production Mac'], true);
+
+    expect(asked).toEqual(['Move the lights to Production Mac? Move the Gadget II and open the show file there first.']);
+    expect(sent).toEqual([{ kind: 'pick', target: 'eos', choice: 'Production Mac' }]);
+  });
+
+  it('sends nothing when the producer cancels the question', () => {
+    const { sent, asked } = pickWith([ASKING_PICK], ['Production Mac'], false);
+
+    expect(asked).toEqual(['Move the lights to Production Mac? Move the Gadget II and open the show file there first.']);
+    expect(sent).toEqual([]);
+  });
+
+  it("asks only for the lights' choice, and sends another row's choice that carries no question at once", () => {
+    const { sent, asked } = pickWith([WITH_PICK, ASKING_PICK], ['p2', 'Production Mac'], false);
+
+    expect(asked).toEqual(['Move the lights to Production Mac? Move the Gadget II and open the show file there first.']);
+    expect(sent).toEqual([{ kind: 'pick', target: 'propresenter', choice: 'p2' }]);
   });
 
   it('shows a row paused by a pick that moved it to another device, naming the device, with Arm to follow the set', () => {

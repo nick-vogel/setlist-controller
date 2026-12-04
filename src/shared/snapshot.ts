@@ -215,11 +215,16 @@ export type ConnectionChoice = {
   id: string;
   // What the choice shows.
   label: string;
+  // The question the page asks before it sends this choice, such as "Move the lights to Production
+  // Mac? Move the Gadget II and open the show file there first." Left out for a choice the page sends
+  // at once, such as a playlist.
+  question?: string;
 };
 
 // A choice the target asks the producer to make for the set, such as ProPresenter's playlist: what it
 // is called, what the target offers, and what is picked now, or null while nothing is. The target
-// declares it; the page draws it from the snapshot, as it draws the target's buttons.
+// declares it; the page draws it from the snapshot, as it draws the target's buttons. A choice that
+// carries a question, such as each of the lights' Macs, is sent only once the producer confirms it.
 export type ConnectionPick = {
   // What the pick is called on the row, such as "Playlist".
   label: string;
