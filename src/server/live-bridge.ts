@@ -74,7 +74,7 @@ export type LiveBridge = {
   startPlaying(): void;
   stopPlaying(): void;
   // Moves the playhead to the beat. While stopped neither start nor continue plays from it; straight
-  // after startPlaying it moves the start there, unless a stopped jump shares their tick
+  // after startPlaying it moves the start there, which a stopped jump in their tick may lose
   // (abletonosc.ts setSongTime).
   setSongTime(beat: number): void;
   // Braces the arrangement loop from start for length beats, then turns it on. Live sends no reply;
