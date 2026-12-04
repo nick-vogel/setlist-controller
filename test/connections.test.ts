@@ -658,4 +658,146 @@ describe("a target's pick", () => {
     await sendThen(producer, { kind: 'arm', target: 'propresenter' }, row('online', 'armed'));
     vi.restoreAllMocks();
   });
+
+  // A pick that does not depend on the set (anyTime), such as the lights' Mac: two Macs to pick from.
+  const MACS = [
+    { id: 'iMac', label: 'iMac' },
+    { id: 'Production Mac', label: 'Production Mac' },
+  ];
+  // A rig as pickRig's, whose one fake target offers MACS as a pick that does not depend on the set.
+  async function anyTimeRig({ liveRunning = true }: { liveRunning?: boolean } = {}) {
+    const target = fakeTarget({ name: 'eos', label: 'Lights', pick: { label: 'Mac', options: MACS, anyTime: true } });
+    rig = await startRig(SET, { playing: false, position: 0 }, { targets: [target], liveRunning });
+    const producer = await rig.connectProducer();
+    await producer.snapshot((snapshot) => (liveRunning ? loaded(snapshot) : true) && snapshot.connections[0]?.connection === 'online');
+    return { target, producer };
+  }
+
+  it('hands a pick that does not depend on the set to the target while it is offline, with the set, and the row shows it', async () => {
+    const { target, producer } = await anyTimeRig();
+    target.goOffline();
+    await producer.snapshot((snapshot) => snapshot.connections[0]?.connection === 'offline');
+
+    const picked = await sendThen(producer, { kind: 'pick', target: 'eos', choice: 'Production Mac' }, (snapshot) => pickOf(snapshot)?.picked !== null);
+
+    expect(target.picks.map(({ choice }) => choice)).toEqual(['Production Mac']);
+    expect(target.picks[0]?.set.songs.map((song) => song.number)).toEqual([1]);
+    expect(pickOf(picked)).toEqual({ label: 'Mac', options: MACS, picked: { id: 'Production Mac', label: 'Production Mac' }, anyTime: true });
+    expect(picked.connections[0]?.connection).toBe('offline');
+  });
+
+  it('hands a pick that does not depend on the set to the target while no set is known, with no set, and logs nothing', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { target, producer } = await anyTimeRig({ liveRunning: false });
+
+    const picked = await sendThen(producer, { kind: 'pick', target: 'eos', choice: 'Production Mac' }, (snapshot) => pickOf(snapshot)?.picked !== null);
+
+    expect(target.picksWithoutSet).toEqual(['Production Mac']);
+    expect(target.picks).toEqual([]);
+    expect(pickOf(picked)?.picked).toEqual({ id: 'Production Mac', label: 'Production Mac' });
+    expect(logged).not.toHaveBeenCalledWith(expect.stringContaining('ignored the pick'));
+    vi.restoreAllMocks();
+  });
+
+  it('still ignores a pick of a choice a target that picks any time does not offer', async () => {
+    const { target, producer } = await anyTimeRig();
+    target.goOffline();
+    await producer.snapshot((snapshot) => snapshot.connections[0]?.connection === 'offline');
+
+    producer.send({ kind: 'pick', target: 'eos', choice: 'Laptop' });
+    await sendThen(producer, { kind: 'pick', target: 'eos', choice: 'iMac' }, (snapshot) => pickOf(snapshot)?.picked !== null);
+
+    expect(target.picks.map(({ choice }) => choice)).toEqual(['iMac']);
+  });
+});
+
+describe("a target moved to another device of its own by the producer's pick", () => {
+  // Two songs in 4/4 at 120 BPM, each with a Count Off, so a beat is 500 ms.
+  const TWO_SONGS: CuePoint[] = [
+    { name: '1 - Count Off', time: 0 },
+    { name: '1 - Verse', time: 8 },
+    { name: '1 - Chorus', time: 24 },
+    { name: '1 - End', time: 40 },
+    { name: '2 - Count Off', time: 40 },
+    { name: '2 - Verse', time: 48 },
+    { name: '2 - End', time: 64 },
+  ];
+  const lights = (snapshot: ProducerSnapshot) => snapshot.connections[0];
+  // The first snapshot the producer receives from now on that matches; one received before never counts.
+  const next = (producer: Client<ProducerSnapshot>, matches: (snapshot: ProducerSnapshot) => boolean) => {
+    const start = producer.received.length;
+    return producer.snapshot((snapshot) => producer.received.indexOf(snapshot) >= start && matches(snapshot));
+  };
+
+  // A rig with Live playing song 1's Verse at beat 12, one fake target that pauses on a Fade out, and
+  // a producer and a leader connected, once the producer sees the target online.
+  async function switchRig() {
+    const target = fakeTarget({ name: 'eos', label: 'Lights', pausesOnFade: true });
+    rig = await startRig(TWO_SONGS, { playing: true, position: 12 }, { targets: [target] });
+    const producer = await rig.connectProducer();
+    const leader = await rig.connectLeader();
+    await producer.snapshot((snapshot) => row('online', 'disarmed')(snapshot) && snapshot.position === 12);
+    await leader.snapshot(loaded);
+    return { target, producer, leader };
+  }
+
+  it('pauses an armed target with the reason switched, naming the device it moved to', async () => {
+    const { target, producer } = await switchRig();
+    await sendThen(producer, { kind: 'arm', target: 'eos' }, row('online', 'armed'));
+
+    const paused = next(producer, (snapshot) => lights(snapshot)?.arm === 'paused');
+    target.switchTo('Production Mac');
+
+    expect(lights(await paused)).toEqual(expect.objectContaining({ arm: 'paused', pause: 'switched', movedTo: 'Production Mac' }));
+  });
+
+  it('pauses a target a Fade out paused, and one paused by hand, as switched, and leaves a disarmed one disarmed', async () => {
+    const { target, producer, leader } = await switchRig();
+    await sendThen(producer, { kind: 'arm', target: 'eos' }, row('online', 'armed'));
+    const faded = next(producer, (snapshot) => lights(snapshot)?.pause === 'fade-out');
+    leader.send({ kind: 'fade-out' });
+    await faded;
+
+    const fromFade = next(producer, (snapshot) => lights(snapshot)?.pause === 'switched');
+    target.switchTo('Production Mac');
+    expect(lights(await fromFade)).toEqual(expect.objectContaining({ arm: 'paused', pause: 'switched', movedTo: 'Production Mac' }));
+
+    await sendThen(producer, { kind: 'arm', target: 'eos' }, row('online', 'armed'));
+    const byHand = next(producer, (snapshot) => lights(snapshot)?.pause === 'by-hand');
+    target.changeByHand();
+    await byHand;
+    const fromHand = next(producer, (snapshot) => lights(snapshot)?.pause === 'switched');
+    target.switchTo('iMac');
+    expect(lights(await fromHand)).toEqual(expect.objectContaining({ arm: 'paused', pause: 'switched', movedTo: 'iMac' }));
+
+    await sendThen(producer, { kind: 'disarm', target: 'eos' }, row('online', 'disarmed'));
+    const before = producer.received.length;
+    target.switchTo('Production Mac');
+    await producer.flush();
+    expect(producer.received.slice(before).map(lights)).not.toContainEqual(expect.objectContaining({ pause: 'switched' }));
+    expect(lights(producer.received.at(-1)!)).toEqual(expect.objectContaining({ arm: 'disarmed', pause: null, movedTo: null }));
+  });
+
+  it('keeps the target paused through the next Count Off, and a change by hand, until the producer arms it', async () => {
+    const { target, producer } = await switchRig();
+    await sendThen(producer, { kind: 'arm', target: 'eos' }, row('online', 'armed'));
+    const paused = next(producer, (snapshot) => lights(snapshot)?.pause === 'switched');
+    target.switchTo('Production Mac');
+    await paused;
+    const handed = target.cues.length;
+
+    // Through song 1's End into song 2's Count Off at 40, which arms a faded target again.
+    rig!.live.advance(14 * 500);
+    await producer.snapshot((snapshot) => (snapshot.position ?? 0) >= 26);
+    rig!.live.advance(15 * 500);
+    await producer.snapshot((snapshot) => (snapshot.position ?? 0) > 40);
+    target.changeByHand();
+    await producer.flush();
+
+    expect(lights(producer.received.at(-1)!)).toEqual(expect.objectContaining({ arm: 'paused', pause: 'switched', movedTo: 'Production Mac' }));
+    expect(target.cues.slice(handed)).toEqual([]);
+
+    const armed = await sendThen(producer, { kind: 'arm', target: 'eos' }, row('online', 'armed'));
+    expect(lights(armed)).toEqual(expect.objectContaining({ arm: 'armed', pause: null, movedTo: null }));
+  });
 });

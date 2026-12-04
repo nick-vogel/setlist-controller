@@ -177,9 +177,11 @@ export type Snapshot = PlaybackState & {
 export type ArmState = 'disarmed' | 'armed' | 'paused';
 
 // Why a target is paused: someone changed it by hand at the target itself, the leader's Fade out
-// paused it, since it follows the track timing, or the producer's press moved it onto something that is
-// no song of the set, such as ProPresenter's Next slide into Facetime, so no cue lands there.
-export type PauseReason = 'by-hand' | 'fade-out' | 'moved';
+// paused it, since it follows the track timing, the producer's press moved it onto something that is
+// no song of the set, such as ProPresenter's Next slide into Facetime, so no cue lands there, or the
+// producer's pick moved it to another device of its own, such as the lights to another Mac, whose
+// show nobody has checked yet, so it follows nothing until the producer arms it.
+export type PauseReason = 'by-hand' | 'fade-out' | 'moved' | 'switched';
 
 // One of a target's own manual buttons, which the producer presses on the target's row, such as
 // ProPresenter's "Clear slides". The target declares them; the page draws them from the snapshot.
@@ -207,6 +209,10 @@ export type ConnectionPick = {
   // What the producer can pick, in the target's order.
   options: ConnectionChoice[];
   picked: ConnectionChoice | null;
+  // True for a pick that does not depend on the set, such as the lights' Mac: the producer can make it
+  // while the target is offline and while no set is known. Left out for any other pick, such as
+  // ProPresenter's playlist, which needs the target online and a set known.
+  anyTime?: boolean;
 };
 
 // One connection target on the producer's Connections panel, such as ProPresenter. Only the producer
@@ -229,7 +235,8 @@ export type Connection = {
   arm: ArmState;
   // Why the target is paused. Null unless arm is paused.
   pause: PauseReason | null;
-  // What the producer's press moved the target onto, such as "Facetime", while pause is moved. Null
+  // What the producer's press moved the target onto, such as "Facetime", while pause is moved, or the
+  // device the producer's pick moved it to, such as "Production Mac", while pause is switched. Null
   // otherwise.
   movedTo: string | null;
   // The target's last pre-service check against the set. Not checked while it is offline.

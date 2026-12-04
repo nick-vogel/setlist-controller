@@ -8,7 +8,9 @@ import { CheckResult } from './PreServiceCheck.tsx';
 // why, Arm and Disarm, Fire again, the target's own manual buttons, then the choice it asks the
 // producer to pick, such as ProPresenter's playlist, as a labelled select with a line naming the pick,
 // enabled as its buttons are and only while the server knows a set, since a pick is kept for a set:
-// with none, the line says the pick waits for the set from Live. Then under them any problem the target
+// with none, the line says the pick waits for the set from Live. A pick that does not depend on the
+// set, such as the lights' Mac, is enabled whenever the page is connected, the row offline and no set
+// known included, so the producer can move the lights off a Mac that died. Then under them any problem the target
 // reports reaching it, such as a connect that failed, online or offline, and then its pre-service
 // check. Arm is enabled while the target is disarmed or paused, Disarm while it is armed or paused.
 // Fire again and the target's own buttons are enabled while it is online, whatever its arm state,
@@ -71,7 +73,12 @@ export function ConnectionsPanel({
                   ))}
                 </span>
                 {pick && (
-                  <PickField pick={pick} enabled={connected && connection === 'online' && setKnown} setKnown={setKnown} onPick={(choice) => send({ kind: 'pick', target: name, choice })} />
+                  <PickField
+                    pick={pick}
+                    enabled={connected && (pick.anyTime === true || (connection === 'online' && setKnown))}
+                    setKnown={setKnown}
+                    onPick={(choice) => send({ kind: 'pick', target: name, choice })}
+                  />
                 )}
                 {problems.length > 0 && <ConnectionProblems problems={problems} />}
                 <CheckResult check={check} />
@@ -138,9 +145,10 @@ const latenessLine = (lead: string, last: number, median: number | null) =>
 
 // The choice the target asks the producer to make, such as its playlist: a select of what it offers,
 // on a prompt while nothing is picked, and a line naming the pick, or, while no set is known, saying
-// the pick waits for one. A pick the target no longer offers still shows as picked.
+// the pick waits for one, which a pick that does not depend on the set never says. A pick the target
+// no longer offers still shows as picked.
 function PickField({
-  pick: { label, options, picked },
+  pick: { label, options, picked, anyTime },
   enabled,
   setKnown,
   onPick,
@@ -167,17 +175,20 @@ function PickField({
           ))}
         </select>
       </label>
-      <p className="connection-picked">{!setKnown ? `No ${noun} can be picked until the set is read from Live.` : picked ? `${label}: ${picked.label}` : `No ${noun} picked`}</p>
+      <p className="connection-picked">{!setKnown && !anyTime ? `No ${noun} can be picked until the set is read from Live.` : picked ? `${label}: ${picked.label}` : `No ${noun} picked`}</p>
     </>
   );
 }
 
 // What a paused row says, by its reason: a pause by a press names what the press moved onto, such as
-// "Paused: moved to Facetime".
+// "Paused: moved to Facetime", and a pause by a pick that moved the target to another device names
+// the device and says Arm follows the set again, such as "Paused: moved to Production Mac. Arm to
+// follow the set.".
 function pausedLine(pause: PauseReason | null, movedTo: string | null): string {
   if (pause === 'by-hand') return 'Paused by hand';
   if (pause === 'fade-out') return 'Paused by Fade out';
   if (pause === 'moved') return movedTo === null ? 'Paused: moved' : `Paused: moved to ${movedTo}`;
+  if (pause === 'switched') return `${movedTo === null ? 'Paused: moved' : `Paused: moved to ${movedTo}`}. Arm to follow the set.`;
   return 'Paused';
 }
 

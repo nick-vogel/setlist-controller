@@ -99,6 +99,8 @@ export type FakeEos = {
   answered: string[];
   // How many connections it has accepted, across every listen.
   accepted(): number;
+  // How many of them are open now: one leaves the count once either side closes it.
+  open(): number;
   // Answers the reads of cue list 1 from this show from now on, in list order. Each cue's reply is
   // the recorded one with the number, the label, the link, the follow and the hang swapped. The show
   // has no current cue until one fires, so a connect before then names no active cue and the show's
@@ -845,6 +847,7 @@ export async function startFakeEos({ refusing = false }: { refusing?: boolean } 
     received,
     answered,
     accepted: () => accepted,
+    open: () => sockets.size,
     setShow(cues) {
       show = cues.map((cue) => ({ ...cue }));
       current = null;
