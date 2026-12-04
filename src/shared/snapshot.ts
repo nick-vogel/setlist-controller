@@ -116,7 +116,9 @@ export type PlaybackState = {
   // Null until Live has answered with its cue points. Kept while Live is not connected.
   set: SetList | null;
   playing: boolean;
-  // In beats. Null until Live reports it.
+  // In beats. Null until Live reports it. While Live is stopped it is the bar a seek parked the
+  // playhead on, until Play starts Live from it or a move by hand forgets it: Live plays from a beat
+  // set while stopped only once Play sends it, so the server holds it (setlist-controller#60).
   position: number | null;
   // Null before the first song, in the gap between two songs, and until the set and position are known.
   now: NowPlaying | null;

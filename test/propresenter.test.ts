@@ -6318,8 +6318,35 @@ describe('the slide timing file', () => {
       const started = next((snapshot) => snapshot.playing);
       rig!.live.setPlaying(true);
       await started;
+      await new Promise((r) => setTimeout(r, 200));
+      console.log('DBG played', JSON.stringify((await triggers()).slice(before)), JSON.stringify(rig!.live.received.filter((m) => !m.address.includes('version')).map((m) => [m.address, ...m.args]).slice(-8)), JSON.stringify(rig!.server && 0));
 
       await vi.waitFor(async () => expect((await triggers()).slice(before)).toEqual([trigger(ANCIENT_GATES, 7)]));
+    });
+
+    // A bar seek while stopped moves the playhead across sections and sends nothing, and Play from the
+    // parked bar is a start mid-section (setlist-controller#60).
+    it("sends nothing on bar seeks while stopped, and Verse 3's first slide at once on Play from a bar parked inside it", async () => {
+      const slideTiming = await timingFile(VERSE_3_PICKUP);
+      const { leader, next, triggers } = await timingRig(100, { slideTiming, leadBeats: 'default' });
+      const stopped = next((snapshot) => !snapshot.playing);
+      leader.send({ kind: 'stop' });
+      await stopped;
+
+      const inChorus = next((snapshot) => near(snapshot.position, 92));
+      leader.send({ kind: 'seek', beat: 92.6 });
+      await inChorus;
+      const inVerse3 = next((snapshot) => near(snapshot.position, 116));
+      leader.send({ kind: 'seek', beat: 115.2 });
+      await inVerse3;
+      await rig!.advanceConnected(1000);
+      expect(await triggers()).toEqual([]);
+
+      const started = next((snapshot) => snapshot.playing);
+      leader.send({ kind: 'play' });
+      await started;
+
+      await vi.waitFor(async () => expect(await triggers()).toEqual([trigger(ANCIENT_GATES, 7)]));
     });
 
     // The leader's Loop press in Chorus 1's last fraction of a beat, after Verse 3's first slide went

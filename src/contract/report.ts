@@ -1,13 +1,20 @@
 import {
   CLIP_STARTS_ON_BAR_LINE,
+  CONTINUE_IGNORES_SET,
   LOCATORS,
+  PARKED_PLAYS_FROM_BAR,
   PLAYHEAD_AFTER_STOP,
   PLAYS_FROM_LOCATOR,
   PLAYS_FROM_SET_TIME,
   PLAYS_FROM_SET_TIME_AFTER_JUMP,
   PLAYS_FROM_SET_TIME_IN_JUMP_TICK,
+  RENAME_IN_PLACE,
+  RENAME_RESTORES,
   RESUMES_AT_STOP_POINT,
   SECOND_JUMP_REPLACES,
+  SET_LEAVES_LOOP_ON,
+  SET_REPORTED,
+  START_IGNORES_SET,
   type RunRecord,
   type Value,
 } from './run.ts';
@@ -56,6 +63,17 @@ const BEHAVIOURS: { label: string; step: string; observation: string; fake: stri
   { label: 'A second quantized jump replaces a waiting one', ...SECOND_JUMP_REPLACES, fake: 'yes' },
   { label: 'A fired clip starts on the next bar line', ...CLIP_STARTS_ON_BAR_LINE, fake: 'yes' },
   { label: 'Where Live leaves the playhead after stop_playing', ...PLAYHEAD_AFTER_STOP, fake: 'at stop point' },
+  { label: 'A set current_song_time while stopped is reported at once', ...SET_REPORTED, fake: 'yes' },
+  { label: 'A set current_song_time while stopped leaves the loop on', ...SET_LEAVES_LOOP_ON, fake: 'yes' },
+  { label: 'continue_playing after a stopped set current_song_time resumes at the stop point', ...CONTINUE_IGNORES_SET, fake: 'yes' },
+  { label: 'start_playing after a stopped set current_song_time ignores the sought beat', ...START_IGNORES_SET, fake: 'yes' },
+  {
+    label: 'A jump while stopped, then in a later tick start_playing and set current_song_time together, plays from the sought bar',
+    ...PARKED_PLAYS_FROM_BAR,
+    fake: 'yes',
+  },
+  { label: 'A locator renamed with cue_point/set/name keeps its index and beat, and get/cue_points reads the new name at once', ...RENAME_IN_PLACE, fake: 'yes' },
+  { label: 'A second cue_point/set/name puts the first name back', ...RENAME_RESTORES, fake: 'yes' },
 ];
 
 export function toReport(run: RunRecord): string {

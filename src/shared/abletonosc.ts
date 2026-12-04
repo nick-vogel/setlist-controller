@@ -57,6 +57,15 @@ export const startListen = (property: ListenedProperty): OutMessage => ({
 // no reply.
 export const jump = (cue: number): OutMessage => ({ address: '/live/song/cue_point/jump', args: [{ int: cue }] });
 
+// Renames the cue point at that index, the index as int32 as jump sends it, then the name. Live renames the locator in
+// place, at the same index and beat, leaves every other locator alone, and sends no reply; a get/cue_points sent straight
+// after it reads the new name on the next tick (setlist-controller-archive#619 section 3, Live 12.4.16). Edit mode's
+// skip and restore send it (setlist-controller#61).
+export const setCuePointName = (cue: number, name: string): OutMessage => ({
+  address: '/live/song/cue_point/set/name',
+  args: [{ int: cue }, name],
+});
+
 // Live keeps two positions while stopped (setlist-controller#13, Live Lite 12.4.6). continue_playing
 // resumes from where playback last stopped, and ignores a jump or a playhead move made while stopped.
 // start_playing plays from the start marker, which a jump while stopped moves. None of the three

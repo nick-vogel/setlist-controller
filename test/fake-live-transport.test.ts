@@ -179,6 +179,7 @@ describe('the fake Live transport while stopped', () => {
     live.startPlaying();
     expect(await live.playsFrom()).toBeCloseTo(32, 3);
   });
+
   it('plays from the start marker on start_playing after a set current_song_time while stopped, not the sought beat', async () => {
     const live = await start();
     live.jump(CUE.verse);

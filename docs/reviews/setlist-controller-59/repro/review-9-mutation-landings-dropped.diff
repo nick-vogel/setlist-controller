@@ -1,0 +1,13 @@
+diff --git a/src/server/playback-controller.ts b/src/server/playback-controller.ts
+index fd2da5d..f3ab0db 100644
+--- a/src/server/playback-controller.ts
++++ b/src/server/playback-controller.ts
+@@ -490,7 +490,7 @@ export function startPlaybackController(
+       const parks = across && !playing && !stopWait && !startSent && !countIn;
+       const landings = parked?.landings ?? [];
+       jumpTo(address, section);
+-      if (parks) parked = { beat: section.time, start: section.time, landings: [...landings, section.time] };
++      if (parks) parked = { beat: section.time, start: section.time, landings: [section.time] };
+       return true;
+     }
+     // The jump to End, where the end toggle decides, waits as a jump to a section does, and replaces

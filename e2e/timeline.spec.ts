@@ -81,7 +81,8 @@ test('leader page switches between Setlist and Timeline with localStorage persis
 
   await switchToTimeline(page);
   await expect(switcher.getByRole('button', { name: 'Timeline' })).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.getByRole('button', { name: 'Pause' })).toBeVisible();
+  // Live is stopped, so the transport bar's big button is Play.
+  await expect(page.getByRole('button', { name: 'Play', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Stop at end' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Continue into next song' })).toHaveCount(0);
 
@@ -293,6 +294,8 @@ test('MD transport bar: single-tap Pause stops Live (while Setlist Stop still ho
   await switchToTimeline(page);
 
   const transport = page.getByRole('region', { name: 'Timeline transport' });
+  // Edit mode's toggle sits in the transport bar, off while Live plays (setlist-controller#61).
+  await expect(transport.getByRole('button', { name: 'Edit' })).toBeDisabled();
   await expect(page.getByRole('button', { name: 'Stop at end' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Continue into next song' })).toHaveCount(0);
 
@@ -337,7 +340,9 @@ test('MD transport bar: single-tap Pause stops Live (while Setlist Stop still ho
   await transport.getByRole('button', { name: 'Pause' }).click();
   await expect.poll(() => rig.received(STOP).length).toBe(1);
   await watcher.snapshot((snapshot) => !snapshot.playing);
-  await expect(transport.getByRole('button', { name: 'Pause' })).toBeDisabled();
+  // Stopped, Pause turns into Play.
+  await expect(transport.getByRole('button', { name: 'Play', exact: true })).toBeEnabled();
+  await expect(transport.getByRole('button', { name: 'Pause' })).toHaveCount(0);
 
   // While stopped on Song 1 Verse, Count in starts playback from the bar before the Verse, at 20 in 4/4 with Live's
   // count-in setting at None, which counts 1 bar, and highlights Verse. Beat 20 is in the Intro, so it jumps to the

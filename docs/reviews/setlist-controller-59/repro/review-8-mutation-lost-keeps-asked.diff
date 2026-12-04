@@ -1,0 +1,12 @@
+diff --git a/src/server/playback-controller.ts b/src/server/playback-controller.ts
+index c3632e7..585d0cb 100644
+--- a/src/server/playback-controller.ts
++++ b/src/server/playback-controller.ts
+@@ -1247,7 +1247,6 @@ export function startPlaybackController(
+             clearJump();
+             parked = null;
+             renameWaiting = false;
+-            askedSkip = null;
+           }
+           break;
+         case 'cue-points': {

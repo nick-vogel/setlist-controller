@@ -5,7 +5,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { toReport } from '../src/contract/report.ts';
-import { INTERRUPTED, playsFromSetTime, runContractCheck, type RunRecord } from '../src/contract/run.ts';
+import { INTERRUPTED, playsFromSetTime, RENAME_IN_PLACE, RENAME_RESTORES, runContractCheck, type RunRecord } from '../src/contract/run.ts';
 import { CUE, TEST_SET, TEST_SET_COUNT_IN, TEST_SET_LOOP, TEST_SET_SIGNATURE, TEST_SET_TEMPO, TEST_SET_TRACKS } from '../src/contract/test-set.ts';
 import { startFakeLive, type FakeLive } from '../src/fake-live/fake-live.ts';
 import type { OscMessage } from '../src/shared/osc.ts';
@@ -35,6 +35,7 @@ const GET_MUTE = '/live/track/get/mute';
 const SET_MUTE = '/live/track/set/mute';
 const FIRE = '/live/clip_slot/fire';
 const SET_TIME = '/live/song/set/current_song_time';
+const SET_NAME = '/live/song/cue_point/set/name';
 
 // The contract run against the in-process fake Live, as `main.ts run --target fake` starts it, and
 // interrupted once the fake Live has received a message that matches, by default once the run has
@@ -67,6 +68,49 @@ async function interruptedRun(
   await vi.waitFor(() => expect(live?.received.some(interruptOnce)).toBe(true), { timeout });
   return { running, interrupt: () => interrupted.abort() };
 }
+
+// The contract run against the fake Live, with atRename called as the fake Live receives the step's first rename, after
+// it records it and before it acts on it. The run has sent the rename and the locator read after it and is waiting on
+// the reply, so whatever atRename does lands between the step's two renames, with no race against the run's timers.
+async function runAtRename(atRename: (fake: FakeLive, interrupt: () => void) => void) {
+  live = await startFakeLive({
+    cuePoints: TEST_SET,
+    tempo: TEST_SET_TEMPO,
+    signature: TEST_SET_SIGNATURE,
+    loop: { on: false, ...TEST_SET_LOOP },
+    tracks: TEST_SET_TRACKS,
+    metronome: false,
+    countInDuration: TEST_SET_COUNT_IN,
+    clock: 'realtime',
+    port: 0,
+  });
+  const fake = live;
+  const interrupted = new AbortController();
+  const interrupt = () => interrupted.abort();
+  // The fake Live records each message it receives with received.push before it acts on it.
+  const record = fake.received.push.bind(fake.received);
+  let renamed = false;
+  fake.received.push = (...messages) => {
+    const count = record(...messages);
+    if (!renamed && messages.some((message) => message.address === SET_NAME)) {
+      renamed = true;
+      atRename(fake, interrupt);
+    }
+    return count;
+  };
+  const running = runContractCheck({
+    target: { kind: 'fake', host: '127.0.0.1', port: fake.port, replyPort: 0 },
+    bindHost: '127.0.0.1',
+    signal: interrupted.signal,
+  });
+  return { live: fake, running, interrupt };
+}
+
+// Matches a message of the listen step, the step after the rename step.
+const listening = (message: OscMessage) => message.address.startsWith('/live/song/start_listen/');
+
+const observation = (record: Awaited<ReturnType<typeof runContractCheck>>, key: { step: string; observation: string }) =>
+  record.steps.find((step) => step.name === key.step)?.observations[key.observation];
 
 // The test set's tracks at the volumes the fake Live starts them at.
 const START_VOLUMES = [0.75, 0.5, 1, 1];
@@ -199,6 +243,39 @@ describe('the contract check', () => {
     });
   }, 10_000);
 
+  it('records how a set current_song_time while stopped behaves, as the fake Live assumes from setlist-controller-archive#619', async () => {
+    // The parked seek step starts Live in the Chorus again once it has recorded what it saw: the third
+    // start_playing after the first set current_song_time to the sought bar, beat 24. The count-in
+    // steps before the seek steps set beat 20, so they do not count. Every seek step has recorded its
+    // own by then.
+    const { running, interrupt } = await interruptedRun(
+      (message) => {
+        const received = live?.received ?? [];
+        const firstSet = received.findIndex((candidate) => candidate.address === SET_TIME && candidate.args[0] === 24);
+        return firstSet >= 0 && message.address === START && received.slice(firstSet).filter((candidate) => candidate.address === START).length >= 3;
+      },
+      TEST_SET_TRACKS,
+      25_000,
+    );
+
+    interrupt();
+    const record = await running;
+
+    const observed = (step: string, observation: string) => record.steps.find((candidate) => candidate.name === step)?.observations[observation];
+    expect(observed('set-while-stopped', 'reports the sought beat at once')).toBe('yes');
+    expect(observed('set-while-stopped', 'leaves the loop on')).toBe('yes');
+    expect(observed('set-while-stopped', 'continue_playing resumes at the stop point')).toBe('yes');
+    expect(observed('start-after-set', 'start_playing ignores the sought beat')).toBe('yes');
+    expect(observed('parked-seek', 'plays from the sought bar')).toBe('yes');
+    // The parked seek: the jump while stopped, then the start and the set back to back.
+    const parked = live?.received.filter((message) => [JUMP, START, SET_TIME].includes(message.address)).slice(-5, -2);
+    expect(parked?.map((message) => [message.address, ...message.args])).toEqual([
+      [JUMP, 1],
+      [START],
+      [SET_TIME, 24],
+    ]);
+  }, 30_000);
+
   it("covers the fade's track messages, and leaves every volume as it found it", async () => {
     const { running, interrupt } = await interruptedRun();
 
@@ -279,6 +356,63 @@ describe('the contract check', () => {
     expect(live?.received.some((message) => message.address === START)).toBe(false);
     await vi.waitFor(() => expect(live?.mutes()).toEqual([false, false, false, false]));
     expect(live?.received.filter((message) => message.address === SET_MUTE).at(-1)?.args).toEqual([2, 0]);
+  }, 10_000);
+
+  // Edit mode's skip and restore rename a locator (setlist-controller#61): the run renames the Verse with a +SKIP and
+  // back, and reads the locators after each, as setlist-controller-archive#619 section 3 found real Live does.
+  it('records that a locator rename lands in place and a second rename restores it, and leaves the Verse as it found it', async () => {
+    const { running, interrupt } = await interruptedRun();
+
+    interrupt();
+    const record = await running;
+
+    expect(live?.received.filter((message) => message.address === SET_NAME)).toEqual([
+      { address: SET_NAME, args: [1, '1 - Verse +SKIP'], types: 'is' },
+      { address: SET_NAME, args: [1, '1 - Verse'], types: 'is' },
+    ]);
+    expect(observation(record, RENAME_IN_PLACE)).toBe('yes');
+    expect(observation(record, RENAME_RESTORES)).toBe('yes');
+    expect(live?.cuePoints()).toEqual(TEST_SET);
+    // The step runs before anything plays.
+    const addresses = live?.received.map((message) => message.address) ?? [];
+    expect(addresses.lastIndexOf(SET_NAME)).toBeLessThan(addresses.indexOf(START));
+    expect(toReport(record)).toContain('A locator renamed with cue_point/set/name keeps its index and beat');
+  }, 10_000);
+
+  it('records that a rename did not land in place when Live loses it', async () => {
+    const { running, interrupt } = await interruptedRun(listening, TEST_SET_TRACKS, 5000, { lose: SET_NAME });
+
+    interrupt();
+    const record = await running;
+
+    expect(live?.lost.map((message) => message.args)).toEqual([[1, '1 - Verse +SKIP']]);
+    expect(observation(record, RENAME_IN_PLACE)).toBe('no');
+    expect(observation(record, RENAME_RESTORES)).toBe('yes');
+  }, 10_000);
+
+  it('records that a second rename did not restore the Verse when Live loses it, and puts the name back itself', async () => {
+    const { live: fake, running, interrupt } = await runAtRename((fake) => fake.loseNext(SET_NAME));
+    await vi.waitFor(() => expect(fake.received.some(listening)).toBe(true), { timeout: 5000 });
+
+    interrupt();
+    const record = await running;
+
+    expect(fake.lost.map((message) => message.args)).toEqual([[1, '1 - Verse']]);
+    expect(observation(record, RENAME_IN_PLACE)).toBe('yes');
+    expect(observation(record, RENAME_RESTORES)).toBe('no');
+    await vi.waitFor(() => expect(fake.cuePoints()).toEqual(TEST_SET));
+  }, 10_000);
+
+  it("puts the Verse's name back when it is interrupted between the step's two renames", async () => {
+    const { live: fake, running } = await runAtRename((_fake, interrupt) => interrupt());
+
+    expect((await running).aborted).toBe(INTERRUPTED);
+    await vi.waitFor(() => expect(fake.cuePoints()).toEqual(TEST_SET));
+    // The step's own second rename never went: the run was interrupted before it, so the clean-up sent this one.
+    expect(fake.received.filter((message) => message.address === SET_NAME).map((message) => message.args)).toEqual([
+      [1, '1 - Verse +SKIP'],
+      [1, '1 - Verse'],
+    ]);
   }, 10_000);
 
   it('reads the track names the controller finds the CUES track by', async () => {

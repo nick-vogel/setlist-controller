@@ -1,0 +1,12 @@
+diff --git a/src/server/playback-controller.ts b/src/server/playback-controller.ts
+index c3632e7..c183869 100644
+--- a/src/server/playback-controller.ts
++++ b/src/server/playback-controller.ts
+@@ -1257,7 +1257,6 @@ export function startPlaybackController(
+           // loaded, a read answered while Live plays is dropped, so the set cannot change mid-song,
+           // a read sent on reconnecting included; the poll reads it again once Live stops.
+           const asked = askedSkip;
+-          askedSkip = null;
+           const at = asked && !playing ? event.cuePoints.findIndex((cuePoint) => cuePoint.name === asked.name && near(cuePoint.time, asked.time)) : -1;
+           if (asked && at >= 0) {
+             renameCuePoint(at, withSkip(asked.name, asked.skip));

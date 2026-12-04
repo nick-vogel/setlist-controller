@@ -82,8 +82,8 @@ const PLAYED_ON = 1;
 // a report Live sends between the Stop and its report of the stop moves nothing.
 export function startCues(onCue: (cue: Cue) => void, onMove: OnMove = () => {}): Cues {
   let last: PlaybackState | null = null;
-  // The song of the last Play from start, until its landing uses it, or a jump, Next, Previous, Stop,
-  // a Play the controller takes, or another Play from start replaces it.
+  // The song of the last Play from start, until its landing uses it, or a jump, Next, Previous, a
+  // seek, Stop, a Play the controller takes, or another Play from start replaces it.
   let startedSong: number | null = null;
   // A waiting jump whose target playback entered before Live made the jump, as a section on a pickup
   // or a late tap does. That entry was the jump's one cue, so Live's move back to the target's start
@@ -265,6 +265,12 @@ export function startCues(onCue: (cue: Cue) => void, onMove: OnMove = () => {}):
         // As the controller judges it: only while Live is connected and stopped, with no start sent
         // that Live has not reported, a count-in's included.
         case 'play':
+          if (!last || last.live !== 'connected' || last.playing || last.countIn || last.starting) break;
+          startedSong = null;
+          break;
+        // As the controller judges a seek: only while Live is connected and stopped, with no start sent
+        // that Live has not reported and no count-in held.
+        case 'seek':
           if (!last || last.live !== 'connected' || last.playing || last.countIn || last.starting) break;
           startedSong = null;
           break;

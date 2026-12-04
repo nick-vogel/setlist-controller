@@ -390,12 +390,12 @@ describe('Safe Mode UI and Timeline Pause guard', () => {
   });
 
   it('renders Timeline Pause with one-second hold chrome when Safe Mode is on, and single-tap when Safe Mode is off', () => {
-    const holdMarkup = renderToStaticMarkup(createElement(TimelinePauseButton, { available: true, safeMode: true, send: () => {} }));
+    const holdMarkup = renderToStaticMarkup(createElement(TimelinePauseButton, { available: true, playing: true, countIn: false, starting: false, safeMode: true, send: () => {} }));
     expect(holdMarkup).toContain('Hold to pause');
     expect(holdMarkup).toContain('stop-fill');
     expect(holdMarkup).toContain('hold-required');
 
-    const tapMarkup = renderToStaticMarkup(createElement(TimelinePauseButton, { available: true, safeMode: false, send: () => {} }));
+    const tapMarkup = renderToStaticMarkup(createElement(TimelinePauseButton, { available: true, playing: true, countIn: false, starting: false, safeMode: false, send: () => {} }));
     expect(tapMarkup).not.toContain('Hold to pause');
     expect(tapMarkup).not.toContain('stop-fill');
 

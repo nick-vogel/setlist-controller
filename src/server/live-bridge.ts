@@ -67,6 +67,9 @@ export type LiveBridge = {
   // Jumps to the cue point at that index in the list Live reports. Live makes the jump on the next
   // bar line while playing and at once while stopped, and sends no reply.
   jump(cue: number): void;
+  // Renames the cue point at that index in the list Live reports. Live renames it in place and sends no reply; a cue
+  // point read after it reads the new name (abletonosc.ts setCuePointName).
+  renameCuePoint(cue: number, name: string): void;
   // Resumes from where playback last stopped, and ignores a jump or a playhead move made while
   // stopped. Does nothing while playing.
   continuePlaying(): void;
@@ -214,6 +217,7 @@ export function startLiveBridge({ sendPort, receivePort, clock, onLiveEvent }: L
         receivePort: socket.address().port,
         requestCuePoints: () => send(abletonosc.getCuePoints()),
         jump: (cue) => send(abletonosc.jump(cue)),
+        renameCuePoint: (cue, name) => send(abletonosc.setCuePointName(cue, name)),
         continuePlaying: () => send(abletonosc.continuePlaying()),
         startPlaying: () => send(abletonosc.startPlaying()),
         stopPlaying: () => send(abletonosc.stopPlaying()),
