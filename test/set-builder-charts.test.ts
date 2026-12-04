@@ -1,4 +1,3 @@
-import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { chmod, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -8,6 +7,7 @@ import { parseSetManifest, SET_MANIFEST_FILE, type ManifestSong, type SetCharts,
 import { readSetup, startRig, type Rig } from './harness.ts';
 import { madeUpChart, readFixtures, requestKey, startPlanningCenter, type PlanningCenter } from './planning-center-fake.ts';
 import { addPad, addPadTrack, copySongAs, createWorkspace, GOODNESS, GRACE, GREAT_ARE, noTemplateLine, projectFolder, REPO_ROOT, removeWorkspaces, setPath, type Workspace } from './set-builder-harness.ts';
+import { spawnScript } from './package-script.ts';
 
 // `pnpm build-set` and the set manifest: a --plan build pulls each song's chart from its arrangement in Planning Center,
 // every build writes the manifest the server reads, and --plan --list warns for a song with no chart text or no chords.
@@ -48,15 +48,15 @@ async function tokenFile(workspace: Workspace): Promise<string> {
   return file;
 }
 
-// The command as the operator runs it, through the package.json script, from `cwd`, against the fake and the workspace's
-// token file, with any other environment `env` gives.
+// The command as the operator runs it, as pnpm runs the package.json script from `cwd` (test/package-script.ts),
+// against the fake and the workspace's token file, with any other environment `env` gives.
 function run(
   args: string[],
   fake: PlanningCenter,
   token: string,
   { cwd = REPO_ROOT, env = {} }: { cwd?: string; env?: Record<string, string> } = {},
 ): Promise<{ code: number | null; stdout: string; stderr: string }> {
-  const child = spawn('pnpm', ['--silent', 'build-set', ...args], { cwd, env: { ...process.env, PCO_API_BASE: fake.base, PCO_ENV: token, ...env } });
+  const child = spawnScript('build-set', args, { cwd, env: { ...process.env, PCO_API_BASE: fake.base, PCO_ENV: token, ...env } });
   return new Promise((resolve, reject) => {
     let stdout = '';
     let stderr = '';

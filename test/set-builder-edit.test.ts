@@ -49,6 +49,7 @@ import {
   writeConnectionsConfig,
   type Workspace,
 } from './set-builder-harness.ts';
+import { spawnScript } from './package-script.ts';
 
 const fakes: { close(): Promise<void> }[] = [];
 let rig: Rig | undefined;
@@ -64,8 +65,9 @@ function run(args: string[], env: NodeJS.ProcessEnv = {}): Promise<{ code: numbe
   return output(spawn(process.execPath, ['src/set-builder/main.ts', ...args], { cwd: REPO_ROOT, env: { ...process.env, ...env } }));
 }
 
-function runViaPnpm(args: string[], env: NodeJS.ProcessEnv = {}): Promise<{ code: number | null; stdout: string; stderr: string }> {
-  return output(spawn('pnpm', ['--silent', 'build-set', ...args], { cwd: REPO_ROOT, env: { ...process.env, ...env } }));
+// The command as `pnpm build-set` runs it (test/package-script.ts).
+function runScript(args: string[], env: NodeJS.ProcessEnv = {}): Promise<{ code: number | null; stdout: string; stderr: string }> {
+  return output(spawnScript('build-set', args, { env: { ...process.env, ...env } }));
 }
 
 function output(child: ChildProcessWithoutNullStreams): Promise<{ code: number | null; stdout: string; stderr: string }> {
@@ -204,7 +206,7 @@ describe('set-recipe.json generation', { timeout: 30_000 }, () => {
     await addPadTrack(workspace);
     await addPad(workspace, 'A', 120);
 
-    const built = await runViaPnpm(['grace', 'goodness', '--pad', '1', '--date', DATE, ...buildPaths(workspace)]);
+    const built = await runScript(['grace', 'goodness', '--pad', '1', '--date', DATE, ...buildPaths(workspace)]);
 
     expect(built.stderr).toBe('');
     expect(built.code).toBe(0);

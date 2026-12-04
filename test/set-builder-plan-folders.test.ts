@@ -1,9 +1,9 @@
-import { spawn } from 'node:child_process';
 import { chmod, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { readFixtures, requestKey, startPlanningCenter, type PlanningCenter } from './planning-center-fake.ts';
-import { copySongAs, createWorkspace, GOODNESS, GRACE, GREAT_ARE, REPO_ROOT, removeWorkspaces, snapshotFolder, type Workspace } from './set-builder-harness.ts';
+import { copySongAs, createWorkspace, GOODNESS, GRACE, GREAT_ARE, removeWorkspaces, snapshotFolder, type Workspace } from './set-builder-harness.ts';
+import { spawnScript } from './package-script.ts';
 
 // `pnpm build-set --plan` when the plan and the library disagree: each plan song's folder is found by its title and the
 // plan's key, and every song that has no one folder is reported before the command exits 1, with nothing built. Every
@@ -34,9 +34,10 @@ async function tokenFile(workspace: Workspace): Promise<string> {
   return file;
 }
 
-// The command as the operator runs it, through the package.json script, against the fake and the workspace's token file.
+// The command as the operator runs it, as pnpm runs the package.json script (test/package-script.ts), against the
+// fake and the workspace's token file.
 function run(args: string[], fake: PlanningCenter, token: string): Promise<{ code: number | null; stdout: string; stderr: string }> {
-  const child = spawn('pnpm', ['--silent', 'build-set', ...args], { cwd: REPO_ROOT, env: { ...process.env, PCO_API_BASE: fake.base, PCO_ENV: token } });
+  const child = spawnScript('build-set', args, { env: { ...process.env, PCO_API_BASE: fake.base, PCO_ENV: token } });
   return new Promise((resolve, reject) => {
     let stdout = '';
     let stderr = '';

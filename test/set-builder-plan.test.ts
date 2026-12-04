@@ -1,4 +1,3 @@
-import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { chmod, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { createServer, type ServerResponse } from 'node:http';
@@ -19,12 +18,12 @@ import {
   projectFolder,
   readSet,
   readSetXml,
-  REPO_ROOT,
   removeWorkspaces,
   setPath,
   snapshotFolder,
   type Workspace,
 } from './set-builder-harness.ts';
+import { spawnScript } from './package-script.ts';
 
 // `pnpm build-set --plan`: the set built from the week's plan in Planning Center. Every test here points the command at
 // the fake Planning Center by PCO_API_BASE and at a token file in its workspace by PCO_ENV, so none reaches the real API
@@ -84,9 +83,10 @@ async function tokenFile(workspace: Workspace, mode = 0o600): Promise<string> {
   return file;
 }
 
-// The command as the operator runs it, through the package.json script, against the fake and the workspace's token file.
+// The command as the operator runs it, as pnpm runs the package.json script (test/package-script.ts), against the
+// fake and the workspace's token file.
 function run(args: string[], fake: PlanningCenter, token: string, env: Record<string, string> = {}): Promise<{ code: number | null; stdout: string; stderr: string }> {
-  const child = spawn('pnpm', ['--silent', 'build-set', ...args], { cwd: REPO_ROOT, env: { ...process.env, PCO_API_BASE: fake.base, PCO_ENV: token, ...env } });
+  const child = spawnScript('build-set', args, { env: { ...process.env, PCO_API_BASE: fake.base, PCO_ENV: token, ...env } });
   return new Promise((resolve, reject) => {
     let stdout = '';
     let stderr = '';

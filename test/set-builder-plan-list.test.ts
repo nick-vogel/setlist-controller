@@ -1,4 +1,3 @@
-import { spawn } from 'node:child_process';
 import { access, chmod, copyFile, mkdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -13,7 +12,6 @@ import {
   GRACE,
   GREAT_ARE,
   libraryFile,
-  REPO_ROOT,
   removeLocator,
   noTemplateLine,
   removeWorkspaces,
@@ -21,6 +19,7 @@ import {
   snapshotFolder,
   type Workspace,
 } from './set-builder-harness.ts';
+import { spawnScript } from './package-script.ts';
 
 // `pnpm build-set --plan --list`, what the plan resolves to, with nothing written, and the tempo and meter warnings the
 // list and the build's summary give when the plan and a song disagree. Every test points the command at the fake
@@ -76,10 +75,10 @@ async function tokenFile(workspace: Workspace): Promise<string> {
   return file;
 }
 
-// The command as the operator runs it, through the package.json script, against the fake and the workspace's token file,
-// with any other environment `env` gives.
+// The command as the operator runs it, as pnpm runs the package.json script (test/package-script.ts), against the
+// fake and the workspace's token file, with any other environment `env` gives.
 function run(args: string[], fake: PlanningCenter, token: string, env: Record<string, string> = {}): Promise<{ code: number | null; stdout: string; stderr: string }> {
-  const child = spawn('pnpm', ['--silent', 'build-set', ...args], { cwd: REPO_ROOT, env: { ...process.env, PCO_API_BASE: fake.base, PCO_ENV: token, ...env } });
+  const child = spawnScript('build-set', args, { env: { ...process.env, PCO_API_BASE: fake.base, PCO_ENV: token, ...env } });
   return new Promise((resolve, reject) => {
     let stdout = '';
     let stderr = '';

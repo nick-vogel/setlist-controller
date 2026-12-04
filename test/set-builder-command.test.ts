@@ -29,14 +29,15 @@ import {
   value,
   type Workspace,
 } from './set-builder-harness.ts';
+import { spawnScript } from './package-script.ts';
 
 afterEach(removeWorkspaces);
 
-// The command as the operator runs it, through the package.json script, with pnpm's own output silenced.
+// The command as the operator runs it, as pnpm runs the package.json script (test/package-script.ts).
 // Every path flag points into the test's workspace: the command's defaults write to ~/Music. `env` is added to the
 // environment the command runs in.
 function run(args: string[], cwd = REPO_ROOT, env: NodeJS.ProcessEnv = {}): Promise<{ code: number | null; stdout: string; stderr: string }> {
-  return output(spawn('pnpm', ['--silent', 'build-set', ...args], { cwd, env: { ...process.env, ...env } }));
+  return output(spawnScript('build-set', args, { cwd, env: { ...process.env, ...env } }));
 }
 
 function output(child: ChildProcessWithoutNullStreams): Promise<{ code: number | null; stdout: string; stderr: string }> {

@@ -18,6 +18,7 @@ import {
   snapshotFolder,
   type Workspace,
 } from './set-builder-harness.ts';
+import { spawnScript } from './package-script.ts';
 
 // The weekly show file a build makes (setlist-controller#499): a copy of the newest template show file in the show
 // folder, named for the date of the set. Every test runs the command as the operator runs it and reads what it prints
@@ -38,9 +39,9 @@ afterEach(async () => {
 
 type Result = { code: number | null; stdout: string; stderr: string };
 
-// The command through the package.json script, with pnpm's own output silenced. `env` is added to its environment.
+// The command as pnpm runs the package.json script (test/package-script.ts). `env` is added to its environment.
 function run(args: string[], env: NodeJS.ProcessEnv = {}): Promise<Result> {
-  return output(spawn('pnpm', ['--silent', 'build-set', ...args], { cwd: REPO_ROOT, env: { ...process.env, ...env } }));
+  return output(spawnScript('build-set', args, { env: { ...process.env, ...env } }));
 }
 
 function output(child: ChildProcessWithoutNullStreams): Promise<Result> {

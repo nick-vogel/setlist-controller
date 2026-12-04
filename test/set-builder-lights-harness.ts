@@ -1,4 +1,4 @@
-import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
+import type { ChildProcessWithoutNullStreams } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { cp, mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -22,6 +22,7 @@ import {
   writeConnectionsConfig,
   type Workspace,
 } from './set-builder-harness.ts';
+import { spawnScript } from './package-script.ts';
 
 // The lights mode of the set builder, `pnpm build-set --lights` (setlist-controller#500, setlist-controller#501): for the
 // set built for a date, it labels each song cue of the weekly show file open in Eos with its song's title, gives the
@@ -206,16 +207,15 @@ export function problemLine(result: Result): string {
 
 export type Result = { code: number | null; stdout: string; stderr: string };
 
-// The command the package.json script runs, started with node itself, since pnpm adds a few tenths of a second to each
-// start (setlist-controller#227). `env` is added to its environment. HOME is the workspace, so a default the command
-// took from the home folder would be a path in the workspace too.
+// The command as pnpm runs the package.json script (test/package-script.ts). `env` is added to its environment. HOME is
+// the workspace, so a default the command took from the home folder would be a path in the workspace too.
 // EOS_SETTLE_MS is 0: the mode waits a second after each Go To Cue for the real Eos, and the fake answers at once.
 // EOS_KEY_GAP_MS is 0: a save waits half a second between its key messages for the real Eos, and the fake takes them at
 // once.
 // PROPRESENTER_AGAIN_MS is 0: the mode waits a second before it asks ProPresenter for a picture again, and the fake
 // gives the next answer at once.
 export function run(args: string[], env: NodeJS.ProcessEnv = {}): Promise<Result> {
-  return output(spawn(process.execPath, [join(REPO_ROOT, 'src/set-builder/main.ts'), ...args], { cwd: REPO_ROOT, env: { ...process.env, HOME: shared.dir, EOS_SETTLE_MS: '0', EOS_KEY_GAP_MS: '0', PROPRESENTER_AGAIN_MS: '0', ...env } }));
+  return output(spawnScript('build-set', args, { env: { ...process.env, HOME: shared.dir, EOS_SETTLE_MS: '0', EOS_KEY_GAP_MS: '0', PROPRESENTER_AGAIN_MS: '0', ...env } }));
 }
 
 export function output(child: ChildProcessWithoutNullStreams): Promise<Result> {

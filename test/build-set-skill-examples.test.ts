@@ -1,4 +1,3 @@
-import { spawn } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
@@ -6,6 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { words } from './build-set-traces.ts';
 import { requestKey, startPlanningCenter, type PlanningCenter } from './planning-center-fake.ts';
 import { FIXTURE_TEMPLATE, REPO_ROOT } from './set-builder-harness.ts';
+import { spawnScript } from './package-script.ts';
 
 // The build-set skill's worked examples, run through the command's own flag rules. The examples in
 // .claude/skills/build-set/SKILL.md hold exact `pnpm build-set` commands, a copy of the command's flag grammar that
@@ -95,10 +95,10 @@ function readExamples(text: string): Examples {
   return { listing, library, commands, unfenced, planListing: { line: plan.line, lines: plan.lines, padLine } };
 }
 
-// The command as the operator runs it, through the package.json script, with pnpm's own output silenced. `env` is added
-// to the environment it runs in.
+// The command as the operator runs it, as pnpm runs the package.json script (test/package-script.ts). `env` is added to
+// the environment it runs in.
 function run(args: string[], env: NodeJS.ProcessEnv): Promise<{ code: number | null; stdout: string; stderr: string }> {
-  const child = spawn('pnpm', ['--silent', 'build-set', ...args], { cwd: REPO_ROOT, env: { ...process.env, ...env } });
+  const child = spawnScript('build-set', args, { env: { ...process.env, ...env } });
   return new Promise((resolve, reject) => {
     let stdout = '';
     let stderr = '';

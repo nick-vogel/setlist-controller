@@ -1,4 +1,3 @@
-import { spawn } from 'node:child_process';
 import { chmod, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -14,12 +13,12 @@ import {
   GRACE,
   GREAT_ARE,
   libraryFile,
-  REPO_ROOT,
   removeWorkspaces,
   setSongVersion,
   snapshotFolder,
   type Workspace,
 } from './set-builder-harness.ts';
+import { spawnScript } from './package-script.ts';
 
 // The chart skeleton: each song's locator names, each once in first-played order, as the headings Nick pastes into the
 // song's chord chart in Planning Center.
@@ -80,11 +79,11 @@ describe('the skeleton as printed', { timeout: 30_000 }, () => {
   });
 });
 
-// The command, `pnpm build-set --skeleton` and `pnpm build-set --plan --skeleton`, as Nick runs it, through the package.json
-// script with pnpm's own output silenced. HOME is the test's workspace, so the command's default library and output root,
-// under ~/Music, are inside it too, and `--library` points at the workspace's copy of the fixture library. The plan runs
-// read the fake Planning Center by PCO_API_BASE with a token file in the workspace by PCO_ENV, so none reaches the real
-// API or reads the real token.
+// The command, `pnpm build-set --skeleton` and `pnpm build-set --plan --skeleton`, as Nick runs it, as pnpm runs the
+// package.json script (test/package-script.ts). HOME is the test's workspace, so the command's default library and
+// output root, under ~/Music, are inside it too, and `--library` points at the workspace's copy of the fixture library.
+// The plan runs read the fake Planning Center by PCO_API_BASE with a token file in the workspace by PCO_ENV, so none
+// reaches the real API or reads the real token.
 
 const CLIENT_ID = 'fake-client-id-3f9a';
 const SECRET = 'fake-secret-b71c';
@@ -115,7 +114,7 @@ afterEach(async () => {
 });
 
 function run(args: string[], workspace: Workspace, env: Record<string, string> = {}): Promise<{ code: number | null; stdout: string; stderr: string }> {
-  const child = spawn('pnpm', ['--silent', 'build-set', ...args], { cwd: REPO_ROOT, env: { ...process.env, HOME: workspace.dir, ...env } });
+  const child = spawnScript('build-set', args, { env: { ...process.env, HOME: workspace.dir, ...env } });
   return new Promise((resolve, reject) => {
     let stdout = '';
     let stderr = '';
