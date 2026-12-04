@@ -10,9 +10,6 @@ import { decode, encode, type OscMessage, type OscOutArgument } from '../shared/
 // answers, and how, is as recorded on Eos 3.3.10 (test/fixtures/eos/README.md, "The lights step on the church show,
 // 2026-11-12" and "A song cue with a follow or a hang, 2026-11-13").
 
-// Eos's OSC TCP port when the connections config leaves it out, as the server takes it.
-export const EOS_PORT = 3032;
-
 export type EosAddress = { host: string; port: number };
 
 // How long the mode waits: for Eos's command line after the connect and for the answer to each read and each command

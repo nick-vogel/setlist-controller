@@ -16,6 +16,9 @@ import type { Target, TargetReport } from './target.ts';
 //
 //   { "targets": { "eos": { "host": "192.168.10.50", "cueList": 1 } } }
 //
+// The section is read as a list of Macs that run Eos, each with a name, an address and a port, and
+// the cue list. The "host" form, with its section-level "port", is a list of one Mac with no name.
+//
 // Its target pauses on a Fade out, and on a cue fired at the console: a fire event that answers
 // none of its own commands, is not the cue the live cue's follow or hang fires next, and is not the
 // second fire event Eos sends, within the window, of a cue they fired by number as the live cue's
@@ -43,9 +46,9 @@ export function eosKind({ clock = realClock }: { clock?: Pick<Clock, 'every' | '
   return {
     label: LABEL,
     create(section) {
-      const problems = sectionProblems(section);
-      if (problems.length > 0) return { problems };
-      return { target: eosTarget(clock, { host: section.host as string, port: (section.port as number | undefined) ?? DEFAULT_PORT, cueList: section.cueList as number }) };
+      const read = readEosSection(section);
+      if ('problems' in read) return read;
+      return { target: eosTarget(clock, read) };
     },
   };
 }
@@ -65,7 +68,21 @@ function sectionProblems(section: Record<string, unknown>): string[] {
   return problems;
 }
 
-type Settings = { host: string; port: number; cueList: number };
+// One Mac that runs Eos: its name, null for the one Mac of the "host" form, and its address and OSC
+// TCP port.
+export type EosMac = { name: string | null; host: string; port: number };
+
+// The lights' section as read: the Macs, in the file's order, never none, and the cue list the
+// lights follow.
+export type EosSettings = { macs: [EosMac, ...EosMac[]]; cueList: number };
+
+// The lights' section read as a list of Macs, or its problems. The "host" form is a list of one Mac
+// with no name, at the section's "port", 3032 when it is left out.
+export function readEosSection(section: Record<string, unknown>): EosSettings | { problems: string[] } {
+  const problems = sectionProblems(section);
+  if (problems.length > 0) return { problems };
+  return { macs: [{ name: null, host: section.host as string, port: (section.port as number | undefined) ?? DEFAULT_PORT }], cueList: section.cueList as number };
+}
 
 // How long after a connect that failed, or a connection that closed, the lights connect again. A
 // refused connect fails in milliseconds, so the pause bounds the retries, not the wait.
@@ -166,7 +183,9 @@ type Read = { done: Promise<boolean>; count: number | null; answered: Set<number
 // after each.
 type Own = { cue: string; handed: Cue } | 'go' | 'back';
 
-function eosTarget(clock: Pick<Clock, 'every' | 'now'>, { host, port, cueList }: Settings): Target {
+function eosTarget(clock: Pick<Clock, 'every' | 'now'>, { macs, cueList }: EosSettings): Target {
+  // The Mac the lights follow, and connect, ping and reconnect to.
+  const [{ host, port }] = macs;
   // The open connection, once Eos first answers on it, until it closes.
   let online: Socket | null = null;
   // The connection connecting or open, if any, and set by stop.
