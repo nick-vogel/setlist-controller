@@ -164,7 +164,7 @@ function mainTrackVolume(root: Awaited<ReturnType<typeof readSet>>): string {
 }
 
 // Each test here spawns pnpm build-set, which a loaded CI runner can take past vitest's 5 s default, so every describe
-// gives its tests 30 s, as set-builder-lights.test.ts does. A build that hangs still fails, at 30 s.
+// gives its tests 30 s, as the set-builder-lights test files do. A build that hangs still fails, at 30 s.
 describe('set-recipe.json generation', { timeout: 30_000 }, () => {
   it('saves a valid set-recipe.json beside the built .als for programmatic buildSet calls', async () => {
     const workspace = await createWorkspace();

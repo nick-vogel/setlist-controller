@@ -162,7 +162,7 @@ const ORDER_WARNINGS = [
 const withoutOrder = (stdout: string) => stdout.split('\n').filter((line) => !line.startsWith('   Order: ') && !ORDER_WARNINGS.includes(line));
 
 // Each test here spawns pnpm build-set, which a loaded CI runner can take past vitest's 5 s default, so every describe
-// gives its tests 30 s, as set-builder-lights.test.ts does. A build that hangs still fails, at 30 s.
+// gives its tests 30 s, as the set-builder-lights test files do. A build that hangs still fails, at 30 s.
 describe('pnpm build-set --plan, tempo and meter warnings in the summary', { timeout: 30_000 }, () => {
   it('warns that WELCOME HOME is planned at another BPM than its folder and Yes And Amen in another meter than its song, after the song lines, and builds, exit 0', async () => {
     const workspace = await phase0Workspace();

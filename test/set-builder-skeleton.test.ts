@@ -25,7 +25,7 @@ import {
 // song's chord chart in Planning Center.
 
 // Each test here spawns pnpm build-set, which a loaded CI runner can take past vitest's 5 s default, so every describe
-// gives its tests 30 s, as set-builder-lights.test.ts does. A build that hangs still fails, at 30 s.
+// gives its tests 30 s, as the set-builder-lights test files do. A build that hangs still fails, at 30 s.
 describe('the chart skeleton of a song', { timeout: 30_000 }, () => {
   it('gives each locator name the heading rule reads once, in first-played order, in upper case', () => {
     const names = ['Count Off', 'Intro', 'Verse 1', 'Chorus', 'Intro', 'Verse 2', 'Chorus', 'Bridge', 'Bridge', 'Chorus', 'Ending', ' '];

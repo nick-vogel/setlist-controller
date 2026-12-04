@@ -111,7 +111,7 @@ async function newWeekly(workspace: Workspace, before: string[]): Promise<{ name
 }
 
 // Each test here spawns pnpm build-set, which a loaded CI runner can take past vitest's 5 s default, so every describe
-// gives its tests 30 s, as set-builder-lights.test.ts does. A build that hangs still fails, at 30 s.
+// gives its tests 30 s, as the set-builder-lights test files do. A build that hangs still fails, at 30 s.
 describe('pnpm build-set, the weekly show file', { timeout: 30_000 }, () => {
   it('copies the template show file to a weekly show file named for the date of the set and the time of the copy, and names it and the three steps to open it after the set path', async () => {
     const workspace = await createWorkspace();

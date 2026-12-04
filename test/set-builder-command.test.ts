@@ -68,7 +68,7 @@ function utcDay(date: string): number {
 }
 
 // Each test here spawns pnpm build-set, which a loaded CI runner can take past vitest's 5 s default, so every describe
-// gives its tests 30 s, as set-builder-lights.test.ts does. A build that hangs still fails, at 30 s.
+// gives its tests 30 s, as the set-builder-lights test files do. A build that hangs still fails, at 30 s.
 describe('pnpm build-set', { timeout: 30_000 }, () => {
   it('builds the song a short name names into <output root>/<date> Sunday and prints the summary, the set path last, then the line of the lights step', async () => {
     const workspace = await createWorkspace();

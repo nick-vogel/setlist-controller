@@ -141,7 +141,7 @@ const PHASE_0_SONGS = [
 ];
 
 // Each test here spawns pnpm build-set, which a loaded CI runner can take past vitest's 5 s default, so every describe
-// gives its tests 30 s, as set-builder-lights.test.ts does. A build that hangs still fails, at 30 s.
+// gives its tests 30 s, as the set-builder-lights test files do. A build that hangs still fails, at 30 s.
 describe('pnpm build-set --plan and the set manifest', { timeout: 30_000 }, () => {
   it("writes each song's title, stems key, starting meter, and its arrangement's chart key and chart text, in set order", async () => {
     const workspace = await phase0Workspace();
