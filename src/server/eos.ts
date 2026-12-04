@@ -6,6 +6,7 @@ import { songTitle, type SetList, type Song } from '../shared/snapshot.ts';
 import { realClock, type Clock } from './clock.ts';
 import type { TargetKind } from './connections-config.ts';
 import type { Cue } from './cues.ts';
+import { lightsPicksStore, type LightsPicksStore } from './lights-picks.ts';
 import { frame, packetReader } from './osc-tcp.ts';
 import type { Target, TargetReport } from './target.ts';
 
@@ -48,6 +49,15 @@ import type { Target, TargetReport } from './target.ts';
 // set their last check held is kept. A pick of the Mac they follow changes nothing. With one Mac, or
 // the flag off, the row offers no pick.
 //
+// Given a store (`statePath`, lights-picks.ts), the pick survives a restart: each pick of another
+// Mac is kept by its name, per connections config file, so the dev and production configs keep
+// picks of their own, and at start the lights follow the kept Mac when its name is in the "hosts"
+// list by the shared name rule, and the first Mac otherwise. A start on the kept Mac is not a move:
+// it does not pause the lights. A missing, unreadable or malformed store, or a failed write, is no
+// pick, logged, and never stops the server. With one Mac, or the flag off, the lights neither read
+// nor write the store, so a kept pick is ignored. With no store, as in the set build, nothing is
+// kept.
+//
 // Its target pauses on a Fade out, and on a cue fired at the console: a fire event that answers
 // none of its own commands, is not the cue the live cue's follow or hang fires next, and is not the
 // second fire event Eos sends, within the window, of a cue they fired by number as the live cue's
@@ -71,17 +81,19 @@ import type { Target, TargetReport } from './target.ts';
 // cue recorded, moved or deleted at the console needs no Refresh. It is online only while Eos
 // answers: a connect with no answer within a few seconds, a connection that goes silent, a refused
 // connect and a closed connection each show offline with the reason on the row.
-export function eosKind({ clock = realClock }: { clock?: Pick<Clock, 'every' | 'now'> } = {}): TargetKind {
+export function eosKind({ clock = realClock, statePath }: { clock?: Pick<Clock, 'every' | 'now'>; statePath?: string } = {}): TargetKind {
   return {
     label: LABEL,
-    create(section, flags) {
+    create(section, flags, place) {
       const read = readEosSection(section);
       if ('problems' in read) return read;
       // The Mac the lights follow is named on the row only with the failover flag on, and only when
       // it has a name, so the "host" form shows none either way; the row offers the Macs as a pick
       // only with the flag on, too.
       const failover = flags?.read('release_lights_failover') ?? false;
-      return { target: eosTarget(clock, read, failover) };
+      // The pick is kept only with a store and the config file the section came from, which keys it.
+      const keep = statePath !== undefined && place !== undefined ? { store: lightsPicksStore(statePath), configPath: place.configPath } : null;
+      return { target: eosTarget(clock, read, failover, keep) };
     },
   };
 }
@@ -260,10 +272,11 @@ type Read = { done: Promise<boolean>; count: number | null; answered: Set<number
 type Own = { cue: string; handed: Cue } | 'go' | 'back';
 
 // `failover` is the release_lights_failover flag: on, the row names the Mac the lights follow, when
-// it has a name, and offers the Macs as a pick when there are two or more.
-function eosTarget(clock: Pick<Clock, 'every' | 'now'>, { macs, cueList }: EosSettings, failover: boolean): Target {
-  // The Mac the lights follow, and connect, ping and reconnect to: the first, until the producer
-  // picks another.
+// it has a name, and offers the Macs as a pick when there are two or more. `keep` is the store the
+// pick is kept in, with the connections config file it is kept for, or null to keep none.
+function eosTarget(clock: Pick<Clock, 'every' | 'now'>, { macs, cueList }: EosSettings, failover: boolean, keep: { store: LightsPicksStore; configPath: string } | null): Target {
+  // The Mac the lights follow, and connect, ping and reconnect to: the kept Mac, or the first, until
+  // the producer picks another.
   let mac: EosMac = macs[0];
   // Whether the row offers the Macs as a pick, which the producer can move the lights with.
   const offersPick = failover && macs.length > 1;
@@ -942,8 +955,19 @@ function eosTarget(clock: Pick<Clock, 'every' | 'now'>, { macs, cueList }: EosSe
     // full yet, none is.
     acknowledges: true,
     actsOn: (cue: Cue) => cue.cause !== 'fire-again' && songCueFor(cue) !== undefined,
-    // Connecting is never awaited: a connect that hangs never holds up the server's start.
-    start(report) {
+    // Connecting is never awaited: a connect that hangs never holds up the server's start. With the
+    // pick offered and a store, the kept Mac is read first, a file read that never hangs; the lights
+    // start on it when its name is a Mac's by the name rule, and on the first Mac otherwise. A pick
+    // sent while it is read is not taken, as before start.
+    async start(report) {
+      if (offersPick && keep) {
+        await keep.store.load();
+        const kept = keep.store.get(keep.configPath);
+        const found = kept === null ? undefined : macs.find(({ name }) => name !== null && namesMatch(name, kept));
+        if (found) mac = found;
+        else if (kept !== null) console.log(`Setlist server: the lights' kept Mac "${kept}" is not in the lights' "hosts", so they start on the first Mac, ${choiceOf(macs[0]).label}`);
+        if (stopped) return;
+      }
       reporter = report;
       if (offersPick) reportPick(report);
       connect(report);
@@ -994,13 +1018,16 @@ function eosTarget(clock: Pick<Clock, 'every' | 'now'>, { macs, cueList }: EosSe
       if (id === 'back') sendOwn(`/eos/cues/${cueList}/stop`, 'back');
     },
     // The producer's pick of a Mac, offered only with the flag on and two or more Macs: a pick of
-    // another Mac moves the lights there (moveTo), and a pick of the Mac they follow, or of a name
-    // that is no Mac, changes nothing. The set is ignored, since the pick does not depend on it.
+    // another Mac moves the lights there (moveTo), then keeps it in the store, if any, unawaited, so
+    // a write that fails never holds up or undoes the move; a pick of the Mac they follow, or of a
+    // name that is no Mac, changes and keeps nothing. The set is ignored, since the pick does not
+    // depend on it.
     ...(offersPick && {
       pick(choice: string) {
         const to = macs.find((candidate) => choiceOf(candidate).id === choice);
         if (!to || to === mac || !reporter || stopped) return;
         moveTo(reporter, to);
+        if (keep && to.name !== null) void keep.store.save(keep.configPath, to.name);
       },
     }),
     // Refresh, a change of the set, coming online and a cue notify's read that finishes in full

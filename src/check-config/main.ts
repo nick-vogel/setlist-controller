@@ -34,8 +34,8 @@ const neverConnects = (): SwitcherClient => {
   return { connect: refuse, close: refuse, changeProgramInput: refuse, onConnection() {}, onGaveUp() {}, onProgram() {}, programInput: () => null, inputs: () => [], info: () => null };
 };
 
-// The ProPresenter kind keeps its picks beside the config it runs with. A folder of its own keeps the check from
-// reading or writing the real one.
+// The ProPresenter and lights kinds keep their picks beside the config they run with. A folder of its own keeps the
+// check from reading or writing the real ones; the check starts no target, so it never reads the lights' store.
 const scratch = await mkdtemp(join(tmpdir(), 'check-config-'));
 const kinds = targetKinds({ atem: atemKind({ client: neverConnects }), appSupport: scratch });
 

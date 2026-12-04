@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer, type Socket } from 'node:net';
 import { join, resolve } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -4249,5 +4249,222 @@ describe('the lights picking a Mac', () => {
       expect(second.accepted()).toBe(0);
       await restart();
     }
+  });
+});
+
+describe('the lights pick across a restart', () => {
+  // The second fake Eos, the Production Mac, and the folder the store is kept in, inside the
+  // worktree's dist.
+  let other: FakeEos | undefined;
+  let stateDir: string | undefined;
+  afterEach(async () => {
+    await other?.close();
+    other = undefined;
+    if (stateDir) await rm(stateDir, { recursive: true, force: true });
+    stateDir = undefined;
+  });
+
+  const ON = { release_lights_failover: true };
+
+  // The iMac and the Production Mac, kept across every restart of a test.
+  async function twoFakes() {
+    const first = await startFakeEos();
+    eos = first;
+    first.setShow(SONG_SHOW);
+    const second = await startFakeEos();
+    other = second;
+    second.setShow(SONG_SHOW);
+    return { first, second };
+  }
+
+  // The eos section with a "hosts" list of the iMac, then the Production Mac, on these fakes.
+  const hostsOn = (first: FakeEos, second: FakeEos) => ({
+    eos: {
+      hosts: [
+        { name: 'iMac', host: '127.0.0.1', port: first.port },
+        { name: 'Production Mac', host: '127.0.0.1', port: second.port },
+      ],
+      cueList: 1,
+    },
+  });
+
+  // The path of the store in a new, empty folder: no file there yet.
+  async function storePath(): Promise<string> {
+    await mkdir(join(REPO_ROOT, 'dist'), { recursive: true });
+    stateDir = await mkdtemp(join(REPO_ROOT, 'dist/lights-picks-'));
+    return join(stateDir, 'lights-picks.json');
+  }
+
+  // The store's file as parsed, or null while there is none.
+  const stored = async (path: string) => JSON.parse(await readFile(path, 'utf8').catch(() => 'null')) as unknown;
+
+  // Starts the server on that connections config, with the lights keeping their pick at
+  // `statePath`, once any server before it is closed, as a restart does. The fakes stay up.
+  async function serve(config: string, statePath: string) {
+    await rig?.close();
+    rig = undefined;
+    const started = await startRig(SET, { playing: false, position: 0 }, { connectionsConfig: config, targetKinds: { eos: eosKind({ clock: manualClock(), statePath }) } });
+    rig = started;
+    const producer = await started.connectProducer();
+    await producer.snapshot(loaded);
+    const latest = () => rowOf(producer.received.at(-1)!, 'eos');
+    return {
+      producer,
+      latest,
+      // Resolves with the lights row once it is online on that Mac, as the pick names it.
+      async onlineOn(mac: string) {
+        const snapshot = await producer.snapshot((snapshot) => {
+          const row = rowOf(snapshot, 'eos');
+          return row?.connection === 'online' && row.pick?.picked?.id === mac;
+        });
+        return rowOf(snapshot, 'eos')!;
+      },
+      // The producer's pick of that Mac, once the server has handled it.
+      async pick(mac: string) {
+        producer.send({ kind: 'pick', target: 'eos', choice: mac });
+        await producer.flush();
+      },
+    };
+  }
+
+  it('start on the Mac picked before a restart on the same config, online on the second fake, and not paused', async () => {
+    const { first, second } = await twoFakes();
+    const config = await configs.write(hostsOn(first, second), ON);
+    const statePath = await storePath();
+    const before = await serve(config, statePath);
+    await before.onlineOn('iMac');
+    await before.pick('Production Mac');
+    await before.onlineOn('Production Mac');
+    await vi.waitFor(async () => expect(await stored(statePath)).toEqual({ picks: { [config]: 'Production Mac' } }));
+    const firstAccepted = first.accepted();
+    const secondAccepted = second.accepted();
+
+    const after = await serve(config, statePath);
+
+    const row = await after.onlineOn('Production Mac');
+    expect(row).toEqual(expect.objectContaining({ connection: 'online', arm: 'disarmed', pause: null, movedTo: null }));
+    expect(second.accepted()).toBeGreaterThan(secondAccepted);
+    expect(first.accepted()).toBe(firstAccepted);
+  });
+
+  it('start on the first Mac when the kept name is no longer in the list, and log it', async () => {
+    const logged = vi.spyOn(console, 'log').mockImplementation(() => {});
+    const { first, second } = await twoFakes();
+    const config = await configs.write(hostsOn(first, second), ON);
+    const statePath = await storePath();
+    await writeFile(statePath, JSON.stringify({ picks: { [config]: 'Old Mac' } }));
+
+    const { onlineOn } = await serve(config, statePath);
+
+    await onlineOn('iMac');
+    expect(first.accepted()).toBe(1);
+    expect(second.accepted()).toBe(0);
+    expect(logged).toHaveBeenCalledWith(expect.stringContaining('"Old Mac"'));
+    logged.mockRestore();
+  });
+
+  it('start on the kept Mac when its name differs from the list only in case and spacing, by the name rule', async () => {
+    const { first, second } = await twoFakes();
+    const config = await configs.write(hostsOn(first, second), ON);
+    const statePath = await storePath();
+    await writeFile(statePath, JSON.stringify({ picks: { [config]: '  production   MAC ' } }));
+
+    const { onlineOn } = await serve(config, statePath);
+
+    await onlineOn('Production Mac');
+    expect(second.accepted()).toBe(1);
+    expect(first.accepted()).toBe(0);
+  });
+
+  it('keep a pick per connections config file, so a pick with one file leaves the Mac another starts on', async () => {
+    const { first, second } = await twoFakes();
+    const configA = await configs.write(hostsOn(first, second), ON);
+    const configB = await configs.write(hostsOn(first, second), ON);
+    const statePath = await storePath();
+    const onA = await serve(configA, statePath);
+    await onA.onlineOn('iMac');
+    await onA.pick('Production Mac');
+    await onA.onlineOn('Production Mac');
+    await vi.waitFor(async () => expect(await stored(statePath)).toEqual({ picks: { [configA]: 'Production Mac' } }));
+
+    const onB = await serve(configB, statePath);
+    await onB.onlineOn('iMac');
+    const againOnA = await serve(configA, statePath);
+    await againOnA.onlineOn('Production Mac');
+
+    expect(await stored(statePath)).toEqual({ picks: { [configA]: 'Production Mac' } });
+  });
+
+  // Each makes the store at the path unreadable or malformed for the config file, and says which
+  // console method names it.
+  const unreadable: [string, (statePath: string, config: string) => Promise<void>, 'log' | 'error'][] = [
+    ['missing', async () => {}, 'log'],
+    ['a folder, so unreadable', async (statePath) => void (await mkdir(statePath)), 'error'],
+    ['not JSON', (statePath) => writeFile(statePath, '{ "picks": '), 'error'],
+    ['a list, not an object', (statePath) => writeFile(statePath, '[]'), 'error'],
+    ['a pick that is no name', (statePath, config) => writeFile(statePath, JSON.stringify({ picks: { [config]: 7 } })), 'error'],
+    ['a pick that is blank', (statePath, config) => writeFile(statePath, JSON.stringify({ picks: { [config]: '  ' } })), 'error'],
+  ];
+  it.each(unreadable)('start on the first Mac, log the store, and keep serving when the store is %s', async (_, make, method) => {
+    const logged = vi.spyOn(console, method).mockImplementation(() => {});
+    const { first, second } = await twoFakes();
+    const config = await configs.write(hostsOn(first, second), ON);
+    const statePath = await storePath();
+    await make(statePath, config);
+
+    const { onlineOn, producer } = await serve(config, statePath);
+
+    await onlineOn('iMac');
+    expect(first.accepted()).toBe(1);
+    expect(second.accepted()).toBe(0);
+    expect(logged).toHaveBeenCalledWith(expect.stringContaining(statePath), ...(method === 'error' ? [expect.anything()] : []));
+    // The server still answers the producer.
+    const seen = producer.snapshot(() => true);
+    producer.send({ kind: 'arm', target: 'eos' });
+    await seen;
+    logged.mockRestore();
+  });
+
+  it('take a pick and move the lights when the store cannot be written, and log the failed write', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { first, second } = await twoFakes();
+    const config = await configs.write(hostsOn(first, second), ON);
+    // The store's folder is a file, so it can be neither read nor written.
+    const blocker = await storePath();
+    await writeFile(blocker, '');
+    const statePath = join(blocker, 'lights-picks.json');
+    const { onlineOn, pick } = await serve(config, statePath);
+    await onlineOn('iMac');
+    logged.mockClear();
+
+    await pick('Production Mac');
+
+    await onlineOn('Production Mac');
+    expect(second.accepted()).toBe(1);
+    // The read at start logged too; the line after the pick is the failed write.
+    await vi.waitFor(() => expect(logged).toHaveBeenCalledWith(expect.stringContaining(statePath), expect.anything()));
+    logged.mockRestore();
+  });
+
+  it('ignore a kept pick with the flag off, and write nothing on a pick sent anyway, where with the flag on they start on it', async () => {
+    const { first, second } = await twoFakes();
+    const on = await configs.write(hostsOn(first, second), ON);
+    const off = await configs.write(hostsOn(first, second), {});
+    const statePath = await storePath();
+    const kept = `${JSON.stringify({ picks: { [on]: 'Production Mac', [off]: 'Production Mac' } })}\n`;
+    await writeFile(statePath, kept);
+    const withFlag = await serve(on, statePath);
+    await withFlag.onlineOn('Production Mac');
+    const firstAccepted = first.accepted();
+    const secondAccepted = second.accepted();
+
+    const { producer, latest, pick } = await serve(off, statePath);
+    await producer.snapshot((snapshot) => rowOf(snapshot, 'eos')?.connection === 'online');
+    await pick('Production Mac');
+
+    expect(latest()?.pick).toBeNull();
+    expect(first.accepted()).toBe(firstAccepted + 1);
+    expect(second.accepted()).toBe(secondAccepted);
+    expect(await readFile(statePath, 'utf8')).toBe(kept);
   });
 });

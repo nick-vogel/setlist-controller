@@ -17,9 +17,9 @@ import { DEFAULTS, startServer, type Server } from './server.ts';
 // main.ts hands over the real ones; a test hands over stand-ins, so it loads neither native package,
 // writes nothing under ~/Library, and never runs dns-sd or pmset.
 export type Natives = {
-  // The pedal config, the set manifest, the leader secret, the producer secret and ProPresenter's
-  // playlist picks live here. So do connections-production.json and connections-dev.json, which
-  // pnpm start and pnpm dev:server name with --connections-config.
+  // The pedal config, the set manifest, the leader secret, the producer secret, ProPresenter's
+  // playlist picks and the lights' Mac picks live here. So do connections-production.json and
+  // connections-dev.json, which pnpm start and pnpm dev:server name with --connections-config.
   appSupport: string;
   loadAtemKind: () => Promise<TargetKind>;
   openMidiInput: () => Promise<MidiInput>;
