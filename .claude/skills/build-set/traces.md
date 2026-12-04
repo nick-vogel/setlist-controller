@@ -4572,7 +4572,8 @@ Pins:
 ```
 1: the lights step is not done, and one line on stderr says why.
 Show the line and what fixes it, by Another show open, The playlist question or Every other problem.
-On exit 1 with the two weekly show file lines on stdout, nothing was written to Eos, and the line on stderr, after `The lights step is not done:`, reads `the show open in Eos is <path>, not the weekly show file for <date>. Open the weekly show file, then run the lights step again.` or `the weekly show file for <date> was made just now, so it is not the show open in Eos. Open it, then run the lights step again.`
+Where a line below quotes `<Eos>`, the line reads `Eos`, or `Eos on <name> at <host>:<port>` when the lights follow a named Mac, the one the producer picked last.
+On exit 1 with the two weekly show file lines on stdout, nothing was written to Eos, and the line on stderr, after `The lights step is not done:`, reads `the show open in <Eos> is <path>, not the weekly show file for <date>. Open the weekly show file, then run the lights step again.` or `the weekly show file for <date> was made just now, so it is not the show open in <Eos>. Open it, then run the lights step again.`
 Show the line, then the file and the three steps again, as printed, and wait for Nick's word.
 The file can be a newer one than the build printed, after a rebuild or a save in Eos, so show the one printed now.
 On his word, run the same lights command again.
@@ -4756,7 +4757,7 @@ Pins:
 Once Nick says it is fixed, run the lights command, as The lights command gives it, with no new yes.
 With no weekly show file for the date, the lights mode makes one from the template show file, prints the two lines for it, and stops with exit 1, by Another show open.
 On his word, run the lights mode at once, from this repo's root: `pnpm build-set --lights --date <YYYY-MM-DD>`, with the date of the date line the build was shown with, even when the build command named no date.
-On exit 1 with the two weekly show file lines on stdout, nothing was written to Eos, and the line on stderr, after `The lights step is not done:`, reads `the show open in Eos is <path>, not the weekly show file for <date>. Open the weekly show file, then run the lights step again.` or `the weekly show file for <date> was made just now, so it is not the show open in Eos. Open it, then run the lights step again.`
+On exit 1 with the two weekly show file lines on stdout, nothing was written to Eos, and the line on stderr, after `The lights step is not done:`, reads `the show open in <Eos> is <path>, not the weekly show file for <date>. Open the weekly show file, then run the lights step again.` or `the weekly show file for <date> was made just now, so it is not the show open in <Eos>. Open it, then run the lights step again.`
 Show the line, then the file and the three steps again, as printed, and wait for Nick's word.
 ```
 
@@ -5495,7 +5496,7 @@ Reason: fix advice for a lights problem: what Nick changes in ETCnomad, ProPrese
 Sentence: When it repeats, the status and the path name the request ProPresenter refuses, and nothing in the set or the lights command fixes that.
 Reason: fix advice for a lights problem: what Nick changes in ETCnomad, ProPresenter, the connections config, the show folder or the lights config, and no listing, command or question depends on it
 
-Sentence: `the command line in Eos does not read LIVE, it reads "<line>". Put Eos in Live, then run the lights step again.`: Eos is in Blind, in Patch or on another display, where the lights mode writes nothing.
+Sentence: `the command line in <Eos> does not read LIVE, it reads "<line>". Put Eos in Live, then run the lights step again.`: Eos is in Blind, in Patch or on another display, where the lights mode writes nothing.
 Reason: a fix line for a lights problem, which no trace runs into; test/build-set-skill-quotes.test.ts checks the line it quotes
 
 Sentence: Nick presses Live in ETCnomad.
@@ -5525,7 +5526,7 @@ Reason: a fix line for a lights problem, which no trace runs into; test/build-se
 Sentence: Nick renumbers the cue after it in the open show, so a number between the two is free.
 Reason: fix advice for a lights problem: what Nick changes in ETCnomad, ProPresenter, the connections config, the show folder or the lights config, and no listing, command or question depends on it
 
-Sentence: `channel <n> has no red, green and blue in Eos, so it is no colour light. Check colourChannels in config/lights.json.`: the line names its fix.
+Sentence: `channel <n> has no red, green and blue in <Eos>, so it is no colour light. Check colourChannels in config/lights.json.`: the line names its fix.
 Reason: a fix line for a lights problem, which no trace runs into; test/build-set-skill-quotes.test.ts checks the line it quotes
 
 Sentence: A line that says Eos `rejected the command "<command>", and its command line reads "<line>"`: Eos would not take a command the lights mode sent, and its command line says why.

@@ -40,8 +40,8 @@ import { makeWeeklyShow, newestWeeklyShow, noTemplateLine, weeklyShowLines } fro
 // flag on and two or more Macs in the eos section's "hosts", the Mac the producer picked last for the connections
 // config, kept in lights-picks.json in the settings folder, by the name rule, or the first Mac with no pick kept or one
 // no Mac has; otherwise the first Mac. The mode reads that store and never writes it. With the flag on and a Mac that
-// has a name, the summary names the Mac and its address in the line before the saved show file, and a problem line
-// names it when it does not answer.
+// has a name, the summary names the Mac and its address in the line before the saved show file, and each problem line
+// that speaks of Eos names it there in place of the bare word, "Eos on <name> at <host>:<port>".
 
 // What a run of the mode gives the command to print: its lines for stdout, and its one problem line for stderr, with
 // exit 1, when the lights step is not done; or, when it is done, the titles it labelled the song cues with, as the built
@@ -115,6 +115,8 @@ export async function lightsStep({
   const devices = await connectionSections(connectionsConfig, lightsPicks);
   if ('problem' in devices) return { lines: [], problem: `${NOT_DONE} the connections config file ${connectionsConfig} ${devices.problem}` };
   const { eos, proPresenter: slides } = devices;
+  // Eos as a problem line names it: the Mac and its address when the lights follow a named Mac, else the bare word.
+  const eosNamed = eos.name === null ? 'Eos' : `Eos on ${eos.name} at ${eos.host}:${eos.port}`;
   // The weekly show file for the date: the newest one in the show folder, or, with none, one made now as the build makes
   // it. One made now cannot be the show open in Eos, so the run ends there, with the file to open and no connection.
   let weekly: string;
@@ -123,7 +125,7 @@ export async function lightsStep({
     if (found === undefined) {
       const made = await makeWeeklyShow({ showFolder, config, date });
       if (made === undefined) return { lines: [], problem: noTemplateLine(showFolder, config.templateShowName) };
-      return { lines: weeklyShowLines(made), problem: `${NOT_DONE} the weekly show file for ${date} was made just now, so it is not the show open in Eos. Open it, then run the lights step again.` };
+      return { lines: weeklyShowLines(made), problem: `${NOT_DONE} the weekly show file for ${date} was made just now, so it is not the show open in ${eosNamed}. Open it, then run the lights step again.` };
     }
     weekly = found;
   } catch (error) {
@@ -137,6 +139,7 @@ export async function lightsStep({
     connection = await connectEos(eos, limits);
     const run = await writeSongCues(connection, proPresenter(slides, proPresenterTimeoutMs), {
       date,
+      eosNamed,
       weekly,
       songs: set.songs,
       config,
@@ -153,8 +156,8 @@ export async function lightsStep({
   } catch (error) {
     const stopped = (problem: string): LightsRun => ({ lines: [], problem: `${NOT_DONE} ${problem}${progress.written ? ` ${CHANGED}` : ''}` });
     if (error instanceof EosSilent) return stopped(eos.name === null ? `Eos at ${eos.host}:${eos.port} did not answer.` : `Eos on ${eos.name} at ${eos.host}:${eos.port} did not answer.`);
-    if (error instanceof EosRejected) return stopped(`${error.message}.`);
-    if (error instanceof EosNotLive) return stopped(`${error.message}.${progress.written ? '' : ' Put Eos in Live, then run the lights step again.'}`);
+    if (error instanceof EosRejected) return stopped(`${eosNamed} rejected the command "${error.command}", and its command line reads "${error.line}".`);
+    if (error instanceof EosNotLive) return stopped(`the command line in ${eosNamed} does not read LIVE, it reads "${error.line}".${progress.written ? '' : ' Put Eos in Live, then run the lights step again.'}`);
     if (error instanceof ProPresenterSilent) return stopped(`ProPresenter at ${slides.host}:${slides.port} did not answer.`);
     if (error instanceof ProPresenterRefused) return stopped(`ProPresenter at ${slides.host}:${slides.port} answered ${error.status} to GET ${error.path}.`);
     throw error;
@@ -170,12 +173,13 @@ export async function lightsStep({
 type SongColour = { hue: number; colour: EosColour; backgroundFile: string } | { why: string; backgroundFile?: string };
 
 // The mode's conversation with Eos and ProPresenter, once connected to Eos: the checks and the reads, which write
-// nothing, then the copies, the labels, the colours and the save.
+// nothing, then the copies, the labels, the colours and the save. Its problem lines name Eos as `eosNamed` does.
 async function writeSongCues(
   eos: Eos,
   slides: ProPresenter,
   {
     date,
+    eosNamed,
     weekly,
     songs,
     config: { songCueLabel, colourChannels, saturation },
@@ -187,6 +191,7 @@ async function writeSongCues(
     progress,
   }: {
     date: string;
+    eosNamed: string;
     weekly: string;
     songs: BuiltSong[];
     config: LightsConfig;
@@ -204,7 +209,7 @@ async function writeSongCues(
   if (open !== weekly) {
     return {
       lines: weeklyShowLines(weekly),
-      problem: `${NOT_DONE} the show open in Eos is ${open}, not the weekly show file for ${date}. Open the weekly show file, then run the lights step again.`,
+      problem: `${NOT_DONE} the show open in ${eosNamed} is ${open}, not the weekly show file for ${date}. Open the weekly show file, then run the lights step again.`,
     };
   }
   // The command line must read LIVE: a console left in Blind or in Patch is not one to label cues in or save from. It is
@@ -212,7 +217,7 @@ async function writeSongCues(
   const live = () => eos.commandLine().startsWith('LIVE');
   const notLive = (): LightsRun => ({
     lines: [],
-    problem: `${NOT_DONE} the command line in Eos does not read LIVE, it reads "${eos.commandLine()}". ${progress.written ? CHANGED : 'Put Eos in Live, then run the lights step again.'}`,
+    problem: `${NOT_DONE} the command line in ${eosNamed} does not read LIVE, it reads "${eos.commandLine()}". ${progress.written ? CHANGED : 'Put Eos in Live, then run the lights step again.'}`,
   });
   if (!live()) return notLive();
   // What is still left of a write that Eos gives no answer to, read until none is left or the time limit for an answer
@@ -257,7 +262,7 @@ async function writeSongCues(
     for (const channel of colourChannels) {
       const { intensity, colour } = await eos.channel(channel);
       if (colour === undefined) {
-        return { lines: [], problem: `${NOT_DONE} channel ${channel} has no red, green and blue in Eos, so it is no colour light. Check colourChannels in config/lights.json.` };
+        return { lines: [], problem: `${NOT_DONE} channel ${channel} has no red, green and blue in ${eosNamed}, so it is no colour light. Check colourChannels in config/lights.json.` };
       }
       held.set(channel, { intensity, colour });
     }
@@ -301,7 +306,7 @@ async function writeSongCues(
     });
     if (notMade.length > 0) {
       const named = notMade.map(({ cue, copyOf }) => `cue ${cueList}/${cue}, the copy of cue ${cueList}/${copyOf.cue}`);
-      return { lines: [], problem: `${NOT_DONE} Eos did not make ${listed(named, 'and')}. ${CHANGED}` };
+      return { lines: [], problem: `${NOT_DONE} ${eosNamed} did not make ${listed(named, 'and')}. ${CHANGED}` };
     }
     // The follow and the hang each copy holds in that read of the cue list, the copies in set order.
     const timesOf = (cues: EosCue[]) =>
@@ -314,7 +319,7 @@ async function writeSongCues(
     const kept = takenOff.length === 0 ? [] : await leftOf(async () => timesOf(await eos.cues(cueList)));
     if (kept.length > 0) {
       const named = kept.map(({ cue, copyOf, time }) => `the ${time.toLowerCase()} of cue ${cueList}/${cue}, the copy of cue ${cueList}/${copyOf.cue}`);
-      return { lines: [], problem: `${NOT_DONE} Eos did not take off ${listed(named, 'and')}. ${CHANGED}` };
+      return { lines: [], problem: `${NOT_DONE} ${eosNamed} did not take off ${listed(named, 'and')}. ${CHANGED}` };
     }
   }
 
@@ -333,7 +338,7 @@ async function writeSongCues(
     ];
   });
   if (unlabelled.length > 0) {
-    return { lines: [], problem: `${NOT_DONE} Eos did not take the label of ${listed(unlabelled, 'and')}, so the show is not saved.${copies.length > 0 ? ` ${CHANGED}` : ''}` };
+    return { lines: [], problem: `${NOT_DONE} ${eosNamed} did not take the label of ${listed(unlabelled, 'and')}, so the show is not saved.${copies.length > 0 ? ` ${CHANGED}` : ''}` };
   }
 
   // The colours: the mode goes to the cue, sets each colour channel through the parameter address, and records those
@@ -369,7 +374,7 @@ async function writeSongCues(
   for (const { cue, colourOf } of recordings) {
     const not = await record(cue, colourOf);
     if (not.length > 0) {
-      return { lines: [], problem: `${NOT_DONE} Eos did not take the colour of ${not.length === 1 ? 'channel' : 'channels'} ${listed(not.map(String), 'and')} for cue ${cueList}/${cue}. ${CHANGED}` };
+      return { lines: [], problem: `${NOT_DONE} ${eosNamed} did not take the colour of ${not.length === 1 ? 'channel' : 'channels'} ${listed(not.map(String), 'and')} for cue ${cueList}/${cue}. ${CHANGED}` };
     }
   }
 
@@ -399,8 +404,8 @@ async function writeSongCues(
   });
   const lines = [...songLines, ...chainLines, ...copyLines, ...warnings];
   const unsaved = (why: string): LightsRun => ({ lines, problem: `${NOT_DONE} the song cues are labelled and coloured in the open show, but ${why}. Save the show by hand in ETCnomad.` });
-  if (!live()) return unsaved(`the command line in Eos no longer reads LIVE, it reads "${eos.commandLine()}", so the show is not saved`);
-  if (!(await eos.save())) return unsaved('Eos did not say it saved the show');
+  if (!live()) return unsaved(`the command line in ${eosNamed} no longer reads LIVE, it reads "${eos.commandLine()}", so the show is not saved`);
+  if (!(await eos.save())) return unsaved(`${eosNamed} did not say it saved the show`);
   return { lines: [...lines, await eos.showPath()], labelled: songs.map((song) => song.title) };
 }
 

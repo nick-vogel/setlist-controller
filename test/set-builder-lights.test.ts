@@ -2513,8 +2513,8 @@ describe('pnpm build-set --lights, a show that is not saved', { timeout: 60_000 
 // or more Macs in the eos section's "hosts", the lights step talks to the Mac kept for its connections config in
 // lights-picks.json in the settings folder, by the name rule, or to the first Mac with no pick kept or a stale one, as
 // the server does (setlist-controller#104). With the flag off, or one Mac, it talks to the first and reads no pick. It
-// never writes the store. The summary names the Mac in the line before the saved show file, and the problem line names
-// it when it does not answer, only with the flag on and a Mac that has a name.
+// never writes the store. The summary names the Mac in the line before the saved show file, and each problem line that
+// speaks of Eos names it, only with the flag on and a Mac that has a name.
 describe('pnpm build-set --lights, the Mac the producer picked', { timeout: 60_000 }, () => {
   const FAILOVER_ON = { release_lights_failover: true };
   const pickOf = (mac: string) => (config: string) => `${JSON.stringify({ picks: { [config]: mac } }, null, 2)}\n`;
@@ -2522,17 +2522,30 @@ describe('pnpm build-set --lights, the Mac the producer picked', { timeout: 60_0
   // A stage for the set of three songs with pictures: its weekly show open on one fake Eos per Mac, each holding the
   // template's levels, a fake ProPresenter, and a connections config in the workspace. "two" lists two Macs in "hosts",
   // the iMac first and the Production Mac second; "host" gives the one Mac in the "host" form. `features` is the
-  // config's features block, none when null; `refusing` is the Mac whose fake refuses the connection. HOME is a folder
-  // of the stage's own, whose settings folder holds lights-picks.json as `picks` writes it for the config, when given.
-  // After the run, the settings folder is byte for byte as it was: the lights step never writes the store.
+  // config's features block, none when null; `refusing` is the Mac whose fake refuses the connection. `prepare` changes
+  // each fake once its weekly show is open, given the fake and its place in "hosts". With `weekly` false the show folder
+  // holds the template show file and no weekly show file, so the run makes one. HOME is a folder of the stage's own,
+  // whose settings folder holds lights-picks.json as `picks` writes it for the config, when given. After the run, the
+  // settings folder is byte for byte as it was: the lights step never writes the store.
   async function pickedRun({
     macs = 'two',
     features = FAILOVER_ON,
     picks,
     refusing,
-  }: { macs?: 'two' | 'host'; features?: Record<string, unknown> | null; picks?: (config: string) => string; refusing?: number } = {}) {
+    prepare = () => {},
+    weekly: hasWeekly = true,
+  }: {
+    macs?: 'two' | 'host';
+    features?: Record<string, unknown> | null;
+    picks?: (config: string) => string;
+    refusing?: number;
+    prepare?: (eos: FakeEos, at: number) => void;
+    weekly?: boolean;
+  } = {}) {
     const workspace = stage();
-    const weekly = await addWeeklyShow(workspace, THREE_PICTURES, '2026-10-15 20-00-00', showBytes('the weekly show file'));
+    const weekly = hasWeekly
+      ? await addWeeklyShow(workspace, THREE_PICTURES, '2026-10-15 20-00-00', showBytes('the weekly show file'))
+      : await addTemplateShow(workspace, '2026-11-10 09-00-00', showBytes('the template show file'));
     const eoses: FakeEos[] = [];
     for (let at = 0; at < (macs === 'two' ? 2 : 1); at += 1) {
       const eos = await startFakeEos({ refusing: refusing === at });
@@ -2540,6 +2553,7 @@ describe('pnpm build-set --lights, the Mac the producer picked', { timeout: 60_0
       eos.setShow(CHURCH_SHOW);
       eos.setShowPath(weekly);
       eos.setLevels(TEMPLATE_LEVELS);
+      prepare(eos, at);
       eoses.push(eos);
     }
     const pro = await startFakeProPresenter();
@@ -2622,6 +2636,46 @@ describe('pnpm build-set --lights, the Mac the producer picked', { timeout: 60_0
     expect(result.stdout).toBe('');
     expect(first.accepted()).toBe(0);
     expect(first.received).toEqual([]);
+  });
+
+  // Every problem line that speaks of Eos names the picked Mac and its address in place of the bare word, as the epic's
+  // Implementation Decisions ask of the lights step's problem lines (setlist-controller#98).
+  const ANOTHER_SHOW = '/Users/nick/Documents/ETC/Another show.esf3d';
+  it.each([
+    {
+      name: 'another show is open on it',
+      prepare: (eos: FakeEos) => eos.setShowPath(ANOTHER_SHOW),
+      line: (mac: string) => `the show open in ${mac} is ${ANOTHER_SHOW}, not the weekly show file for 2026-11-15. Open the weekly show file, then run the lights step again.`,
+    },
+    {
+      name: 'its command line does not read LIVE',
+      prepare: (eos: FakeEos) => eos.setCommandLine('BLIND: Cue  1 / : Cue 1 / Back From First Wrap #'),
+      line: (mac: string) => `the command line in ${mac} does not read LIVE, it reads "BLIND: Cue  1 / : Cue 1 / Back From First Wrap #". Put Eos in Live, then run the lights step again.`,
+    },
+    {
+      name: 'it rejects the first command',
+      prepare: (eos: FakeEos) => eos.rejectCommands(),
+      line: (mac: string) => `${mac} rejected the command "Go_To_Cue 1 / 1 Time 0#", and its command line reads "LIVE: Cue   : Go To Cue 1 / 1 Time 0 - Error: Syntax Error".`,
+    },
+  ])('names the picked Mac and its address in the one problem line when $name, exit 1, and does not try the first', async ({ prepare, line }) => {
+    const { result, first, second } = await pickedRun({ picks: pickOf('Production Mac'), prepare: (eos, at) => (at === 1 ? prepare(eos) : undefined) });
+
+    expect(problemLine(result)).toBe(`The lights step is not done: ${line(`Eos on Production Mac at 127.0.0.1:${second.port}`)}`);
+    expect(result.code).toBe(1);
+    expect(second.saves()).toBe(0);
+    expect(first.accepted()).toBe(0);
+    expect(first.received).toEqual([]);
+  });
+
+  it('names the picked Mac and its address in the one problem line when the weekly show file was made just now, exit 1', async () => {
+    const { result, first, second } = await pickedRun({ picks: pickOf('Production Mac'), weekly: false });
+
+    expect(problemLine(result)).toBe(
+      `The lights step is not done: the weekly show file for 2026-11-15 was made just now, so it is not the show open in Eos on Production Mac at 127.0.0.1:${second.port}. Open it, then run the lights step again.`,
+    );
+    expect(result.code).toBe(1);
+    expect(first.accepted()).toBe(0);
+    expect(second.accepted()).toBe(0);
   });
 
   it.each([
