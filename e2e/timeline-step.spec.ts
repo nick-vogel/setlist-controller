@@ -29,6 +29,8 @@ const SONG_2_COUNT_OFF_CUE = 6;
 const SONG_2_INTRO_CUE = 7;
 
 const JUMP = '/live/song/cue_point/jump';
+const START = '/live/song/start_playing';
+const CONTINUE = '/live/song/continue_playing';
 
 let e2e: E2eRig | undefined;
 
@@ -42,7 +44,7 @@ async function switchToTimeline(page: Page) {
   await expect(page.locator('.timeline-view')).toBeVisible();
 }
 
-test("stopped at a song's End, Previous goes back to its Ending and Next on to the next song's Intro", async ({ page }) => {
+test("stopped at a song's End, Previous goes back to its Ending and Next on to the next song's Intro, where Play starts Live", async ({ page }) => {
   e2e = await startE2eRig({ playing: false, position: 66 }, SET);
   const { rig } = e2e;
   const watcher = await rig.connectViewer();
@@ -65,7 +67,13 @@ test("stopped at a song's End, Previous goes back to its Ending and Next on to t
   await expect(next).toBeEnabled();
   await next.click();
   await expect.poll(() => rig.received(JUMP).at(-1)?.args).toEqual([SONG_2_INTRO_CUE]);
-  await watcher.snapshot((snapshot) => snapshot.now?.song === 2 && snapshot.now.section === 1);
+  await watcher.snapshot((snapshot) => snapshot.position === 80 && snapshot.now?.song === 2 && snapshot.now.section === 1);
+
+  // The stopped step parked at the Intro's start, so Play starts Live there, not from where it stopped.
+  await transport.getByRole('button', { name: 'Play', exact: true }).click();
+  await expect.poll(() => rig.received(START).length).toBe(1);
+  await watcher.snapshot((snapshot) => snapshot.playing && snapshot.position === 80);
+  expect(rig.received(CONTINUE)).toEqual([]);
 });
 
 test("playing with Safe Mode on, Timeline view's Previous on a song's Intro shows disabled until Safe Mode is off, while Setlist view's stays in the song", async ({ page }) => {

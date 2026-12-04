@@ -291,6 +291,79 @@ describe('across, during a held count-in', () => {
   });
 });
 
+// A stopped step from Timeline view parks at its target's start, as a tap or a song tab does, so Play
+// starts there. Setlist view's bare step keeps the setlist-controller#13 rule: Play resumes from the
+// stop point (setlist-controller#59, pre-PR review 7, investigation B).
+describe('a stopped step, then Play', () => {
+  const START = '/live/song/start_playing';
+  const CONTINUE = '/live/song/continue_playing';
+
+  // Live plays from `position`, then stops two beats on, which is where continue_playing resumes.
+  async function stoppedFrom(position: number) {
+    const { rig, leader } = await playingAt(position, true);
+    rig.live.advance(2 * BEAT_MS);
+    await leader.snapshot(at(position + 2));
+    leader.send({ kind: 'stop' });
+    await leader.snapshot((snapshot) => at(position + 2)(snapshot) && !snapshot.playing);
+    return { rig, leader };
+  }
+
+  async function playFrom(leader: Client) {
+    const from = leader.received.length;
+    leader.send({ kind: 'play' });
+    return leader.snapshot((snapshot) => snapshot.playing && leader.received.indexOf(snapshot) >= from);
+  }
+
+  it("from Timeline view, Next into the next song parks on that song's first section, and Play starts Live there", async () => {
+    const { rig, leader } = await stoppedFrom(98);
+
+    leader.send(across('next'));
+    await liveHasJumps(1);
+    expect(jumps()).toEqual([CUES.songThreeIntro]);
+    await leader.snapshot((snapshot) => at(120)(snapshot) && snapshot.jump === null);
+
+    const started = await playFrom(leader);
+    expect(started.position).toBe(120);
+    expect(started.now).toMatchObject({ song: 3, section: 1 });
+    expect(rig.received(START)).toHaveLength(1);
+    expect(rig.received(CONTINUE)).toEqual([]);
+    rig.live.advance(BEAT_MS);
+    expect((await leader.snapshot(at(121))).now).toMatchObject({ song: 3, section: 1 });
+  });
+
+  it("from Timeline view, Previous inside the song parks on that section's start, and Play starts Live there", async () => {
+    const { rig, leader } = await stoppedFrom(98);
+
+    leader.send(across('previous'));
+    await liveHasJumps(1);
+    expect(jumps()).toEqual([CUES.songTwoIntro]);
+    await leader.snapshot((snapshot) => at(80)(snapshot) && snapshot.jump === null);
+
+    const started = await playFrom(leader);
+    expect(started.position).toBe(80);
+    expect(started.now).toMatchObject({ song: 2, section: 1 });
+    expect(rig.received(START)).toHaveLength(1);
+    expect(rig.received(CONTINUE)).toEqual([]);
+    rig.live.advance(BEAT_MS);
+    expect((await leader.snapshot(at(81))).now).toMatchObject({ song: 2, section: 1 });
+  });
+
+  it('from Setlist view, the bare Previous jumps, and Play still resumes from the stop point', async () => {
+    const { rig, leader } = await stoppedFrom(98);
+
+    leader.send({ kind: 'previous' });
+    await liveHasJumps(1);
+    expect(jumps()).toEqual([CUES.songTwoIntro]);
+    await leader.snapshot((snapshot) => at(80)(snapshot) && snapshot.jump === null);
+
+    const resumed = await playFrom(leader);
+    expect(resumed.position).toBe(100);
+    expect(resumed.now).toMatchObject({ song: 2, section: 2 });
+    expect(rig.received(CONTINUE)).toHaveLength(1);
+    expect(rig.received(START)).toEqual([]);
+  });
+});
+
 // The same three songs as the page sees them.
 function song(number: number, sections: [string, number][], end: number | null, cue: number): Song {
   const built: Section[] = sections.map(([name, time], index) => ({ name, time, end: sections[index + 1]?.[1] ?? end, cue: cue + index }));

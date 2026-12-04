@@ -325,13 +325,13 @@ export function startPlaybackController(
   let renameWaiting = false;
   let askedSkip: { name: string; time: number; skip: boolean } | null = null;
 
-  // The bar a seek parked the playhead on while Live is stopped, and the start of the section that
-  // holds it, where the seek's jump moved Live's start marker. Live never plays from a beat set while
-  // stopped, so the server holds the bar itself, shows it as the playhead on every page, and Play
-  // starts Live from it (setlist-controller-archive#619). Live's report of a seek's landing keeps it:
-  // the start of any section a seek since the bar was first parked jumped to, since Live may report an
-  // earlier seek's landing after a later seek, and the bar itself. Any other report while stopped is a
-  // move by hand at the laptop, which forgets it. Null while nothing is parked.
+  // The bar a seek, or a step from Timeline view, parked the playhead on while Live is stopped, and the
+  // start of the section that holds it, where the jump moved Live's start marker. Live never plays from
+  // a beat set while stopped, so the server holds the bar itself, shows it as the playhead on every
+  // page, and Play starts Live from it (setlist-controller-archive#619). Live's report of a landing
+  // keeps it: the start of any section a seek or step since the bar was first parked jumped to, since
+  // Live may report an earlier landing after a later one, and the bar itself. Any other report while
+  // stopped is a move by hand at the laptop, which forgets it. Null while nothing is parked.
   let parked: { beat: number; start: number; landings: number[] } | null = null;
   // The playhead the pages see: the parked bar while there is one, and Live's position otherwise.
   const shown = () => parked?.beat ?? position;
@@ -470,7 +470,10 @@ export function startPlaybackController(
   // Jumps where Previous or Next goes from the section playing (section-step.ts): Next inside the song
   // to the planned next, which the snapshot shows as Next. Next to a planned jump's target makes that
   // jump, so it is spent. A step to a section gets its spoken cue as a tap does (cueJump). A step that
-  // goes nowhere is ignored, and so is one to a section or End the set does not have.
+  // goes nowhere is ignored, and so is one to a section or End the set does not have. A step from
+  // Timeline view, `across`, made while Live is stopped with nothing on its way, parks at the start of
+  // its target section, as a seek does, so Play starts there; a bare step leaves Play to resume from the
+  // stop point (setlist-controller#13).
   const step = (direction: 'next' | 'previous', across: boolean) => {
     const current = now(position);
     const target = set ? stepTarget(set, current, position, direction, across) : null;
@@ -484,7 +487,10 @@ export function startPlaybackController(
       }
       const address = { song: target.song, section: target.section };
       if (cueJump(address, section)) return true;
+      const parks = across && !playing && !stopWait && !startSent && !countIn;
+      const landings = parked?.landings ?? [];
       jumpTo(address, section);
+      if (parks) parked = { beat: section.time, start: section.time, landings: [...landings, section.time] };
       return true;
     }
     // The jump to End, where the end toggle decides, waits as a jump to a section does, and replaces
@@ -1483,11 +1489,11 @@ export function startPlaybackController(
           if (playing || countIn || startSent) return;
           startedSong = null;
           if (parked) {
-            // From a parked bar: the seek's jump moved Live's start marker to its section's start, so
-            // start_playing plays from there, and a set of the playhead straight after it, with nothing
-            // in between, moves the start to the bar (setlist-controller-archive#619). The playhead is
-            // the bar from here, so the start's report is a start mid-section, and a later Stop then
-            // Play resumes through continue_playing again.
+            // From a parked bar: the seek's or step's jump moved Live's start marker to its section's
+            // start, so start_playing plays from there, and a set of the playhead straight after it,
+            // with nothing in between, moves the start to the bar (setlist-controller-archive#619). The
+            // playhead is the bar from here, so the start's report is a start mid-section, and a later
+            // Stop then Play resumes through continue_playing again.
             const { beat, start } = parked;
             parked = null;
             startFromStopped(() => {
