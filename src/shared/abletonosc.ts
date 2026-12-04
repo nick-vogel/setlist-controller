@@ -70,9 +70,11 @@ export const stopPlaying = (): OutMessage => ({ address: '/live/song/stop_playin
 // Moves Live's playhead to the beat, a float, and sends no reply; the playhead listener reports it.
 // While stopped it moves the playhead alone: neither start_playing nor continue_playing plays from it,
 // and an arrangement loop stays on. Sent straight after start_playing, in the same tick, it moves the
-// start to the beat, but not in the tick of a cue_point/jump made while stopped, where Live applies the
-// jump, ignores the set, and plays from the jump's locator; the jump must go on an earlier tick
-// (setlist-controller-archive#619, Live 12.4.16).
+// start to the beat (setlist-controller-archive#619, Live 12.4.16). In the tick of a cue_point/jump
+// made while stopped, Live 12.4.16 honoured it on the contract test set (the contract run of
+// 2026-12-03, setlist-controller#195) but ignored it and played from the jump's locator on
+// setlist-controller-archive#619's three-song set with a 2/4 bar, for a reason not yet known, so the
+// controller sends the jump on an earlier tick.
 export const setSongTime = (beat: number): OutMessage => ({ address: '/live/song/set/current_song_time', args: [beat] });
 
 // AbletonOSC sets each property to its argument as python-osc decodes it. The brace takes floats in
