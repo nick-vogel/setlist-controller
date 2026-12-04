@@ -1,6 +1,6 @@
-import { copyFile, mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join, relative, resolve } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { startFakeLive, type CuePoint, type FakeLive } from '../src/fake-live/fake-live.ts';
 import type { Advert, Advertiser } from '../src/server/advertise.ts';
@@ -16,6 +16,7 @@ import { CHARTS_API, producerSocketPath, SETUP_CONNECTIONS_API, SETUP_PEDAL_API 
 import { SET_MANIFEST_FILE, type SetCharts } from '../src/shared/set-manifest.ts';
 import type { ConnectionsStatus, PedalStatus } from '../src/shared/setup.ts';
 import type { ProducerSnapshot } from '../src/shared/snapshot.ts';
+import { startFakeEos, type FakeEos } from './fake-eos.ts';
 import { startFakeProPresenter, writeProPresenterConfig, type FakeProPresenter } from './fake-propresenter.ts';
 import { connect, NO_CONNECTIONS, readSetup, type Client } from './harness.ts';
 
@@ -48,6 +49,8 @@ let appSupport: string | undefined;
 let pro: FakeProPresenter | undefined;
 let configDir: string | undefined;
 let producer: Client<ProducerSnapshot> | undefined;
+// Two fake Eos, the iMac and the Production Mac, when a test makes them.
+let macs: FakeEos[] = [];
 
 afterEach(async () => {
   producer?.close();
@@ -63,6 +66,8 @@ afterEach(async () => {
   appSupport = undefined;
   await pro?.close();
   pro = undefined;
+  await Promise.all(macs.map((mac) => mac.close()));
+  macs = [];
   if (configDir) await rm(configDir, { recursive: true, force: true });
   configDir = undefined;
 });
@@ -166,6 +171,35 @@ describe('ProPresenter', () => {
       expect(picks).toEqual({
         sets: [{ songs: [{ number: 1, title: 'There Is Freedom' }], playlist: { id: '49F3C197-E743-45AB-8670-C53959B82BDC', name: 'Series One - October 25, 2026' } }],
       });
+    });
+  });
+});
+
+describe('the lights', () => {
+  it("keep a pick of another Mac in lights-picks.json in the settings folder, keyed by the connections config file's absolute path", async () => {
+    macs = [await startFakeEos(), await startFakeEos()];
+    const [iMac, productionMac] = macs as [FakeEos, FakeEos];
+    await mkdir(join(REPO_ROOT, 'dist'), { recursive: true });
+    configDir = await mkdtemp(join(REPO_ROOT, 'dist/start-up-eos-'));
+    const config = join(configDir, 'connections-dev.json');
+    const hosts = [
+      { name: 'iMac', host: '127.0.0.1', port: iMac.port },
+      { name: 'Production Mac', host: '127.0.0.1', port: productionMac.port },
+    ];
+    await writeFile(config, JSON.stringify({ targets: { eos: { hosts, cueList: 1 } }, features: { release_lights_failover: true } }));
+    // Named relative to the working folder, as a command line may, so the key is the resolved path.
+    const { server, appSupport } = await start({}, ['--connections-config', relative(process.cwd(), config)]);
+
+    const secret = (await readFile(join(appSupport, 'producer-secret'), 'utf8')).trim();
+    producer = await connect<ProducerSnapshot>(`ws://127.0.0.1:${server.httpPort}${producerSocketPath(secret)}`);
+    const lights = (snapshot: ProducerSnapshot) => snapshot.connections.find(({ name }) => name === 'eos');
+    await producer.snapshot((snapshot) => lights(snapshot)?.connection === 'online' && lights(snapshot)?.pick?.picked?.id === 'iMac');
+    producer.send({ kind: 'pick', target: 'eos', choice: 'Production Mac' });
+
+    await producer.snapshot((snapshot) => lights(snapshot)?.connection === 'online' && lights(snapshot)?.pick?.picked?.id === 'Production Mac');
+    await vi.waitFor(async () => {
+      const picks = JSON.parse(await readFile(join(appSupport, 'lights-picks.json'), 'utf8')) as unknown;
+      expect(picks).toEqual({ picks: { [config]: 'Production Mac' } });
     });
   });
 });

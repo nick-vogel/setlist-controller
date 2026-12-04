@@ -27,12 +27,18 @@ import type { Target } from './target.ts';
 // One kind of target, such as ProPresenter. Its factory checks the section and builds the adapter,
 // whose name is the kind, or says what is wrong with the section, as sentences for the setup screen.
 // It gets the server's feature flags (flags.ts) too; a kind that reads no flag leaves them out, and a
-// caller that passes none, such as a test or the set build, reads every flag off.
+// caller that passes none, such as a test or the set build, reads every flag off. It gets the place
+// the section was read from too, the path of the connections config file as the server was given it,
+// which the lights key their kept pick by; a kind that keeps nothing leaves it out, and a caller that
+// passes none keeps nothing.
 export type TargetKind = {
   // What the panels show for a target of this kind, such as "ProPresenter".
   label: string;
-  create(section: Record<string, unknown>, flags?: Flags): { target: Target } | { problems: string[] };
+  create(section: Record<string, unknown>, flags?: Flags, place?: SectionPlace): { target: Target } | { problems: string[] };
 };
+
+// Where a section was read from: the connections config file's path.
+export type SectionPlace = { configPath: string };
 
 // The registry: each kind the server can build, by its key in the file.
 export type TargetKinds = Record<string, TargetKind>;
@@ -93,7 +99,7 @@ export async function loadConnectionsConfig(path: string, kinds: TargetKinds, re
   if (!isObject(sections)) return none('invalid', [`The connections config file needs a "targets" object, such as ${EXAMPLE}.`], features);
 
   const flags = readFlags(features, registry);
-  const targets = Object.entries(sections).map(([name, section]) => configure(name, section, kinds, flags));
+  const targets = Object.entries(sections).map(([name, section]) => configure(name, section, kinds, flags, { configPath: path }));
   return { configPath: path, config: 'loaded', problems: [], targets, midi: midiSources((value as Record<string, unknown>).midi), features, flags };
 }
 
@@ -114,7 +120,7 @@ function midiSources(entry: unknown): MidiSources {
   return { pedal, problems };
 }
 
-function configure(name: string, section: unknown, kinds: TargetKinds, flags: Flags): ConfiguredTarget {
+function configure(name: string, section: unknown, kinds: TargetKinds, flags: Flags, place: SectionPlace): ConfiguredTarget {
   const kind = Object.hasOwn(kinds, name) ? kinds[name] : undefined;
   if (!kind) {
     const known = Object.keys(kinds);
@@ -124,7 +130,7 @@ function configure(name: string, section: unknown, kinds: TargetKinds, flags: Fl
   const disabled = (problems: string[]): ConfiguredTarget => ({ kind: 'disabled', name, label: kind.label, problems });
   if (!isObject(section)) return disabled([`The "${name}" section needs to be an object, such as { ... }.`]);
   try {
-    const made = kind.create(section, flags);
+    const made = kind.create(section, flags, place);
     return 'target' in made ? { kind: 'ready', target: made.target } : disabled(made.problems);
   } catch (error) {
     return disabled([`The "${name}" section could not be read: ${error instanceof Error ? error.message : String(error)}`]);
