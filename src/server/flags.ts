@@ -29,7 +29,8 @@ export const FLAGS = [
 ] as const satisfies readonly FlagDefinition[];
 export type FlagName = (typeof FLAGS)[number]['name'];
 
-// The one way the server reads a flag. Every call site gets it from startServer.
+// The one way the server reads a flag. The connections config loader builds it and hands it to each
+// target kind's factory; every other call site gets it from startServer.
 export type Flags<Name extends string = FlagName> = {
   // The flag's value: the block's value for it, or its default, off. A name the registry does not
   // hold reads off too.

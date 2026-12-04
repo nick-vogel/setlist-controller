@@ -3746,3 +3746,245 @@ describe('how late the lights get and fire a cue', () => {
   });
 });
 
+
+describe('the lights on a list of named Macs', () => {
+  // The second fake Eos, the Production Mac, which the lights never connect to.
+  let other: FakeEos | undefined;
+  afterEach(async () => {
+    await other?.close();
+    other = undefined;
+  });
+
+  const ON = { release_lights_failover: true };
+  // The eos section with a "hosts" list of the iMac, then the Production Mac, on these fakes.
+  const hostsOn = (first: FakeEos, second: FakeEos) => ({
+    eos: {
+      hosts: [
+        { name: 'iMac', host: '127.0.0.1', port: first.port },
+        { name: 'Production Mac', host: '127.0.0.1', port: second.port },
+      ],
+      cueList: 1,
+    },
+  });
+
+  // A rig with the lights on the eos section `targets` gives for two fake Eos, the first (refusing
+  // at first when `refusing`, silent from the start when `silent`) and the second, with the
+  // connections config's "features" block `features`, none when left out, and the server's real
+  // flag registry. The lights run on a manual clock of their own, and a producer is connected once
+  // it sees the set.
+  async function macsRig({ targets = hostsOn, features, refusing = false, silent = false }: { targets?: (first: FakeEos, second: FakeEos) => Record<string, unknown>; features?: Record<string, unknown>; refusing?: boolean; silent?: boolean } = {}) {
+    const first = await startFakeEos({ refusing });
+    eos = first;
+    if (silent) first.silence();
+    const second = await startFakeEos();
+    other = second;
+    const clock = manualClock();
+    const path = await configs.write(targets(first, second), features);
+    rig = await startRig(SET, { playing: false, position: 0 }, { connectionsConfig: path, targetKinds: { eos: eosKind({ clock }) } });
+    const producer = await rig.connectProducer();
+    await producer.snapshot(loaded);
+    const latest = () => rowOf(producer.received.at(-1)!, 'eos');
+    return {
+      first,
+      second,
+      clock,
+      producer,
+      latest,
+      // Resolves once the lights row shows exactly these lines: the lines it always shows, then the
+      // list under them.
+      async shows(lines: string[]) {
+        await vi.waitFor(() => expect([...(latest()?.state ?? []), ...(latest()?.list ?? [])]).toEqual(lines), { timeout: 2000, interval: 20 });
+      },
+      // Moves the lights' clock past the pause before a connect again until the first fake has
+      // accepted a new connection, then waits for the lights online, as lightsRig's comesOnline does.
+      async comesOnline() {
+        const before = first.accepted();
+        await vi.waitFor(
+          () => {
+            if (first.accepted() === before) clock.stall(RETRY_MS);
+            expect(latest()?.connection).toBe('online');
+          },
+          { timeout: 2000, interval: 20 },
+        );
+      },
+    };
+  }
+
+  // The problem lines with the Mac they name, the iMac on loopback at that port.
+  const refusedOn = (port: number) => `The lights could not connect to Eos on iMac at 127.0.0.1:${port}: connect ECONNREFUSED 127.0.0.1:${port}.`;
+  const closedOn = (port: number) => `Eos on iMac at 127.0.0.1:${port} closed the connection to the lights.`;
+  const noAnswerOn = (port: number) =>
+    `The lights could not reach Eos on iMac at 127.0.0.1:${port}: no answer within 3 seconds. Check the address, that OSC RX and TX are on, and that the OSC TCP mode is OSC 1.0.`;
+  const stoppedOn = (port: number) => `Eos on iMac stopped answering the lights at 127.0.0.1:${port}.`;
+
+  it('come online on the first Mac only, and name it on the row', async () => {
+    const { first, second, shows, latest } = await macsRig({ features: ON });
+
+    await shows(['Mac: iMac', 'Live cue 8', ...RECORDED_LIST]);
+
+    expect(latest()).toEqual(expect.objectContaining({ configured: true, connection: 'online', problems: [] }));
+    expect(first.accepted()).toBeGreaterThanOrEqual(1);
+    expect(second.accepted()).toBe(0);
+  });
+
+  it('name the Mac and its address in the problem line of a refused connect and of a closed connection', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { first, second, comesOnline, latest } = await macsRig({ features: ON, refusing: true });
+
+    await vi.waitFor(() => expect(latest()).toEqual(expect.objectContaining({ connection: 'offline', problems: [refusedOn(first.port)] })));
+    expect(logged).toHaveBeenCalledWith(`Setlist server: ${refusedOn(first.port)}`);
+
+    await first.accept();
+    await comesOnline();
+    await vi.waitFor(() => expect(latest()?.problems).toEqual([]));
+    // Eos quits on the iMac: the connection drops.
+    await first.refuse();
+
+    await vi.waitFor(() => expect(latest()).toEqual(expect.objectContaining({ connection: 'offline', problems: [closedOn(first.port)] })));
+    expect(second.accepted()).toBe(0);
+    logged.mockRestore();
+  });
+
+  it('name the Mac and its address in the problem line of a connect with no answer and of a connection gone silent', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { first, second, clock, comesOnline, latest, shows } = await macsRig({ features: ON, silent: true });
+    await vi.waitFor(() => expect(pings(first)).toHaveLength(1));
+
+    clock.advance(CONNECT_TIMEOUT_MS);
+
+    await vi.waitFor(() => expect(latest()).toEqual(expect.objectContaining({ connection: 'offline', problems: [noAnswerOn(first.port)] })));
+
+    first.speak();
+    await comesOnline();
+    await shows(['Mac: iMac', 'Live cue 8', ...RECORDED_LIST]);
+    const sent = pings(first).length;
+    // A pulled cable: three pings with no answer, then a fourth interval.
+    first.silence();
+    for (let ping = 1; ping <= 3; ping += 1) {
+      clock.advance(PING_MS);
+      await vi.waitFor(() => expect(pings(first)).toHaveLength(sent + ping));
+    }
+    clock.advance(PING_MS);
+
+    await vi.waitFor(() => expect(latest()).toEqual(expect.objectContaining({ connection: 'offline', problems: [stoppedOn(first.port)] })));
+    expect(second.accepted()).toBe(0);
+    logged.mockRestore();
+  });
+
+  it('name the Mac as soon as they are online, before the cue list is read', async () => {
+    const { first, comesOnline, shows, latest } = await macsRig({ features: ON, refusing: true });
+    // An Eos with no cue fired names no live cue on connect, and its read never answers yet.
+    first.setShow(SONG_SHOW);
+    first.holdReads();
+
+    await first.accept();
+    await comesOnline();
+
+    await shows(['Mac: iMac']);
+    first.releaseReads();
+    await vi.waitFor(() => expect(latest()?.list.length).toBeGreaterThan(0));
+    expect(latest()?.state).toEqual(['Mac: iMac']);
+  });
+
+  // The row's lines in every snapshot the producer received, so a test can tell no snapshot named a Mac.
+  const everyLine = (producer: { received: ProducerSnapshot[] }) => producer.received.flatMap((snapshot) => [...(rowOf(snapshot, 'eos')?.state ?? []), ...(rowOf(snapshot, 'eos')?.list ?? [])]);
+  const refusedAt = (port: number) => `The lights could not connect to Eos at 127.0.0.1:${port}: connect ECONNREFUSED 127.0.0.1:${port}.`;
+  const FLAG_OFF = [
+    { flag: 'no "features" block', features: undefined },
+    { flag: 'release_lights_failover off', features: { release_lights_failover: false } },
+  ];
+
+  it.each(FLAG_OFF)('with $flag, come online on the first Mac only, and name no Mac on the row', async ({ features }) => {
+    const { first, second, shows, latest, producer } = await macsRig({ features });
+
+    await shows(['Live cue 8', ...RECORDED_LIST]);
+
+    expect(latest()).toEqual(expect.objectContaining({ configured: true, connection: 'online', problems: [] }));
+    expect(first.accepted()).toBeGreaterThanOrEqual(1);
+    expect(second.accepted()).toBe(0);
+    expect(everyLine(producer).filter((line) => line.startsWith('Mac'))).toEqual([]);
+  });
+
+  it.each(FLAG_OFF)('with $flag, name no Mac in the problem line of a refused connect', async ({ features }) => {
+    const { first, second, latest } = await macsRig({ features, refusing: true });
+
+    await vi.waitFor(() => expect(latest()).toEqual(expect.objectContaining({ connection: 'offline', problems: [refusedAt(first.port)] })));
+    expect(second.accepted()).toBe(0);
+  });
+
+  it('read a "host" config with the flag on as before: no Mac on the row or in its problem lines', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { first, comesOnline, shows, latest, producer } = await macsRig({ targets: (first) => ({ eos: { host: '127.0.0.1', port: first.port, cueList: 1 } }), features: ON, refusing: true });
+    await vi.waitFor(() => expect(latest()).toEqual(expect.objectContaining({ configured: true, connection: 'offline', problems: [refusedAt(first.port)] })));
+
+    await first.accept();
+    await comesOnline();
+    await shows(['Live cue 8', ...RECORDED_LIST]);
+    await first.refuse();
+
+    await vi.waitFor(() => expect(latest()).toEqual(expect.objectContaining({ connection: 'offline', problems: ['Eos closed the connection to the lights.'] })));
+    expect(everyLine(producer).filter((line) => line.startsWith('Mac'))).toEqual([]);
+    logged.mockRestore();
+  });
+
+  // Each problem with a "hosts" list, the section it is in, on the fake Eos at that port, and the
+  // reason the Lights row gives.
+  const NAMELESS = (port: number) => ({ hosts: [{ name: 'iMac', host: '127.0.0.1', port }, { host: '127.0.0.1', port }], cueList: 1 });
+  it.each([
+    {
+      problem: 'an empty "hosts" list',
+      section: () => ({ hosts: [], cueList: 1 }),
+      reason: 'The lights\' "hosts" must list the Macs that run Eos, each with a "name" and a "host", such as [{ "name": "iMac", "host": "192.168.10.113" }].',
+    },
+    {
+      problem: 'a "hosts" that is no list',
+      section: (port: number) => ({ hosts: { name: 'iMac', host: '127.0.0.1', port }, cueList: 1 }),
+      reason: 'The lights\' "hosts" must list the Macs that run Eos, each with a "name" and a "host", such as [{ "name": "iMac", "host": "192.168.10.113" }].',
+    },
+    {
+      problem: 'an entry that is no object',
+      section: (port: number) => ({ hosts: [{ name: 'iMac', host: '127.0.0.1', port }, '127.0.0.1'], cueList: 1 }),
+      reason: 'Mac 2 in the lights\' "hosts" must have a "name" and a "host", such as { "name": "iMac", "host": "192.168.10.113" }.',
+    },
+    { problem: 'an entry with no name', section: NAMELESS, reason: 'Mac 2 in the lights\' "hosts" needs a "name", such as "iMac".' },
+    {
+      problem: 'an entry with a blank name',
+      section: (port: number) => ({ hosts: [{ name: 'iMac', host: '127.0.0.1', port }, { name: '  ', host: '127.0.0.1', port }], cueList: 1 }),
+      reason: 'Mac 2 in the lights\' "hosts" needs a "name", such as "iMac".',
+    },
+    {
+      problem: 'an entry with no host',
+      section: (port: number) => ({ hosts: [{ name: 'iMac', host: '127.0.0.1', port }, { name: 'Production Mac', port }], cueList: 1 }),
+      reason: 'The lights\' Mac "Production Mac" needs a "host", the address of the Mac that runs Eos, such as "192.168.10.113".',
+    },
+    {
+      problem: 'two entries whose names match by the name rule',
+      section: (port: number) => ({ hosts: [{ name: 'iMac', host: '127.0.0.1', port }, { name: ' imac ', host: '127.0.0.1', port }], cueList: 1 }),
+      reason: 'The lights\' Macs "iMac" and " imac " have the same name. Give each Mac a name of its own.',
+    },
+    {
+      problem: 'a port out of range',
+      section: (port: number) => ({ hosts: [{ name: 'iMac', host: '127.0.0.1', port: 70000 }, { name: 'Production Mac', host: '127.0.0.1', port }], cueList: 1 }),
+      reason: 'The "port" of the lights\' Mac "iMac" at 127.0.0.1 must be Eos\'s OSC TCP port, a whole number from 1 to 65535. Leave it out for 3032.',
+    },
+    {
+      problem: 'both "host" and "hosts"',
+      section: (port: number) => ({ host: '127.0.0.1', port, hosts: [{ name: 'iMac', host: '127.0.0.1', port }], cueList: 1 }),
+      reason: 'The lights\' section takes "host" for one Mac or "hosts" for a list of Macs, not both.',
+    },
+  ])('$problem disables the lights alone, with the reason on the row, and every other target starts', async ({ section, reason }) => {
+    const fake = await startFakeEos();
+    eos = fake;
+    const other = fakeTarget({ name: 'fake', label: 'Fake' });
+    const path = await configs.write({ fake: { port: 4031 }, eos: section(fake.port) }, ON);
+    rig = await startRig(SET, {}, { connectionsConfig: path, targetKinds: { fake: fakeKind(other), eos: eosKind({ clock: manualClock() }) } });
+
+    const status = await rig.connectionsStatus((status) => status.connections.some((row) => row.name === 'fake' && row.connection === 'online'));
+
+    expect(status.connections).toEqual([
+      expect.objectContaining({ name: 'fake', configured: true, connection: 'online' }),
+      expect.objectContaining({ name: 'eos', label: 'Lights', configured: false, problems: [reason] }),
+    ]);
+    expect(fake.accepted()).toBe(0);
+  });
+});
