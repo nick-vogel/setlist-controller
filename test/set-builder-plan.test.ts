@@ -23,7 +23,7 @@ import {
   snapshotFolder,
   type Workspace,
 } from './set-builder-harness.ts';
-import { runScript } from './package-script.ts';
+import { runScript, type ScriptResult } from './package-script.ts';
 
 // `pnpm build-set --plan`: the set built from the week's plan in Planning Center. Every test here points the command at
 // the fake Planning Center by PCO_API_BASE and at a token file in its workspace by PCO_ENV, so none reaches the real API
@@ -85,7 +85,7 @@ async function tokenFile(workspace: Workspace, mode = 0o600): Promise<string> {
 
 // The command as the operator runs it, as pnpm runs the package.json script (test/package-script.ts), against the
 // fake and the workspace's token file.
-function run(args: string[], fake: PlanningCenter, token: string, env: Record<string, string> = {}): Promise<{ code: number | null; stdout: string; stderr: string }> {
+function run(args: string[], fake: PlanningCenter, token: string, env: Record<string, string> = {}): Promise<ScriptResult> {
   return runScript('build-set', args, { env: { PCO_API_BASE: fake.base, PCO_ENV: token, ...env } });
 }
 

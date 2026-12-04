@@ -6,10 +6,12 @@ import { mergeTimings, planShards, timingsFromReport } from './shard-plan.ts';
 
 describe('planShards', () => {
   it('gives each file in turn, longest first, to the shard with the fewest seconds so far', () => {
-    const seconds = { 'test/c.test.ts': 50, 'test/e.test.ts': 10, 'test/a.test.ts': 100, 'test/d.test.ts': 40, 'test/b.test.ts': 60 };
+    // The paths sort in another order than the seconds, and the files come in a third, so only the seconds give this split:
+    // c (100), d (60), e (50) beside d, b (40) beside c, a (10) beside d and e.
+    const seconds = { 'test/e.test.ts': 50, 'test/a.test.ts': 10, 'test/c.test.ts': 100, 'test/b.test.ts': 40, 'test/d.test.ts': 60 };
     expect(planShards(Object.keys(seconds), seconds, 2)).toEqual([
-      ['test/a.test.ts', 'test/d.test.ts'],
-      ['test/b.test.ts', 'test/c.test.ts', 'test/e.test.ts'],
+      ['test/b.test.ts', 'test/c.test.ts'],
+      ['test/a.test.ts', 'test/d.test.ts', 'test/e.test.ts'],
     ]);
   });
 

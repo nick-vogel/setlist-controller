@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { measured, text, TWO_SUNDAYS } from './lateness-fixture.ts';
-import { runScript } from './package-script.ts';
+import { runScript, type ScriptResult } from './package-script.ts';
 
 // `pnpm lateness` as the operator runs it, as pnpm runs the package.json script (test/package-script.ts),
 // in Chicago's time zone. Every log it reads is a fixture in the worktree's dist, never the
@@ -23,7 +23,7 @@ async function logPath(): Promise<string> {
   return join(logDir, 'cue-lateness.log');
 }
 
-function run(args: string[]): Promise<{ code: number | null; stdout: string; stderr: string }> {
+function run(args: string[]): Promise<ScriptResult> {
   return runScript('lateness', args, { env: { TZ: 'America/Chicago' } });
 }
 

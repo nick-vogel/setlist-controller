@@ -96,7 +96,6 @@ describe('the contract check, the set-time and count-in steps', () => {
   }, 10_000);
 });
 
-
 // The judgement of the set-time steps, fed the playhead reports real Live sent after the sends in the
 // contract run of 2026-12-03 (Live 12.4.16, the contract test set, at be29ebe). The jump's landing
 // report on the Verse's locator at 16 is left out when the step names it, so the rest say where Live

@@ -19,7 +19,7 @@ import {
   snapshotFolder,
   type Workspace,
 } from './set-builder-harness.ts';
-import { runScript } from './package-script.ts';
+import { runScript, type ScriptResult } from './package-script.ts';
 
 // `pnpm build-set --plan --list`, what the plan resolves to, with nothing written, and the tempo and meter warnings the
 // list and the build's summary give when the plan and a song disagree. Every test points the command at the fake
@@ -77,7 +77,7 @@ async function tokenFile(workspace: Workspace): Promise<string> {
 
 // The command as the operator runs it, as pnpm runs the package.json script (test/package-script.ts), against the
 // fake and the workspace's token file, with any other environment `env` gives.
-function run(args: string[], fake: PlanningCenter, token: string, env: Record<string, string> = {}): Promise<{ code: number | null; stdout: string; stderr: string }> {
+function run(args: string[], fake: PlanningCenter, token: string, env: Record<string, string> = {}): Promise<ScriptResult> {
   return runScript('build-set', args, { env: { PCO_API_BASE: fake.base, PCO_ENV: token, ...env } });
 }
 
@@ -712,7 +712,7 @@ async function workspace20261022(): Promise<Workspace> {
 }
 
 // The listing of the 2026-10-22 recording's plan, in its workspace.
-async function list20261022(): Promise<{ code: number | null; stdout: string; stderr: string }> {
+async function list20261022(): Promise<ScriptResult> {
   const workspace = await workspace20261022();
   const fake = await planningCenter20261022();
   const result = await run(['--plan', '--list', '--date', PHASE_0, ...listPaths(workspace)], fake, await tokenFile(workspace));

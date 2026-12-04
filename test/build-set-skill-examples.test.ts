@@ -5,7 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { words } from './build-set-traces.ts';
 import { requestKey, startPlanningCenter, type PlanningCenter } from './planning-center-fake.ts';
 import { FIXTURE_TEMPLATE, REPO_ROOT } from './set-builder-harness.ts';
-import { runScript } from './package-script.ts';
+import { runScript, type ScriptResult } from './package-script.ts';
 
 // The build-set skill's worked examples, run through the command's own flag rules. The examples in
 // .claude/skills/build-set/SKILL.md hold exact `pnpm build-set` commands, a copy of the command's flag grammar that
@@ -97,7 +97,7 @@ function readExamples(text: string): Examples {
 
 // The command as the operator runs it, as pnpm runs the package.json script (test/package-script.ts). `env` is added to
 // the environment it runs in.
-function run(args: string[], env: NodeJS.ProcessEnv): Promise<{ code: number | null; stdout: string; stderr: string }> {
+function run(args: string[], env: NodeJS.ProcessEnv): Promise<ScriptResult> {
   return runScript('build-set', args, { env });
 }
 

@@ -21,7 +21,7 @@ import {
   writeConnectionsConfig,
   type Workspace,
 } from './set-builder-harness.ts';
-import { runScript } from './package-script.ts';
+import { runScript, type ScriptResult } from './package-script.ts';
 
 // The lights mode of the set builder, `pnpm build-set --lights` (setlist-controller#500, setlist-controller#501): for the
 // set built for a date, it labels each song cue of the weekly show file open in Eos with its song's title, gives the
@@ -204,7 +204,7 @@ export function problemLine(result: Result): string {
   return lines[0] ?? '';
 }
 
-export type Result = { code: number | null; stdout: string; stderr: string };
+export type Result = ScriptResult;
 
 // The command as pnpm runs the package.json script (test/package-script.ts). `env` is added to its environment. HOME is
 // the workspace, so a default the command took from the home folder would be a path in the workspace too.
@@ -216,7 +216,6 @@ export type Result = { code: number | null; stdout: string; stderr: string };
 export function run(args: string[], env: NodeJS.ProcessEnv = {}): Promise<Result> {
   return runScript('build-set', args, { env: { HOME: shared.dir, EOS_SETTLE_MS: '0', EOS_KEY_GAP_MS: '0', PROPRESENTER_AGAIN_MS: '0', ...env } });
 }
-
 
 // A build's paths, each inside the workspace, the show folder among them.
 export const buildPaths = (workspace: Workspace) => [

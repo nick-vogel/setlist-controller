@@ -9,8 +9,9 @@
 //         gh run download <run id> --pattern 'shard-timings-*' --dir dist/ci-timings
 //         node scripts/shard-timings.mjs --merge dist/ci-timings/*/shard-timings.json
 //
-// CI's seconds weigh the shards best, since a file that starts many commands is two to three times slower there than on
-// a Mac. Refresh them after a test file is added, split, or made much slower or faster, and commit the result.
+// CI's seconds weigh the shards best, since a file's seconds on a Mac can be far from CI's: test/server-job.test.ts took
+// 89 s in a full run on a 14-CPU Mac and 0.5 s on CI run 47404052123. Refresh them after a test file is added, split, or
+// made much slower or faster, and commit the result.
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';

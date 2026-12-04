@@ -18,7 +18,7 @@ import {
   snapshotFolder,
   type Workspace,
 } from './set-builder-harness.ts';
-import { outputOf, runScript } from './package-script.ts';
+import { outputOf, runScript, type ScriptResult } from './package-script.ts';
 
 // The weekly show file a build makes (setlist-controller#499): a copy of the newest template show file in the show
 // folder, named for the date of the set. Every test runs the command as the operator runs it and reads what it prints
@@ -37,13 +37,12 @@ afterEach(async () => {
   await removeWorkspaces();
 });
 
-type Result = { code: number | null; stdout: string; stderr: string };
+type Result = ScriptResult;
 
 // The command as pnpm runs the package.json script (test/package-script.ts). `env` is added to its environment.
 function run(args: string[], env: NodeJS.ProcessEnv = {}): Promise<Result> {
   return runScript('build-set', args, { env });
 }
-
 
 // A build's paths, each inside the workspace, the show folder among them.
 const paths = (workspace: Workspace) => [

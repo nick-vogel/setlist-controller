@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { readFixtures, requestKey, startPlanningCenter, type PlanningCenter } from './planning-center-fake.ts';
 import { copySongAs, createWorkspace, GOODNESS, GRACE, GREAT_ARE, removeWorkspaces, snapshotFolder, type Workspace } from './set-builder-harness.ts';
-import { runScript } from './package-script.ts';
+import { runScript, type ScriptResult } from './package-script.ts';
 
 // `pnpm build-set --plan` when the plan and the library disagree: each plan song's folder is found by its title and the
 // plan's key, and every song that has no one folder is reported before the command exits 1, with nothing built. Every
@@ -36,7 +36,7 @@ async function tokenFile(workspace: Workspace): Promise<string> {
 
 // The command as the operator runs it, as pnpm runs the package.json script (test/package-script.ts), against the
 // fake and the workspace's token file.
-function run(args: string[], fake: PlanningCenter, token: string): Promise<{ code: number | null; stdout: string; stderr: string }> {
+function run(args: string[], fake: PlanningCenter, token: string): Promise<ScriptResult> {
   return runScript('build-set', args, { env: { PCO_API_BASE: fake.base, PCO_ENV: token } });
 }
 

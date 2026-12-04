@@ -7,7 +7,7 @@ import { parseSetManifest, SET_MANIFEST_FILE, type ManifestSong, type SetCharts,
 import { readSetup, startRig, type Rig } from './harness.ts';
 import { madeUpChart, readFixtures, requestKey, startPlanningCenter, type PlanningCenter } from './planning-center-fake.ts';
 import { addPad, addPadTrack, copySongAs, createWorkspace, GOODNESS, GRACE, GREAT_ARE, noTemplateLine, projectFolder, REPO_ROOT, removeWorkspaces, setPath, type Workspace } from './set-builder-harness.ts';
-import { runScript } from './package-script.ts';
+import { runScript, type ScriptResult } from './package-script.ts';
 
 // `pnpm build-set` and the set manifest: a --plan build pulls each song's chart from its arrangement in Planning Center,
 // every build writes the manifest the server reads, and --plan --list warns for a song with no chart text or no chords.
@@ -55,7 +55,7 @@ function run(
   fake: PlanningCenter,
   token: string,
   { cwd = REPO_ROOT, env = {} }: { cwd?: string; env?: Record<string, string> } = {},
-): Promise<{ code: number | null; stdout: string; stderr: string }> {
+): Promise<ScriptResult> {
   return runScript('build-set', args, { cwd, env: { PCO_API_BASE: fake.base, PCO_ENV: token, ...env } });
 }
 

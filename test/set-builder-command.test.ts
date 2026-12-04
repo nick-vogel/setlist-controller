@@ -29,17 +29,16 @@ import {
   value,
   type Workspace,
 } from './set-builder-harness.ts';
-import { outputOf, runScript } from './package-script.ts';
+import { outputOf, runScript, type ScriptResult } from './package-script.ts';
 
 afterEach(removeWorkspaces);
 
 // The command as the operator runs it, as pnpm runs the package.json script (test/package-script.ts).
 // Every path flag points into the test's workspace: the command's defaults write to ~/Music. `env` is added to the
 // environment the command runs in.
-function run(args: string[], cwd = REPO_ROOT, env: NodeJS.ProcessEnv = {}): Promise<{ code: number | null; stdout: string; stderr: string }> {
+function run(args: string[], cwd = REPO_ROOT, env: NodeJS.ProcessEnv = {}): Promise<ScriptResult> {
   return runScript('build-set', args, { cwd, env });
 }
-
 
 // The usage text with each run of white space, its line breaks included, as one space, so a sentence reads whole
 // wherever the text wraps it.

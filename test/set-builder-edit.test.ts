@@ -49,7 +49,7 @@ import {
   writeConnectionsConfig,
   type Workspace,
 } from './set-builder-harness.ts';
-import { outputOf, runScript } from './package-script.ts';
+import { outputOf, runScript, type ScriptResult } from './package-script.ts';
 
 const fakes: { close(): Promise<void> }[] = [];
 let rig: Rig | undefined;
@@ -61,10 +61,9 @@ afterEach(async () => {
   await removeWorkspaces();
 });
 
-function run(args: string[], env: NodeJS.ProcessEnv = {}): Promise<{ code: number | null; stdout: string; stderr: string }> {
+function run(args: string[], env: NodeJS.ProcessEnv = {}): Promise<ScriptResult> {
   return outputOf(spawn(process.execPath, ['src/set-builder/main.ts', ...args], { cwd: REPO_ROOT, env: { ...process.env, ...env } }));
 }
-
 
 const buildPaths = (workspace: Workspace) => [
   '--library',
