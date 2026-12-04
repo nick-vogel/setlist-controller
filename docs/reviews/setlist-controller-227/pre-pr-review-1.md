@@ -137,3 +137,18 @@ tests added: 11 (7 in `test/shard-plan.test.ts`, 3 in `test/package-script.test.
 
 ## Verdict
 **Ready to open a PR as-is** (with optional LOW follow-ups). No CRITICAL, HIGH, or MEDIUM findings block the PR. Gate before merge: confirm green `pnpm test` / CI and `pnpm check:private --range origin/main..<head>` outside the sandbox on the final commit.
+
+## Remediation, 2026-12-04
+| Finding | Commit | Proof | Comments added | Verify verdict |
+| --- | --- | --- | --- | --- |
+| 1 (LOW) | deferred | none | 0 | not worked: LOW tail, not opted in |
+| 2 (LOW) | deferred | none | 0 | not worked: LOW tail, not opted in |
+| 3 (LOW) | deferred | none | 0 | not worked: LOW tail, not opted in |
+
+No CRITICAL, HIGH or MEDIUM finding was confirmed, so the round made no fix. The three LOW findings stay open for a later pass.
+
+### Known regressions, deferred
+None.
+
+### Rework briefs
+None.
