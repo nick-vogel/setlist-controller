@@ -126,3 +126,17 @@ Tests added: 18 (17 in `test/set-builder-lights.test.ts:2518-2734`, 1 in `test/b
 ## Verdict
 
 **Ready to open a PR with follow-ups** (zero CRITICAL, HIGH, or MEDIUM findings; only two LOW findings). Gate before merging: run the socket-backed test suites (`test/set-builder-lights.test.ts`, `test/build-set-skill.test.ts`, `test/eos.test.ts`, `test/start-up.test.ts`) and `pnpm check:private --range origin/main..HEAD` outside the sandbox, and confirm against `nick-vogel/setlist-controller#105` that no additional acceptance criteria apply. Findings 1 and 2 (both LOW) are quick two-line cleanups that can either land before the PR or ship as follow-ups.
+
+## Remediation 2026-12-04
+| Finding | Commit | Proof | Comments added | Verify verdict |
+| --- | --- | --- | --- | --- |
+| 1 (LOW) | deferred | n/a | n/a | LOW tail, deferred by default scope (eng-pipeline#34) |
+| 2 (LOW, comment hygiene) | deferred | n/a | n/a | LOW tail, deferred by default scope (eng-pipeline#34) |
+
+No CRITICAL, HIGH or MEDIUM finding was confirmed, so this round made no code change and ran no verify pass. Both LOW findings keep their remediation briefs above for a round that opts in to the tail. Finding 1 carries an upgrade condition (`QUIET` removed from the set build's pick-store read, or the stdout check on the `no store file` case deleted).
+
+### Known regressions, deferred
+- None.
+
+### Rework briefs
+- None.
