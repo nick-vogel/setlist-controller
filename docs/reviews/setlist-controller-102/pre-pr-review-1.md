@@ -178,3 +178,18 @@ tests added: 16 (`test/connections.test.ts`: 6, `test/eos.test.ts`: 7, `test/fak
 
 ## Verdict
 **Ready with follow-ups (conditional on Needs Further Investigation A and B).** Zero CRITICAL, HIGH, or MEDIUM defects were found; the three confirmed findings are all LOW (a duplicated pick-execution block in `src/server/connections.ts`, untested `moveTo` state-reset and retry-cancellation invariants in `test/eos.test.ts`, and four minor comment-hygiene drifts). All three are cheap to remediate before opening the PR or can ship as follow-ups once the asking session confirms `#102`'s acceptance criteria and verifies `pnpm test`, `pnpm test:e2e`, and `pnpm check:private` outside the sandbox.
+
+## Remediation — 2026-12-03
+| Finding | Commit | Proof | Comments added | Verify verdict |
+| --- | --- | --- | --- | --- |
+| 1 (LOW) | — deferred | — | — | deferred: LOW tail, default scope is CRITICAL, HIGH and MEDIUM (eng-pipeline#34) |
+| 2 (LOW) | — deferred | — | — | deferred: LOW tail, default scope is CRITICAL, HIGH and MEDIUM (eng-pipeline#34) |
+| 3 (LOW, comment hygiene) | — deferred | — | — | deferred: LOW tail, default scope is CRITICAL, HIGH and MEDIUM (eng-pipeline#34) |
+
+No finding was CRITICAL, HIGH or MEDIUM, so this round changed no code, ran no proof command and dispatched no verify agent. The three LOW findings stay open for Nick to opt in to; their briefs above are unchanged and ready to work as written. Needs Further Investigation A (the issue's acceptance criteria) and B (the socket-backed suites and `pnpm check:private` outside the sandbox) are not remediation items and stay with the asking session.
+
+### Known regressions, deferred
+- None. This round made no fix commits.
+
+### Rework briefs
+- None.
