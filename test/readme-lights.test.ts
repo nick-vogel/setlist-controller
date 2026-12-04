@@ -404,7 +404,7 @@ describe("the install doc's failover", () => {
     expect(steps[1]).toContain("Open the weekly show file in that Mac's ETCnomad: File, Open, the file, OK");
     expect(steps[2]).toContain('On the producer page, pick that Mac in the Lights row\'s "Mac" select, and confirm the question: "Move the lights to <name>? Move the Gadget II and open the show file there first."');
     expect(steps[2]).toContain('Cancel changes nothing.');
-    expect(steps[3]).toContain('The row then reads "Paused: moved to <name>. Arm to follow the set." Press Arm, which fires nothing.');
+    expect(steps[3]).toContain('With the lights armed or paused, the row then reads "Paused: moved to <name>. Arm to follow the set."; with them disarmed, it stays "Disarmed". Either way, press Arm, which fires nothing.');
     expect(steps[4]).toContain("Press Fire again, which fires the song cue of the song playing on that Mac. From then on each song's Count Off fires its cue as usual.");
   });
 
@@ -561,7 +561,7 @@ describe("the README's lights pick", () => {
     const text = await readme();
 
     expect(text).toContain('With the connections config\'s `release_lights_failover` on and two or more Macs in the `hosts` list of its `eos` section, the Lights row\'s first line names the Mac the lights follow, `Mac: <name>`, and the row has a "Mac" select listing the Macs by name, which works offline too and with no set known.');
-    expect(text).toContain('Picking another Mac asks "Move the lights to <name>? Move the Gadget II and open the show file there first."; on OK the lights move to that Mac with no restart and pause, and the row reads "Paused: moved to <name>. Arm to follow the set." until Arm, which fires nothing, and Fire again then fires the song cue of the song playing on that Mac.');
+    expect(text).toContain('Picking another Mac asks "Move the lights to <name>? Move the Gadget II and open the show file there first."; on OK the lights move to that Mac with no restart. Armed or paused lights pause, and the row reads "Paused: moved to <name>. Arm to follow the set." until Arm, which fires nothing; disarmed lights stay "Disarmed". Fire again then fires the song cue of the song playing on that Mac.');
     expect(text).toContain('With the flag off, or one Mac, the row offers no pick and the lights follow the first Mac.');
     expect(text).toContain('The pick is kept per connections config file, in `lights-picks.json` beside `propresenter-picks.json`, so it survives a restart, and `docs/install.md`, section 9, gives the failover procedure.');
     expect(text).not.toContain('\u2014');
