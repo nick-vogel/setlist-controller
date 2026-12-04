@@ -20,8 +20,8 @@ jobs:
   # file's path, not by duration (Vitest 5, BaseSequencer.shard), so test/shard-sequencer.ts splits them by the seconds
   # each file took on CI's shards instead (test/shard-timings.json, which each shard uploads for the next refresh). No
   # shard can finish before its slowest file, so the slowest test file here (propresenter.test.ts, about 105 s) is the
-  # floor of the run. Shard 1 also lints, type checks, checks the config and builds, so no other copy of the setup steps
-  # is needed.
+  # floor of the run. The lint, the type check, the config check and the build run beside the shards, in a job of their
+  # own, so no shard waits on them.
   #
   # Runs on the public repository only (setlist-controller#604): the private archive's 2-CPU runner timed the test step
   # out (3e3657a). A pull request from a branch of this repository is already checked by the push of that branch, so
@@ -46,14 +46,6 @@ jobs:
           node-version-file: .node-version
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm lint
-        if: matrix.shard == 1
-      - run: pnpm typecheck
-        if: matrix.shard == 1
-      - run: pnpm check:config
-        if: matrix.shard == 1
-      - run: pnpm build
-        if: matrix.shard == 1
       - run: pnpm test --shard=${{ matrix.shard }}/${{ strategy.job-total }} --reporter=default --reporter=json --outputFile.json=dist/test-report.json
       # The seconds of this shard's files, for the next test/shard-timings.json (scripts/shard-timings.mjs).
       - run: node scripts/shard-timings.mjs dist/test-report.json --out dist/shard-timings.json
@@ -64,20 +56,44 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
+  static:
+    name: Lint, type check, config check and build
+    if: ${{ !github.event.repository.private && (github.event_name == 'push' || github.event.pull_request.head.repo.full_name != github.repository) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm lint
+      - run: pnpm typecheck
+      - run: pnpm check:config
+      - run: pnpm build
+
   # The check the ruleset on main requires by this exact name (docs/merge-rules.md). A matrix job reports one check per
   # shard, under the shard's name. A required job that is skipped reports success (GitHub Docs, "Using conditions to
-  # control job execution"), so this one runs on any result of the shards, a cancelled run included, and fails unless
-  # every shard passed. It keeps the shards' own condition, so it skips where they skip, as the single job did.
+  # control job execution"), so this one runs on any result of the other jobs, a cancelled run included, and fails
+  # unless every shard and the static checks passed. It keeps their condition, so it skips where they skip, as the
+  # single job did.
   check:
     name: Lint, type check, test and build
-    needs: [test]
+    needs: [test, static]
     if: ${{ always() && !github.event.repository.private && (github.event_name == 'push' || github.event.pull_request.head.repo.full_name != github.repository) }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Every shard passed
+      - name: Every shard and the static checks passed
         env:
           SHARDS: ${{ needs.test.result }}
+          STATIC: ${{ needs.static.result }}
         run: |
           echo "The shards ended in: $SHARDS"
+          echo "The lint, type check, config check and build ended in: $STATIC"
           test "$SHARDS" = success
+          test "$STATIC" = success
