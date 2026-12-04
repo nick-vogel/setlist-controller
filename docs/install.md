@@ -467,9 +467,33 @@ The lights' section in the connections config file (section 7) is keyed `eos`:
 - `port`: Eos's OSC TCP port, a whole number from 1 to 65535. Leave it out for 3032, which is Eos's.
 - `cueList`: the number of the cue list the lights follow, a whole number such as 1.
 
-A `host` that is missing or empty, a `port` out of range, or a `cueList` that is not a whole number of 1 or more disables the lights alone: their row reads "Not configured" with the reason, and every other target starts. The server reads the file at start, so install it after a change (section 7). To keep the service's addresses in a file of their own beside the one you test with at home, such as `connections-production.json`, start the server with `--connections-config <path>`.
+For the failover (below), the section names each Mac that runs ETCnomad, the production computer and a standby Mac such as the iMac, in a `hosts` list in place of `host`:
 
-The lights are online only while Eos answers. Once connected, the server sends Eos `/eos/ping` every second, and three in a row with no word from Eos take the lights offline with "Eos stopped answering the lights at <address>.", 3 to 4 seconds of silence. The server connects again every 5 seconds on its own, and Live plays on throughout. So a link between the two computers that loses packets in bursts drops the lights, though slides on the screen may hide it: at the 2026-11-08 service both computers were on Wi-Fi, and `ping -c 60 -i 0.5 <Eos's IP>` from the playback Mac lost 6 and then 9 of 60. Run that ping before the service. A run that loses any is a link that can drop the lights.
+```json
+{
+  "targets": {
+    "eos": {
+      "hosts": [
+        { "name": "iMac", "host": "192.0.2.21" },
+        { "name": "Production Mac", "host": "192.0.2.22" }
+      ],
+      "cueList": 1
+    }
+  }
+}
+```
+
+- `hosts`: in place of `host`, the list of the Macs that run ETCnomad, in order, each with a `name`, a `host` and its own `port`. The lights start on the first Mac in the list, unless the producer picked another (failing over to the other Mac, below).
+- Each Mac's `name` is how the producer page and the problem lines name it, such as `iMac`. No two names may match by the name rule of the cue list (below): after trimming, with each run of spaces as one, and ignoring letter case.
+- Each Mac's `host` is its address, as for `host` above, and each Mac needs a reservation on the stage router of its own.
+- Each Mac's `port` is its OSC TCP port, a whole number from 1 to 65535. Leave it out for 3032.
+- `cueList`: as above, one cue list for every Mac, since each opens the same weekly show file.
+
+The section-level `port` is the `host` form's alone, and the `hosts` form ignores it. The `host` form keeps working, as a list of one Mac with no name and no pick. The pick of a Mac needs the `release_lights_failover` flag on in the same file (section 7, "The features block"). With the flag off, the lights use the first Mac, the row names no Mac and offers no pick, and a kept pick is ignored. Production runs with the flag off until the failover is released. `pnpm check:config` checks each Mac's address as it checks `host` (section 7).
+
+A `host` that is missing or empty, a `port` out of range, or a `cueList` that is not a whole number of 1 or more disables the lights alone: their row reads "Not configured" with the reason, and every other target starts. In the `hosts` form, an empty or missing list, a Mac with no `name` or no `host`, a Mac's `port` out of range, two Macs whose names match by the name rule, or a section with both `host` and `hosts` disables the lights alone too. The server reads the file at start, so install it after a change (section 7). To keep the service's addresses in a file of their own beside the one you test with at home, such as `connections-production.json`, start the server with `--connections-config <path>`.
+
+The lights are online only while Eos answers. Once connected, the server sends Eos `/eos/ping` every second, and three in a row with no word from Eos take the lights offline with "Eos stopped answering the lights at <address>.", 3 to 4 seconds of silence. The server connects again every 5 seconds on its own, and Live plays on throughout. So a link between the two computers that loses packets in bursts drops the lights, though slides on the screen may hide it: at the 2026-11-08 service both computers were on Wi-Fi, and `ping -c 60 -i 0.5 <Eos's IP>` from the playback Mac lost 6 and then 9 of 60. Run that ping before the service. A run that loses any is a link that can drop the lights. With a `hosts` list, run the ping to each Mac in it, the standby Mac included: `ping -c 60 -i 0.5 <the standby Mac's IP>`. With `release_lights_failover` on and a `hosts` list, each problem line names the Mac by its name and address, such as "Eos on Production Mac stopped answering the lights at 192.0.2.22:3032."
 
 ### The weekly show file
 
@@ -501,12 +525,12 @@ No picture means the lights step found no colour to take: the picture has no opa
 
 ### The weekly routine
 
-For the routine, ETCnomad and ProPresenter are open on the playback Mac, with the week's playlist in ProPresenter (section 11). The lights step talks to the Eos and the ProPresenter that the `eos` and `propresenter` sections of the connections config name, so while you build the set those sections name the playback Mac itself, and `--connections-config <path>` reads another file when the service's addresses are in the default one. The playback Mac's ETCnomad takes the settings of "Eos's OSC settings" (above). A server that is running with the lights armed sees the lights step's moves from cue to cue as cues fired by hand (`test/fixtures/eos/README.md`) and pauses the lights: arm them again before the service.
+For the routine, ETCnomad and ProPresenter are open on the playback Mac, with the week's playlist in ProPresenter (section 11). The lights step talks to the Eos and the ProPresenter that the `eos` and `propresenter` sections of the connections config name, so while you build the set those sections name the playback Mac itself, and `--connections-config <path>` reads another file when the service's addresses are in the default one. With `release_lights_failover` on and two or more Macs in `hosts`, the lights step talks to the Mac the producer picked last on the Lights row for the connections config file it reads, or to the first Mac when none is kept or the one kept is no longer in `hosts`. It reads the pick and never changes it. The playback Mac's ETCnomad takes the settings of "Eos's OSC settings" (above). A server that is running with the lights armed sees the lights step's moves from cue to cue as cues fired by hand (`test/fixtures/eos/README.md`) and pauses the lights: arm them again before the service.
 
 1. Build the set: `pnpm build-set`. After its summary it prints the weekly show file's path and the three steps that open it.
 2. Open the weekly show file in ETCnomad: File, Open, the file, OK (ETC's [Opening Show Files](https://www.etcconnect.com/WebDocs/Controls/EosFamilyOnlineHelp/en/Content/05_Show_Files/Opening_Show_Files.htm)). The lights step cannot open a show in Eos, so this is the one step done by hand.
-3. Let the lights step run: `pnpm build-set --lights`. It labels and colours the song cues, saves the show as Shift and Update do at the keypad (ETC's [Saving Show Files](https://www.etcconnect.com/WebDocs/Controls/EosFamilyOnlineHelp/en/Content/05_Show_Files/Saving_Show_Files.htm)), and prints one line per song, a line for each cue of a chain with the song it belongs to, a line for each cue it copied, and one more when it took a follow or a hang off the copy, a warning for each colour light at intensity 0 in a song cue, and last the path of the saved file. Read the summary. With another show open in Eos it writes nothing, and prints the weekly show file and the steps that open it again.
-4. AirDrop the saved file, the path on the last line, to the production computer, put it in that computer's Eos show folder, and open it there at setup (below). The pre-service check on the lights then reads "Every song has a cue."; a show file the lights step did not finish reads `<song title>: no cue`.
+3. Let the lights step run: `pnpm build-set --lights`. It labels and colours the song cues, saves the show as Shift and Update do at the keypad (ETC's [Saving Show Files](https://www.etcconnect.com/WebDocs/Controls/EosFamilyOnlineHelp/en/Content/05_Show_Files/Saving_Show_Files.htm)), and prints one line per song, a line for each cue of a chain with the song it belongs to, a line for each cue it copied, and one more when it took a follow or a hang off the copy, a warning for each colour light at intensity 0 in a song cue, and last the path of the saved file. With `release_lights_failover` on and a `hosts` list, the line before the path reads `Eos on <name> at <host>:<port> saved the show:`, naming the Mac whose ETCnomad saved it. Read the summary. With another show open in Eos it writes nothing, and prints the weekly show file and the steps that open it again.
+4. AirDrop the saved file, the path on the last line, to the production computer, put it in that computer's Eos show folder, and open it there at setup (below). With an `Eos on <name>` line before the path, AirDrop the file instead to each Mac in `hosts` that the line does not name, and put it in each one's Eos show folder, so the weekly show file is on both Macs for the failover (below). The pre-service check on the lights then reads "Every song has a cue."; a show file the lights step did not finish reads `<song title>: no cue`.
 
 ### The cue list
 
@@ -541,6 +565,31 @@ At teardown:
 
 1. Disarm the lights on the producer page.
 2. Unplug the DMX cable from the Gadget II and plug it back into the room's lighting board, where it came from, so the board is back the way it was found.
+
+### Failing over to the other Mac
+
+With `release_lights_failover` on and two or more Macs in `hosts` (the lights' section of the connections config, above), the producer page's Lights row names the Mac the lights follow on its first line, `Mac: <name>`, and offers the Macs as a pick, labelled "Mac", each choice a Mac's name. A pick moves the lights to the other Mac with no restart, online or offline, armed or not. There is no automatic failover and no Eos Backup role: the server talks to one Mac at a time and does not watch the standby. With the flag off, or one Mac, the row offers no pick and the lights stay on the first Mac.
+
+Before the service, make the standby Mac ready:
+
+- The weekly show file is on both Macs (the weekly routine, above, step 4).
+- ETCnomad is installed on both Macs, with the settings of "Eos's OSC settings" (above) on each.
+- Each Mac has a reservation on the stage router (section 3's steps 2 to 5), and that address in `hosts`.
+- The ping to the standby Mac from the playback Mac, `ping -c 60 -i 0.5 <the standby Mac's IP>`, loses none of 60.
+
+To fail over, whoever runs lights:
+
+1. Move the Gadget II to the other Mac: its USB cable, with the ETCnomad dongle it plugs into (setup step 3, above), unless that Mac has a dongle of its own. Eos runs only as an offline editor or in mirror mode when no dongle is present (ETC's [ETCnomad](https://www.etcconnect.com/WebDocs/Controls/EosFamilyOnlineHelp/en/Content/02_Eos_Family_Product_Overview_and_Setup/Other_Eos_Family_Products/ETCnomad.htm)), so never leave the Mac that runs the lights without one. The DMX cable stays in the Gadget II.
+2. Open the weekly show file in that Mac's ETCnomad: File, Open, the file, OK (ETC's [Opening Show Files](https://www.etcconnect.com/WebDocs/Controls/EosFamilyOnlineHelp/en/Content/05_Show_Files/Opening_Show_Files.htm)).
+3. On the producer page, pick that Mac in the Lights row's "Mac" select, and confirm the question: "Move the lights to <name>? Move the Gadget II and open the show file there first." Cancel changes nothing.
+4. The row then reads "Paused: moved to <name>. Arm to follow the set." Press Arm, which fires nothing.
+5. Press Fire again, which fires the song cue of the song playing on that Mac. From then on each song's Count Off fires its cue as usual.
+
+When the new Mac's Eos does not answer, the row's problem line names the Mac and its address, such as "The lights could not reach Eos on Production Mac at 192.0.2.22:3032: no answer within 3 seconds." The server connects again every 5 seconds, so ETCnomad opened late still brings the lights online. Go, Back, the cue list and the pre-service check come from the Mac the lights follow.
+
+A restart of the server keeps the pick, so the lights start on the Mac picked last, or on the first Mac when that name is no longer in `hosts`. A start on the kept Mac does not pause the lights. The pick is kept per connections config file, in `lights-picks.json` in `~/Library/Application Support/setlist-controller`, beside `propresenter-picks.json`, so a pick made with the Dev file never moves the Production lights. The lights step (the weekly routine, above) writes to the picked Mac, and names it in the line before the saved path.
+
+After a failover, pick the first Mac again on the Lights row after the service, and confirm its question, so the next week starts on it.
 
 ## 10. The lobby ATEM: a wired link to the playback Mac
 
