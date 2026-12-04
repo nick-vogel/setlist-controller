@@ -126,9 +126,14 @@ async function liveHasAllSent(leader: Client) {
 
 describe('count in from stopped', () => {
   // A set of the playhead while stopped moves neither Live's start marker nor what start_playing plays
-  // from, and one sent in the tick of a jump while stopped and a start_playing is ignored
-  // (setlist-controller-archive#619, Live 12.4.16). The jump to the Verse moves the start marker, and
-  // once Live reports it, the set straight after start_playing moves the start into the count.
+  // from (setlist-controller-archive#619, Live 12.4.16). The jump to the Verse moves the start marker,
+  // and once Live reports it, the set straight after start_playing moves the start into the count. Live
+  // ignored a set sent in the tick of a jump while stopped and a start_playing on archive#619's set, for
+  // a reason not yet known, and honoured it on the contract test set, so the fake Live honours it and no
+  // test here can show Live playing from the landing on the one-tick sequence. What guards the wait is
+  // the sequence: with the fake Live's replies held, only the jump goes until they are released, and the
+  // startWaiting tests below see only the jump until COUNT_IN_LANDING_MS, so a start sent with the jump
+  // fails them whatever the fake Live does with the set (setlist-controller#195).
   it("jumps to the section the count starts in, then, once Live reports the jump, starts Live and moves it to the count's first bar together, and shows every client the target as a count-in", async () => {
     rig = await startRig(SET, { playing: false, position: 40 });
     const viewer = await rig.connectViewer();

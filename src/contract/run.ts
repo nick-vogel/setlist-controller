@@ -607,17 +607,31 @@ async function setTimeThenStartStep(run: Session): Promise<void> {
 }
 
 // Records whether Live plays, the section of its last playhead report since sentAt, and under the
-// observation given, whether every playhead report since sentAt is in the bar from the beat set: it
-// played from there, not from the Verse's locator or from where the playhead stood before.
-function observePlaysFromSetTime(run: Session, current: StepRecord, sentAt: number, observation: string) {
+// observation given, whether Live played from the beat set (playsFromSetTime). A step that jumped to
+// a locator first names it as the landing, so Live's report of the jump is left out.
+function observePlaysFromSetTime(run: Session, current: StepRecord, sentAt: number, observation: string, landing?: number) {
   const after = run.positions(sentAt);
   const last = after.at(-1)?.beats;
   current.observations['playing'] = run.latestPlaying();
   current.observations['section'] = last === undefined ? UNOBSERVED : sectionAt(last);
-  current.observations[observation] =
-    after.length === 0
-      ? UNOBSERVED
-      : yesNo(run.latestPlaying() === 'yes' && after.every(({ beats }) => beats >= SET_TIME_BEATS && beats < SET_TIME_BEATS + BEATS_PER_BAR));
+  current.observations[observation] = playsFromSetTime(after, run.latestPlaying(), { beat: SET_TIME_BEATS, landing });
+}
+
+// Whether Live played from the beat set, judged on the playhead reports since the sends: yes when Live
+// plays and every report is in the bar from that beat, not at a locator or where the playhead stood
+// before. A report on the landing, the locator a jump before the sends moved Live to, is left out: on
+// Live it can share the sends' millisecond (the count-in step at be29ebe), and on the fake Live it
+// comes after the sends (the one-tick step), so only its value tells it apart. A playing Live reports
+// a hair past the locator, 16.004 and on, never the locator itself, so a Live that ignores the set
+// still reads no.
+export function playsFromSetTime(
+  positions: readonly { beats: number }[],
+  playing: Value,
+  { beat, landing }: { beat: number; landing?: number },
+): Value {
+  const judged = landing === undefined ? positions : positions.filter(({ beats }) => Math.abs(beats - landing) >= LANDING_TOLERANCE_BEATS);
+  if (judged.length === 0) return UNOBSERVED;
+  return yesNo(playing === 'yes' && judged.every(({ beats }) => beats >= beat && beats < beat + BEATS_PER_BAR));
 }
 
 // Moves Live's start marker to the Chorus's locator, away from the Verse's, so the jump to the Verse
@@ -627,10 +641,12 @@ async function parkOnChorus(run: Session) {
   await run.sleep(SETTLE_MS);
 }
 
-// Live's same-tick trap: a jump to the Verse's locator while stopped, start_playing and a set
-// current_song_time to bar 2 of the Verse, back to back, all in one AbletonOSC tick. Real Live applies
-// the jump and ignores the set, and plays from the locator (setlist-controller-archive#619, Live
-// 12.4.16), as the fake Live models it. Live is stopped from the step before, and stops again after.
+// Whether Live honours a set in the tick of a jump while stopped: a jump to the Verse's locator while
+// stopped, start_playing and a set current_song_time to bar 2 of the Verse, back to back, all in one
+// AbletonOSC tick. Live 12.4.16 played from the beat set on the contract test set (the run of
+// 2026-12-03, setlist-controller#195), as the fake Live does, but ignored the set and played from the
+// locator on setlist-controller-archive#619's three-song set with a 2/4 bar, for a reason not yet
+// known. Live is stopped from the step before, and stops again after.
 async function jumpStartAndSetInOneTickStep(run: Session): Promise<void> {
   const current = run.begin(
     PLAYS_FROM_SET_TIME_IN_JUMP_TICK.step,
@@ -643,7 +659,7 @@ async function jumpStartAndSetInOneTickStep(run: Session): Promise<void> {
   run.send(abletonosc.setSongTime(SET_TIME_BEATS));
   run.started = true;
   await run.sleep(1000);
-  observePlaysFromSetTime(run, current, sentAt, PLAYS_FROM_SET_TIME_IN_JUMP_TICK.observation);
+  observePlaysFromSetTime(run, current, sentAt, PLAYS_FROM_SET_TIME_IN_JUMP_TICK.observation, cueTime(CUE.verse));
   run.send(abletonosc.stopPlaying());
   await run.sleep(SETTLE_MS);
 }
@@ -675,7 +691,7 @@ async function jumpThenStartAndSetStep(run: Session): Promise<void> {
   run.send(abletonosc.setSongTime(SET_TIME_BEATS));
   run.started = true;
   await run.sleep(1000);
-  observePlaysFromSetTime(run, current, sentAt, PLAYS_FROM_SET_TIME_AFTER_JUMP.observation);
+  observePlaysFromSetTime(run, current, sentAt, PLAYS_FROM_SET_TIME_AFTER_JUMP.observation, verse);
   run.send(abletonosc.stopPlaying());
   await run.sleep(SETTLE_MS);
 }

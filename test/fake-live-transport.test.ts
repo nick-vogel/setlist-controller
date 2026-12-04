@@ -9,11 +9,10 @@ import { decode, encode, type OscMessage, type OscOutArgument } from '../src/sha
 // 1-song contract check set at 120 BPM): the start marker, which start_playing plays from and a jump
 // while stopped moves, and the stop point, which continue_playing resumes from whatever moved while
 // stopped. A set current_song_time while stopped moves neither: it moves and reports the playhead
-// alone, and leaves the loop brace on (setlist-controller-archive#619, Live 12.4.16). Nor does a set
-// sent in the same tick as a jump while stopped and a start_playing after it: Live plays from the
-// jump's locator, and the fake Live takes the messages one turn of its event loop receives as one tick,
-// so messages sent back to back share it and a barrier ends it. These cases replay those trials against
-// the fake Live, and read only what its listeners report.
+// alone, and leaves the loop brace on (setlist-controller-archive#619, Live 12.4.16). A set straight
+// after a start_playing moves playback there at once, in the tick of a jump while stopped included
+// (the contract run of 2026-12-03, Live 12.4.16, setlist-controller#195). These cases replay those
+// trials against the fake Live, and read only what its listeners report.
 
 const cleanups: (() => Promise<unknown>)[] = [];
 
@@ -226,7 +225,7 @@ describe('the fake Live transport while stopped', () => {
     expect(await live.playsFrom()).toBeCloseTo(24, 3);
   });
 
-  it("ignores a set current_song_time sent with start_playing in the tick of a jump while stopped, and plays from the jump's locator, but plays from the set beat when the start and the set come a tick after the jump", async () => {
+  it('plays from the set beat on a jump while stopped, then start_playing and a set current_song_time in one tick, as it does when the start and the set come a tick after the jump', async () => {
     const live = await start();
     // The start marker away from the Verse, so the jump to it is a move.
     live.jump(CUE.chorus);
@@ -236,9 +235,8 @@ describe('the fake Live transport while stopped', () => {
     live.startPlaying();
     live.setSongTime(24);
     const messages = await live.barrier();
-    expect(live.positions(messages)).toEqual([16]);
     expect(live.playing(messages)).toEqual([true]);
-    expect(await live.playsFrom()).toBeCloseTo(16, 3);
+    expect(await live.playsFrom()).toBeCloseTo(24, 3);
     live.stopPlaying();
     live.jump(CUE.chorus);
     await live.barrier();

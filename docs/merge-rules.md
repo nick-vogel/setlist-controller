@@ -24,3 +24,22 @@ Read by the merge owner session before the first gate. Source: GitHub settings o
   script stops the server, so first check `launchctl list | grep com.nlvogel.setlist-controller`. When the server runs,
   ask Nick to quit the app and wait for his word before the script runs. After the script, tell Nick to open the app
   again.
+
+## How work reaches the merge owner
+
+One thread runs an epic from the grilling to its last merge, and the merge owner sees only finished pull requests.
+
+1. **The epic thread.** Nick grills, writes the spec and writes the tickets in one thread. That thread is the epic
+   thread for the rest of the epic.
+2. **The work.** The epic thread bootstraps the worktrees, then starts the epic loop or one thread per ticket. Each
+   ticket thread reports to the epic thread, not to Nick and not to the merge owner.
+3. **The hand-off.** When a ticket's pull request has passed its code review and its second opinion, the epic thread
+   sends it to the merge owner thread: the PR's URL, its head sha, the review and second opinion results, Nick's words
+   about the PR, and any step that differs from these rules.
+4. **The merge.** The merge owner runs the gates, asks Nick for "merge", merges, and sends the merge sha back to the
+   epic thread. The sha always goes to the epic thread, even when a ticket thread sent the PR, because only the epic
+   thread knows which tickets wait on which.
+5. **The close.** The epic thread closes the ticket with the merge sha and starts any ticket that waited on it.
+
+A conflict or a red check found by the merge owner goes back to the thread that sent the PR. Nick reads an epic's
+progress in its epic thread, and what waits to merge in the merge owner thread.

@@ -52,7 +52,7 @@ const BEHAVIOURS: { label: string; step: string; observation: string; fake: stri
   {
     label: 'A jump while stopped, start_playing and set current_song_time in one tick play from that beat',
     ...PLAYS_FROM_SET_TIME_IN_JUMP_TICK,
-    fake: 'no',
+    fake: 'yes',
   },
   {
     label: 'A jump while stopped, then start_playing and set current_song_time together once Live reports the jump, plays from that beat',

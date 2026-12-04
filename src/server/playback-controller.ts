@@ -149,7 +149,8 @@ export const METER_SETTLE_MS = 50;
 // Live reports a jump while stopped on AbletonOSC's next tick, about 110 ms on (setlist-controller-
 // archive#619), so a count-in whose start waits for that report sends it once this long has passed
 // with none: Live already sat on the locator, which a listener does not report, or the report or the
-// jump was lost. It is more than two ticks, so the start never shares the jump's tick on a late one.
+// jump was lost. It is more than two ticks, so the start never shares the jump's tick on a late one,
+// where Live may lose the set sent with it (abletonosc.ts setSongTime).
 export const COUNT_IN_LANDING_MS = 250;
 
 // The clock times a jump tapped while stopped, which no report of the playhead may ever clear, and a
@@ -252,7 +253,8 @@ export function startPlaybackController(
   // count-in's jump while stopped moved Live's start marker to, so start_playing plays from there until
   // the set of the playhead sent with it moves Live into the count. started is whether the start has
   // gone to Live: a count that needs that set holds its start until Live reports the jump's move to the
-  // landing, or until COUNT_IN_LANDING_MS passes (landingWait), since a set in the jump's tick is lost.
+  // landing, or until COUNT_IN_LANDING_MS passes (landingWait), since a set in the jump's tick may be
+  // lost (abletonosc.ts setSongTime).
   let countIn: { count: { time: number; end: number }; sent: boolean; reached: boolean; landing: number; started: boolean } | null =
     null;
   // Stops the timer that ends a held count-in Live never reported starting, once its whole count
@@ -1544,8 +1546,8 @@ export function startPlaybackController(
           // the section that holds the count's start, the landing, which moves Live's start marker
           // there, then sends start_playing and a set of the playhead to the count's start together,
           // which moves the start into the count (abletonosc.ts setSongTime, setlist-controller#97).
-          // The start waits for the jump's report, or COUNT_IN_LANDING_MS, since Live ignores a set
-          // in the tick of the jump. A count that starts on the landing needs no set, so its start
+          // The start waits for the jump's report, or COUNT_IN_LANDING_MS, since Live may ignore a
+          // set in the tick of the jump. A count that starts on the landing needs no set, so its start
           // goes with the jump, as Play from start's does. The holder is always in the target's song,
           // since the count never starts before the song's first locator, even where the song before
           // ends on it. Playback then lands on the target's downbeat with no jump. A brace on the
