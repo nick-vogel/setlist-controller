@@ -146,7 +146,10 @@ song cue label, the colour channels and the saturation from config/lights.json, 
 eos section, and ProPresenter's address from the propresenter section, of the connections config: --connections-config
 <path>, a relative one resolved as --output-root is, or by default the Production one,
 ~/Library/Application Support/setlist-controller/connections-production.json, or with --dev the Dev one,
-connections-dev.json in the same folder. It writes to Eos only when the show open in Eos is the newest weekly show
+connections-dev.json in the same folder. Eos is the first Mac of the eos section, or, when the connections config's
+release_lights_failover is on and its eos section lists two or more Macs in hosts, the Mac the producer picked last for
+that connections config, kept in lights-picks.json in the same folder, with the first Mac when none is kept or the one
+kept is no longer listed. The lights step reads that pick and never changes it. It writes to Eos only when the show open in Eos is the newest weekly show
 file for the date in the show folder, and only while the command line reads LIVE. Song n's cue is the first cue of the
 cue list labelled as the song cue label gives it for n, Song 1 for "Song {n}", trimmed, with each run of spaces as one,
 in any letter case, or, with none, the first cue labelled with the song's title, as a run before this one left it. A
@@ -181,8 +184,9 @@ template's colour. Then the show is saved, as Shift and Update save it at the ke
 number, its title, its cue, and its colour as hue and as red, green and blue with the background file the colour came
 from, or template colour and why; then one line for each cue of a chain, with the song it belongs to; then one line for
 each cue it copied, with the cue it is a copy of, and one more when a follow or a hang was taken off the copy; then one
-warning line for each colour channel at intensity 0 in a song cue, where the colour will not show; and last the path of
-the show file the save made. A warning never stops the run. It sets no intensity and no channel but the colour channels.
+warning line for each colour channel at intensity 0 in a song cue, where the colour will not show; then, with
+release_lights_failover on and a Mac with a name, Eos on <name> at <host>:<port> saved the show:, naming the Mac whose
+ETCnomad saved it; and last the path of the show file the save made. A warning never stops the run. It sets no intensity and no channel but the colour channels.
 When the lights step is not done, one line on stderr says why, exit 1. Nothing is written to Eos with no set built for
 the date, a connections config that names no Eos or no ProPresenter, Eos or ProPresenter not answering, another show
 open in Eos, a command line that does not read LIVE, no cue for song 1 or for a song before one that has a cue, a chain
