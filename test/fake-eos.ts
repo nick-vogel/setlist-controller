@@ -967,8 +967,9 @@ export async function startFakeEos({ refusing = false }: { refusing?: boolean } 
 // checked-in fixture can hold it. Each file goes in one folder inside the worktree's dist, never the
 // OS temp folder, made on the first write.
 export type ConnectionsConfigs = {
-  // Writes a connections config with these targets, and returns its path.
-  write(targets: Record<string, unknown>): Promise<string>;
+  // Writes a connections config with these targets, and the "features" block beside them when one
+  // is given, and returns its path.
+  write(targets: Record<string, unknown>, features?: Record<string, unknown>): Promise<string>;
   // Removes the folder and every file in it. The next write makes a new one.
   remove(): Promise<void>;
 };
@@ -978,11 +979,11 @@ const REPO_ROOT = resolve(import.meta.dirname, '..');
 export function connectionsConfigs(): ConnectionsConfigs {
   let dir: string | undefined;
   return {
-    async write(targets) {
+    async write(targets, features) {
       await mkdir(join(REPO_ROOT, 'dist'), { recursive: true });
       dir ??= await mkdtemp(join(REPO_ROOT, 'dist/eos-'));
       const path = join(dir, `connections-${Math.random().toString(36).slice(2)}.json`);
-      await writeFile(path, JSON.stringify({ targets }));
+      await writeFile(path, JSON.stringify(features === undefined ? { targets } : { targets, features }));
       return path;
     },
     async remove() {

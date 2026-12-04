@@ -16,7 +16,7 @@ const GOOD_CONNECTIONS = {
   midi: { pedal: 'MIDI Commander' },
   targets: {
     propresenter: { host: '192.168.1.20' },
-    eos: { host: '10.0.0.5', cueList: 1, hosts: [{ name: 'Primary console', host: '172.16.4.9' }, { name: 'Backup', host: '192.0.2.7' }] },
+    eos: { cueList: 1, hosts: [{ name: 'Primary console', host: '172.16.4.9' }, { name: 'Backup', host: '192.0.2.7' }] },
     atem: { host: '127.0.0.1', pro: 2, camera: 1 },
   },
 };
@@ -138,8 +138,8 @@ describe('pnpm check:config', () => {
     ['a public address', { propresenter: { host: '8.8.8.8' } }, '8.8.8.8'],
     ['an address just past 172.16.0.0/12', { propresenter: { host: '172.32.0.1' } }, '172.32.0.1'],
     ['a .local name', { propresenter: { host: 'production-mac.local' } }, 'production-mac.local'],
-    ['a .local name in an eos "hosts" list', { eos: { host: '10.0.0.5', cueList: 1, hosts: [{ name: 'Console', host: 'console.local' }] } }, 'console.local'],
-    ['a public address in an eos "hosts" list', { eos: { host: '10.0.0.5', cueList: 1, hosts: [{ name: 'Console', host: '1.2.3.4' }] } }, '1.2.3.4'],
+    ['a .local name in an eos "hosts" list', { eos: { cueList: 1, hosts: [{ name: 'Console', host: 'console.local' }] } }, 'console.local'],
+    ['a public address in an eos "hosts" list', { eos: { cueList: 1, hosts: [{ name: 'Console', host: '1.2.3.4' }] } }, '1.2.3.4'],
     ['an IPv4 address with an octet past 255', { atem: { host: '10.0.0.256', pro: 2, camera: 1 } }, '10.0.0.256'],
     ['a host nested deeper in a section', { propresenter: { host: '192.168.1.20', backup: { host: '8.8.4.4' } } }, '8.8.4.4'],
   ])('fails %s as a host, and names the file and the host', async (_, targets, host) => {
@@ -153,7 +153,7 @@ describe('pnpm check:config', () => {
     const hosts = ['10.255.255.255', '172.31.0.1', '192.168.0.1', '127.8.8.8', '192.0.2.1', '198.51.100.1', '203.0.113.254'];
     const result = await withTargets({
       ...GOOD_CONNECTIONS.targets,
-      eos: { host: '10.0.0.5', cueList: 1, hosts: hosts.map((host) => ({ name: 'stage.example.com', host })) },
+      eos: { cueList: 1, hosts: hosts.map((host, index) => ({ name: `stage-${index + 1}.example.com`, host })) },
     });
     expect(result.stderr).toBe('');
     expect(result.status).toBe(0);
