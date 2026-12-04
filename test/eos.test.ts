@@ -4389,10 +4389,16 @@ describe('the lights pick across a restart', () => {
 
     const onB = await serve(configB, statePath);
     await onB.onlineOn('iMac');
+    // A pick with B keeps A's pick beside it in the one store.
+    await onB.pick('Production Mac');
+    await onB.onlineOn('Production Mac');
+    await vi.waitFor(async () => expect(await stored(statePath)).toEqual({ picks: { [configA]: 'Production Mac', [configB]: 'Production Mac' } }));
     const againOnA = await serve(configA, statePath);
     await againOnA.onlineOn('Production Mac');
+    const againOnB = await serve(configB, statePath);
+    await againOnB.onlineOn('Production Mac');
 
-    expect(await stored(statePath)).toEqual({ picks: { [configA]: 'Production Mac' } });
+    expect(await stored(statePath)).toEqual({ picks: { [configA]: 'Production Mac', [configB]: 'Production Mac' } });
   });
 
   // Each makes the store at the path unreadable or malformed for the config file, and says which
