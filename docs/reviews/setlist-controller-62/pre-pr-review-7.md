@@ -31,6 +31,7 @@
 - This round, finding 1: a planned jump (`>>>`) is carried in `waitingSpend` on the waiting jump (and `cueWait` while held for its spoken cue) and marked spent only when that jump lands, mirroring how `waitingLeaves` carries the press-time file-order decision across `cueWait` and `jumpTo`.
 - This round, finding 2: `followCue` checks `wrapsAt(at)` live on each position report rather than caching `wraps` on `cueWait` at tap time.
 - This round, finding 4: cue WAV path collisions (case-insensitive or `/`, `:` → `-`) are disambiguated on `CueFile` before both `placeCues` and `copyCues` run so Live's XML `FileRef` and the written file under `Songs/_cues/` always agree, keeping `<n> - <section>.wav` unchanged when there is no collision.
+- Remediation of round 7, finding 1 (`7cb6e54`): the section to spend rides beside the waiting jump in `waitingSpend` and is spent on the landing report, after `spentSong` and before `followPlannedJump`. It is passed through held cues as `waitingLeaves` is, with no field on `cueWait`. A report that proves a jump lost sends no bar-after planned jump, as one that lands a jump sends none.
 
 ## Confirmed Issues
 
@@ -671,3 +672,35 @@ New/modified test files audited statically across the branch (49 test files touc
 
 ## Verdict
 **Not ready** until finding 1 (MEDIUM) is fixed, and full `pnpm test`, `pnpm test:e2e`, and `pnpm check:private` are confirmed green outside the sandbox on `2e2fcb3` (or the remediated HEAD). Finding 1 is a concrete live-stage playback defect in a core `#63` feature (a planned jump `>>>` spent on send instead of landing causes double-`Next`, last-bar `Next`, or a cancelled `Next` to send Live to the wrong section or lose the planned jump). Zero CRITICAL or HIGH findings; findings 2–16 are all LOW and can either ride along or ship as follow-up tickets.
+
+## Remediation, 2026-12-04
+| Finding | Commit | Proof | Comments added | Verify verdict |
+| --- | --- | --- | --- | --- |
+| 1 (MEDIUM) | `7cb6e54` setlist-controller#62 pre-PR review 7 finding 1: a planned jump is spent when it lands, not when it is sent | red→green: `pnpm exec vitest run test/planned-jump.test.ts` (4 new tests red at `b4b29af`: second Next before the downbeat, Next in the last bar after the plan sent the jump, a restart replacing the sent jump, a restart replacing the held Next) and `pnpm exec vitest run --root docs/reviews/setlist-controller-62/repro review-7` (3 `finding 1` cases red at `b4b29af`, green at `7cb6e54`); preserve suites `test/planned-jump.test.ts test/spoken-cues.test.ts test/guide-mute.test.ts test/propresenter.test.ts` 479/479 | 1 new (test cue set: why the song stops at its End); 2 existing comments rewritten so they stay true (`followPlannedJump`'s "spent once sent", `case 'next'`'s "so it is spent") | proved by execution (MEDIUM, proof executed, preserve suites green; no verify agent per triage) |
+| 2 (LOW) | not worked | n/a | n/a | deferred by design (eng-pipeline#34) |
+| 3 (LOW) | not worked | n/a | n/a | deferred by design (eng-pipeline#34) |
+| 4 (LOW) | not worked | n/a | n/a | deferred by design (eng-pipeline#34) |
+| 5 (LOW) | not worked | n/a | n/a | deferred by design (eng-pipeline#34) |
+| 6 (LOW) | not worked | n/a | n/a | deferred by design (eng-pipeline#34) |
+| 7 (LOW) | not worked | n/a | n/a | deferred by design (eng-pipeline#34) |
+| 8 (LOW) | not worked | n/a | n/a | deferred by design (eng-pipeline#34) |
+| 9 (LOW) | not worked | n/a | n/a | deferred by design (eng-pipeline#34) |
+| 10 (LOW) | not worked | n/a | n/a | deferred by design (eng-pipeline#34) |
+| 11 (LOW) | not worked | n/a | n/a | deferred by design (eng-pipeline#34) |
+| 12 (LOW) | not worked | n/a | n/a | deferred by design (eng-pipeline#34) |
+| 13 (LOW) | not worked | n/a | n/a | deferred by design (eng-pipeline#34) |
+| 14 (LOW) | not worked | n/a | n/a | deferred by design (eng-pipeline#34) |
+| 15 (LOW) | not worked | n/a | n/a | deferred by design (eng-pipeline#34) |
+| 16 (LOW, comment hygiene) | not worked | n/a | n/a | deferred by design (eng-pipeline#34) |
+
+Full checks at `7cb6e54`: `pnpm -s lint` pass, `pnpm -s typecheck` pass, `pnpm -s check:private` pass (and `--range origin/main..HEAD` pass), `pnpm -s test` 139 files, 4129 passed and 6 skipped, `pnpm -s test:e2e` 250 passed. Repro `review-7`: the 3 `finding 1` cases now pass; the 4 cases for deferred findings 2 to 5 still fail, as expected.
+
+Where the fix departs from the recommended diff:
+- `cueWait` carries no `spend` field. `followCue` and `case 'loop'` pass `waitingSpend` to `jumpTo`, the way they already pass `waitingLeaves`: while `cueWait` is set, `waitingSpend` is always the one its `cueJump` set, since only `cueJump` sets `cueWait`, and `jumpTo` and `clearJump` clear both.
+- The recommended diff alone opened a new path, found by the line-by-line audit and proved by execution: leaving a lost planned jump unspent (Design intent) let `followPlannedJump`'s bar-after path send the jump again on the report that proved it lost. On a song whose last section carries the jump and whose End stops, that report lands on End within a bar of the last bar, so the controller sent Stop and then the jump again (`jumps` `[1, 1]` where `b4b29af` gave `[1]`). That path's own comment limits it to a report "with none in its last bar", so a report that proves a jump lost now sends none, as one that lands a jump already sends none (`jumpLost` beside `landing`). Pinned by `test/planned-jump.test.ts` "is not sent again when it is lost on the way to Live from the song's last section, which stops at End", which fails on the recommended diff and passes at `b4b29af` and `7cb6e54`. Side effect beyond finding 1: a lost tap from a planned-leave section's last bar onto End no longer gets the planned jump sent behind it either. At `b4b29af` it did, because a tap never spends.
+
+### Known regressions, deferred
+- None introduced by this round.
+
+### Rework briefs
+- None (no verify pass ran, so there was no rework).
