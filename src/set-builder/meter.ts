@@ -15,6 +15,20 @@ export function barLength(code: number): number {
   return (numerator * 4) / denominator;
 }
 
+// The meter's code on beat `beat`: the last change at or before it, or the code it starts on.
+export function meterCodeAt({ start, changes }: Meter, beat: number): number {
+  return changes.findLast((change) => change.time <= beat)?.code ?? start;
+}
+
+// The main beats of a bar in the meter `code`, as a spoken cue counts them, and the quarter-note beats each lasts: a
+// compound meter, a denominator of 8 with a numerator of 6, 9 or 12, counts its dotted quarters, so 6/8 has 2; every
+// other meter counts each beat of its numerator, so 3/4 has 3 and 7/8 has 7.
+export function mainBeats(code: number): { count: number; length: number } {
+  const { numerator, denominator } = decode(code);
+  if (denominator === 8 && [6, 9, 12].includes(numerator)) return { count: numerator / 3, length: 1.5 };
+  return { count: numerator, length: 4 / denominator };
+}
+
 // The time signature as it is written, `6/8`.
 export function timeSignature(code: number): string {
   const { numerator, denominator } = decode(code);

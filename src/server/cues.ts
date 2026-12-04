@@ -62,9 +62,10 @@ const PLAYED_ON = 1;
 // - a jump landing, on the bar line Live makes it on and never on the tap, a jump to the section
 //   playing included, which fires it again;
 // - Play from start, when its jump lands, or when Live starts on the song's first section;
-// - a count-in landing on the section it counted in to, and nothing before it: not the Count Off it
-//   counts through, nor a section or End the playhead passes on the way. When the jump to that
-//   section is lost, the count-in ends on the section Live plays on in, which is its landing;
+// - a count-in landing on the section it counted in to, and nothing before it: not the bars before
+//   it that it counts through, nor a section or End the playhead passes on the way. When the move to
+//   the count's start, or the jump to a target the leader moved it to, is lost, the count-in ends on
+//   the section Live plays on in, which is its landing;
 // - a start, Live going from stopped to playing from where the playhead sat, on the start of a
 //   section or before it, whichever Live reports first of the start and the playhead moving on.
 // Nothing fires while Live is stopped, nor for a start mid-section, nor for a move back inside a
@@ -159,10 +160,11 @@ export function startCues(onCue: (cue: Cue) => void, onMove: OnMove = () => {}):
   };
 
   // A report of the playhead while Live plays, in the state before and the state now. While a
-  // count-in is held through the report, nothing fires: the move to its Count Off, the Count Off, an
-  // End it sits on, and the section after it that a late landing plays into for a bar. A count-in the
-  // report ends without landing lost its jump to the target, and the section Live plays on in gets
-  // its landing cue, unless a start that waited for this report judges it (startJudged).
+  // count-in is held through the report, nothing fires: the move to its count's start, each section
+  // the count plays through, an End it sits on, and the section after it that a late landing plays
+  // into for a bar. A count-in the report ends without landing lost its move or its jump, and the
+  // section Live plays on in gets its landing cue, unless a start that waited for this report judges
+  // it (startJudged).
   const moved = (before: PlaybackState, state: PlaybackState, set: SetList, startJudged: boolean) => {
     const from = before.position;
     const to = state.position;
@@ -233,7 +235,7 @@ export function startCues(onCue: (cue: Cue) => void, onMove: OnMove = () => {}):
         else if (waiting && startJumped(before, state, set)) return;
         else {
           // A start the count-in still holds was the count-in's. Once the report shows the count-in
-          // ended, its jump to the Count Off was lost, and Live plays on from where the start was.
+          // ended, its move to the count's start was lost, and Live plays on from where the start was.
           const start = waiting && !state.countIn && startAt(waiting.state, set, waiting.at);
           if (start) raise(start.song, start.section, 'played-into');
           moved(before, state, set, waiting !== null);

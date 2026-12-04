@@ -24,6 +24,7 @@ it("plays from the locator when a start's report lands between a Stop and the pr
       continuePlaying: () => sent.push('continue'),
       startPlaying: () => sent.push('start'),
       stopPlaying: () => sent.push('stop'),
+      setSongTime: (beats) => sent.push(`set time ${beats}`),
       loopOn: () => {},
       loopOff: () => {},
       setMetronome: () => {},
@@ -31,6 +32,8 @@ it("plays from the locator when a start's report lands between a Stop and the pr
       fadeOut: () => {},
       fadeIn: () => {},
       countOff: () => {},
+      fireCue: () => {},
+      muteGuide: () => {},
     },
     manualClock(),
   );
@@ -55,6 +58,7 @@ it('waits for the bar line on a second press once Live reports the start the fir
       continuePlaying: () => sent.push('continue'),
       startPlaying: () => sent.push('start'),
       stopPlaying: () => sent.push('stop'),
+      setSongTime: (beats) => sent.push(`set time ${beats}`),
       loopOn: () => {},
       loopOff: () => {},
       setMetronome: () => {},
@@ -62,6 +66,8 @@ it('waits for the bar line on a second press once Live reports the start the fir
       fadeOut: () => {},
       fadeIn: () => {},
       countOff: () => {},
+      fireCue: () => {},
+      muteGuide: () => {},
     },
     manualClock(),
   );

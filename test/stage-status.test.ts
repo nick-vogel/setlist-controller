@@ -140,6 +140,7 @@ const SNAPSHOT: Snapshot = {
   songMeters: { 1: 4, 2: 4 },
   songTimings: {},
   power: { source: 'ac', percent: 100 },
+  cuesTrack: 'found',
   safeMode: true,
   metronome: true,
 };

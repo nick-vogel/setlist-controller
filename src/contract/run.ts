@@ -1,19 +1,25 @@
 import { createSocket, type Socket } from 'node:dgram';
 import { setTimeout as delay } from 'node:timers/promises';
+import { COUNT_IN_LANDING_MS } from '../server/playback-controller.ts';
 import * as abletonosc from '../shared/abletonosc.ts';
-import { CUE_POINTS, LISTENED_PROPERTIES, listenReply, METRONOME, PROBE, TRACK_DATA, TRACK_VOLUME, type OutMessage } from '../shared/abletonosc.ts';
+import { CLIP_SLOT_IS_PLAYING, CUE_POINTS, LISTENED_PROPERTIES, listenReply, METRONOME, PROBE, TRACK_DATA, TRACK_MUTE, TRACK_NAMES, TRACK_VOLUME, type OutMessage } from '../shared/abletonosc.ts';
 import { decode, encode, type OscArgument, type OscOutArgument } from '../shared/osc.ts';
 import {
   BEATS_PER_BAR,
+  countInLabel,
   CUE,
+  CUE_CLIP_SLOT,
+  CUES_TRACK_INDEX,
   cueTime,
   groupedLabel,
   isTestSet,
   isTestSetTracks,
   locatorLine,
+  MUTE_PROBE_TRACK_INDEX,
   sectionAt,
   type Section,
   TEST_SET,
+  TEST_SET_COUNT_IN,
   TEST_SET_LOOP,
   TEST_SET_SIGNATURE,
   TEST_SET_TEMPO,
@@ -60,9 +66,13 @@ export const UNOBSERVED = 'unobserved';
 // The observations the report reads by name, as the step and the key each is recorded under.
 export const LOCATORS = { step: 'cue-points', observation: 'locators' } as const;
 export const PLAYS_FROM_LOCATOR = { step: 'jump-then-start', observation: 'plays from the locator' } as const;
+export const PLAYS_FROM_SET_TIME = { step: 'set-time-then-start', observation: 'plays from the beat set' } as const;
+export const PLAYS_FROM_SET_TIME_IN_JUMP_TICK = { step: 'jump-start-and-set-in-one-tick', observation: 'plays from the beat set' } as const;
+export const PLAYS_FROM_SET_TIME_AFTER_JUMP = { step: 'jump-then-start-and-set', observation: 'plays from the beat set' } as const;
 export const RESUMES_AT_STOP_POINT = { step: 'continue-after-stop', observation: 'resumes at the stop point' } as const;
 export const SECOND_JUMP_REPLACES = { step: 'second-jump-replaces', observation: 'second jump replaces the waiting one' } as const;
 export const PLAYHEAD_AFTER_STOP = { step: 'stop', observation: 'playhead after stop' } as const;
+export const CLIP_STARTS_ON_BAR_LINE = { step: 'clip-slot-fire', observation: 'starts on the next bar line' } as const;
 
 // Longer than AbletonOSC's ~100 ms tick, so a message sent has been handled and its reports are in.
 const SETTLE_MS = 500;
@@ -70,6 +80,8 @@ const REPLY_TIMEOUT_MS = 2000;
 // Two bars at the test set's tempo.
 const MID_BAR_TIMEOUT_MS = 4000;
 const POLL_MS = 10;
+// Live's song time is float32, so a report on a locator may arrive a hair off it.
+const LANDING_TOLERANCE_BEATS = 1e-4;
 // How far the playhead may sit from the last report before a stop and still read "at stop point". At
 // 120 BPM a report can be a tick old and the stop can land a tick later, about 0.4 beats in all, and a
 // slow tick adds more; a playhead that went back to a locator or the start moves many beats.
@@ -115,6 +127,7 @@ export async function runContractCheck({ target, bindHost, signal }: RunOptions)
     }
     for (const [track, volume] of run.savedVolumes) await run.flush(abletonosc.setTrackVolume(track, volume));
     if (run.savedMetronome !== undefined) await run.flush(abletonosc.setMetronome(run.savedMetronome));
+    if (run.muteSet) await run.flush(abletonosc.setTrackMute(MUTE_PROBE_TRACK_INDEX, false));
     await new Promise<void>((resolve) => socket.close(() => resolve()));
   }
   return run.record;
@@ -235,6 +248,8 @@ function session(socket: Socket, target: Target, signal?: AbortSignal) {
     savedVolumes: new Map<number, number>(),
     // The metronome as the metronome step read it, until the step has set it back.
     savedMetronome: undefined as boolean | undefined,
+    // Whether the mute step has muted its track and not yet seen it unmuted.
+    muteSet: false,
   };
 }
 
@@ -248,9 +263,14 @@ const STEPS: ((run: Session) => Promise<void>)[] = [
   listenStep,
   trackVolumesStep,
   metronomeStep,
+  trackMuteStep,
   loopOffStep,
   jumpWhileStoppedStep,
+  setTimeThenStartStep,
+  jumpStartAndSetInOneTickStep,
+  jumpThenStartAndSetStep,
   jumpThenStartStep,
+  clipSlotFireStep,
   continueAfterStopStep,
   jumpWhilePlayingStep,
   secondJumpReplacesStep,
@@ -325,6 +345,10 @@ async function listenStep(run: Session): Promise<void> {
       `The loop brace starts at beat ${round(Number(loopStart))} and is ${round(Number(loopLength))} beats long, not the test set's ${TEST_SET_LOOP.start} and ${TEST_SET_LOOP.length}.`,
     );
   }
+  const countIn = run.reportsOn(listenReply('count_in_duration')).at(-1)?.args[0];
+  if (typeof countIn === 'number' && countIn !== TEST_SET_COUNT_IN) {
+    run.record.warnings.push(`Live's count-in setting is ${countInLabel(countIn)}, not the test set's ${countInLabel(TEST_SET_COUNT_IN)}.`);
+  }
 }
 
 // The fade's messages: the track list, then each track's volume read, set, read back, set back to the
@@ -350,6 +374,13 @@ async function trackVolumesStep(run: Session): Promise<void> {
   }
   current.observations['reply types'] = reply.types;
   current.observations['tracks'] = tracks;
+  // The controller finds the CUES track in the track names, a read of its own beside the set's.
+  const namesAt = run.now();
+  run.send(abletonosc.getTrackNames());
+  await run.waitFor(() => run.reportsOn(TRACK_NAMES, namesAt).length > 0, REPLY_TIMEOUT_MS);
+  const names = run.reportsOn(TRACK_NAMES, namesAt)[0];
+  current.observations['track names reply types'] = names?.types ?? UNOBSERVED;
+  current.observations['track names'] = names ? names.args.map((name) => String(name)) : UNOBSERVED;
   if (!isTestSetTracks(tracks)) {
     const listed = (lines: string[]) => (lines.length === 0 ? 'none' : lines.join(', '));
     run.record.warnings.push(
@@ -443,6 +474,42 @@ async function metronomeStep(run: Session): Promise<void> {
   current.observations['set back as it was'] = yesNo(back?.args[0] === was);
 }
 
+// The guide's mute: read the probe track's mute, mute it with an int, read it back, unmute it with an
+// int, and read it again. It runs before anything plays, so no change is ever heard.
+async function trackMuteStep(run: Session): Promise<void> {
+  const current = run.begin('track-mute', "Mute a track, read its mute back, and unmute it");
+  const readMute = async () => {
+    const readAt = run.now();
+    run.send(abletonosc.getTrackMute(MUTE_PROBE_TRACK_INDEX));
+    await run.waitFor(() => run.reportsOn(TRACK_MUTE, readAt).length > 0, REPLY_TIMEOUT_MS);
+    return run.reportsOn(TRACK_MUTE, readAt)[0];
+  };
+  const mutedOf = (reply: Report | undefined) => (reply && reply.args[0] === MUTE_PROBE_TRACK_INDEX ? reply.args[1] : undefined);
+
+  const before = await readMute();
+  if (!before) {
+    current.notes.push(`No reply to ${TRACK_MUTE} within ${REPLY_TIMEOUT_MS} ms, so no mute was set.`);
+    current.observations['mute reply types'] = UNOBSERVED;
+    current.observations['reads back the mute set'] = UNOBSERVED;
+    current.observations['set back'] = UNOBSERVED;
+    return;
+  }
+
+  run.muteSet = true;
+  run.send(abletonosc.setTrackMute(MUTE_PROBE_TRACK_INDEX, true));
+  await run.sleep(SETTLE_MS);
+  const set = await readMute();
+
+  run.send(abletonosc.setTrackMute(MUTE_PROBE_TRACK_INDEX, false));
+  await run.sleep(SETTLE_MS);
+  const back = await readMute();
+  if (mutedOf(back) === false) run.muteSet = false;
+
+  current.observations['mute reply types'] = dedupe([before, set, back].flatMap((reply) => (reply ? [reply.types] : [])).sort()).join(' ');
+  current.observations['reads back the mute set'] = yesNo(mutedOf(set) === true);
+  current.observations['set back'] = yesNo(mutedOf(back) === false);
+}
+
 async function loopOffStep(run: Session): Promise<void> {
   const current = run.begin('loop-off', 'Turn the loop off');
   const sentAt = run.now();
@@ -460,6 +527,115 @@ async function jumpWhileStoppedStep(run: Session): Promise<void> {
   current.observations['position'] = landed === undefined ? UNOBSERVED : round(landed);
   current.observations['section'] = landed === undefined ? UNOBSERVED : sectionAt(landed);
   current.observations['playing'] = run.latestPlaying();
+}
+
+// Whether a move of the playhead while stopped moves Live's start marker, as a jump does: a set
+// current_song_time to bar 2 of the Verse while stopped, then start_playing, back to back. Real Live
+// says it does not (setlist-controller-archive#619, Live 12.4.16): the set moves the playhead alone,
+// and start_playing plays from the Verse's locator, where the step before left the start marker. Live
+// stops again after, so the next step starts from stopped as it did.
+const SET_TIME_BEATS = 20;
+
+async function setTimeThenStartStep(run: Session): Promise<void> {
+  const current = run.begin(PLAYS_FROM_SET_TIME.step, 'Move the playhead to bar 2 of the Verse while stopped, then start playing');
+  const sentAt = run.now();
+  run.send(abletonosc.setSongTime(SET_TIME_BEATS));
+  run.send(abletonosc.startPlaying());
+  run.started = true;
+  await run.sleep(1000);
+  observePlaysFromSetTime(run, current, sentAt, PLAYS_FROM_SET_TIME.observation);
+  run.send(abletonosc.stopPlaying());
+  await run.sleep(SETTLE_MS);
+}
+
+// Records whether Live plays, the section of its last playhead report since sentAt, and under the
+// observation given, whether Live played from the beat set (playsFromSetTime). A step that jumped to
+// a locator first names it as the landing, so Live's report of the jump is left out.
+function observePlaysFromSetTime(run: Session, current: StepRecord, sentAt: number, observation: string, landing?: number) {
+  const after = run.positions(sentAt);
+  const last = after.at(-1)?.beats;
+  current.observations['playing'] = run.latestPlaying();
+  current.observations['section'] = last === undefined ? UNOBSERVED : sectionAt(last);
+  current.observations[observation] = playsFromSetTime(after, run.latestPlaying(), { beat: SET_TIME_BEATS, landing });
+}
+
+// Whether Live played from the beat set, judged on the playhead reports since the sends: yes when Live
+// plays and every report is in the bar from that beat, not at a locator or where the playhead stood
+// before. A report on the landing, the locator a jump before the sends moved Live to, is left out: on
+// Live it can share the sends' millisecond (the count-in step at be29ebe), and on the fake Live it
+// comes after the sends (the one-tick step), so only its value tells it apart. A playing Live reports
+// a hair past the locator, 16.004 and on, never the locator itself, so a Live that ignores the set
+// still reads no.
+export function playsFromSetTime(
+  positions: readonly { beats: number }[],
+  playing: Value,
+  { beat, landing }: { beat: number; landing?: number },
+): Value {
+  const judged = landing === undefined ? positions : positions.filter(({ beats }) => Math.abs(beats - landing) >= LANDING_TOLERANCE_BEATS);
+  if (judged.length === 0) return UNOBSERVED;
+  return yesNo(playing === 'yes' && judged.every(({ beats }) => beats >= beat && beats < beat + BEATS_PER_BAR));
+}
+
+// Moves Live's start marker to the Chorus's locator, away from the Verse's, so the jump to the Verse
+// that follows is a move Live reports.
+async function parkOnChorus(run: Session) {
+  run.send(abletonosc.jump(CUE.chorus));
+  await run.sleep(SETTLE_MS);
+}
+
+// Whether Live honours a set in the tick of a jump while stopped: a jump to the Verse's locator while
+// stopped, start_playing and a set current_song_time to bar 2 of the Verse, back to back, all in one
+// AbletonOSC tick. Live 12.4.16 played from the beat set on the contract test set (the run of
+// 2026-12-03, setlist-controller#195), as the fake Live does, but ignored the set and played from the
+// locator on setlist-controller-archive#619's three-song set with a 2/4 bar, for a reason not yet
+// known. Live is stopped from the step before, and stops again after.
+async function jumpStartAndSetInOneTickStep(run: Session): Promise<void> {
+  const current = run.begin(
+    PLAYS_FROM_SET_TIME_IN_JUMP_TICK.step,
+    'Jump to Verse while stopped, start playing and move the playhead to bar 2 of the Verse, all in one tick',
+  );
+  await parkOnChorus(run);
+  const sentAt = run.now();
+  run.send(abletonosc.jump(CUE.verse));
+  run.send(abletonosc.startPlaying());
+  run.send(abletonosc.setSongTime(SET_TIME_BEATS));
+  run.started = true;
+  await run.sleep(1000);
+  observePlaysFromSetTime(run, current, sentAt, PLAYS_FROM_SET_TIME_IN_JUMP_TICK.observation, cueTime(CUE.verse));
+  run.send(abletonosc.stopPlaying());
+  await run.sleep(SETTLE_MS);
+}
+
+// The controller's count-in while stopped, as it sends it: a jump to the locator of the section that
+// holds the bar its count starts on, which moves Live's start marker there, then, once Live reports
+// the playhead on that locator or COUNT_IN_LANDING_MS passes with no report, start_playing and a set
+// current_song_time to that bar back to back, with nothing between them, so Live plays from the bar
+// (setlist-controller#97). The jump to the Chorus first makes the jump to the Verse a move Live
+// reports. Live is stopped from the step before, and stops again after, so the next step starts from
+// stopped as it did.
+async function jumpThenStartAndSetStep(run: Session): Promise<void> {
+  const current = run.begin(
+    PLAYS_FROM_SET_TIME_AFTER_JUMP.step,
+    'Jump to Verse while stopped, then, once Live reports it, start playing and move the playhead to bar 2 of the Verse together',
+  );
+  await parkOnChorus(run);
+  const jumpedAt = run.now();
+  run.send(abletonosc.jump(CUE.verse));
+  const verse = cueTime(CUE.verse);
+  const reported = await run.waitFor(
+    () => run.positions(jumpedAt).some(({ beats }) => Math.abs(beats - verse) < LANDING_TOLERANCE_BEATS),
+    COUNT_IN_LANDING_MS,
+  );
+  // Whether the start went on Live's report of the jump, or on the bound with none.
+  current.observations['landing reported'] = yesNo(reported);
+  const sentAt = run.now();
+  run.send(abletonosc.startPlaying());
+  run.send(abletonosc.setSongTime(SET_TIME_BEATS));
+  run.started = true;
+  await run.sleep(1000);
+  observePlaysFromSetTime(run, current, sentAt, PLAYS_FROM_SET_TIME_AFTER_JUMP.observation, verse);
+  run.send(abletonosc.stopPlaying());
+  await run.sleep(SETTLE_MS);
 }
 
 async function jumpThenStartStep(run: Session): Promise<void> {
@@ -483,6 +659,38 @@ async function jumpThenStartStep(run: Session): Promise<void> {
     after.length === 0
       ? UNOBSERVED
       : yesNo(run.latestPlaying() === 'yes' && after.every(({ beats }) => beats >= chorus && beats < chorus + BEATS_PER_BAR));
+}
+
+// The spoken cues: the controller fires a cue clip on the CUES track mid-bar, and counts on Live
+// starting it on the next bar line, by the 1-bar global launch quantization, as it lands a jump. Live
+// plays in the Chorus from the step before. The step fires the CUES track's one clip mid-bar, and
+// reads whether it plays at once and again past the bar line, inside the clip's one bar.
+async function clipSlotFireStep(run: Session): Promise<void> {
+  const current = run.begin(CLIP_STARTS_ON_BAR_LINE.step, "Fire the CUES track's clip mid-bar, and read whether it plays before and after the bar line");
+  await run.waitForMidBar(current, 'Chorus');
+  const before = run.latestPosition();
+  const barLine = before === undefined ? undefined : nextBarLine(before);
+  run.send(abletonosc.fireClipSlot(CUES_TRACK_INDEX, CUE_CLIP_SLOT));
+  const waiting = await readClipPlaying(run);
+  await run.sleep(run.msUntil(barLine));
+  const started = await readClipPlaying(run);
+  const answered = [waiting, started].flatMap((answer) => (answer ? [answer.types] : []));
+  current.observations['is_playing reply types'] = answered.length === 0 ? UNOBSERVED : answered.join(' ');
+  current.observations['playing before the bar line'] = waiting ? yesNo(waiting.playing) : UNOBSERVED;
+  current.observations['playing after the bar line'] = started ? yesNo(started.playing) : UNOBSERVED;
+  current.observations[CLIP_STARTS_ON_BAR_LINE.observation] = waiting && started ? yesNo(!waiting.playing && started.playing) : UNOBSERVED;
+}
+
+// Asks whether the CUES track's clip plays, and waits for the answer: the track's index, the slot's
+// index and the value. Undefined when none comes, or not as a bool.
+async function readClipPlaying(run: Session): Promise<{ playing: boolean; types: string } | undefined> {
+  const sentAt = run.now();
+  run.send(abletonosc.getClipSlotIsPlaying(CUES_TRACK_INDEX, CUE_CLIP_SLOT));
+  const answer = () => run.reportsOn(CLIP_SLOT_IS_PLAYING, sentAt).find(({ args }) => args[0] === CUES_TRACK_INDEX && args[1] === CUE_CLIP_SLOT);
+  await run.waitFor(() => answer() !== undefined, REPLY_TIMEOUT_MS);
+  const reply = answer();
+  const playing = reply?.args[2];
+  return reply && typeof playing === 'boolean' ? { playing, types: reply.types } : undefined;
 }
 
 async function continueAfterStopStep(run: Session): Promise<void> {

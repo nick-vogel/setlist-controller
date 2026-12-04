@@ -1,8 +1,10 @@
 import type { Song } from './snapshot.ts';
 
 // The rule for a count-in, which the server keeps and the leader's page reads to enable its button:
-// the leader taps a section while Live is stopped and presses Count in, Live plays the song's own
-// Count Off, and lands on that section on the bar line where the Count Off ends.
+// the leader taps a section while Live is stopped and presses Count in, Live plays the bars just
+// before that section, as many as its own count-in setting gives, and lands on the section's downbeat
+// by playback. The count never starts before the song's first locator, so near the top of a song it
+// is shorter.
 
 // The name of the locator a song counts off from, before its first downbeat. The music comes back on
 // it, and so do the connection targets a Fade out paused (connections.ts).
@@ -16,8 +18,9 @@ const PAD_SECTIONS = ['Pad', 'Pad Out'];
 export const isPad = (name: string) => PAD_SECTIONS.includes(name);
 
 // What a count-in to a section of the song does: on the Count Off, the section right after it (the
-// Intro in the library) or anything before it, what Play from start does; on any later section, the
-// count through the Count Off at that index into the song's sections. Refused for a song with no
+// Intro in the library) or anything before it, what Play from start does; on any later section, a
+// count through the bars before it (countStart), in a song whose Count Off is at that index into its
+// sections. Refused for a song with no
 // section named Count Off, which is the reason the page shows, for a section the song does not have,
 // and for a Pad.
 export type CountInRule =
@@ -53,4 +56,20 @@ export function countOffIndex(song: Song): number {
 // Whether the song has a section named Count Off, without which it has no count-in at all.
 export function hasCountOff(song: Song): boolean {
   return song.sections.some((section) => section.name === COUNT_OFF);
+}
+
+// The bars Live's count-in setting counts, from Song.count_in_duration: 0 is None, 1 is 1 Bar, 2 is 2
+// Bars and 3 is 4 Bars. None counts 1 bar, so a count-in is never just a jump, and so does an index
+// Live does not have.
+const COUNT_IN_BARS: Record<number, number> = { 0: 1, 1: 1, 2: 2, 3: 4 };
+
+export const countInBars = (index: number): number => COUNT_IN_BARS[index] ?? 1;
+
+// The beat a count-in to that section of the song starts on: that many bars of barLength beats
+// before the section, or the song's first locator when the song has fewer bars than that before it,
+// so the bars counted never belong to another song.
+export function countStart(song: Song, section: number, bars: number, barLength: number): number {
+  const target = song.sections[section]!;
+  const first = song.sections[0]!.time;
+  return Math.max(first, target.time - bars * barLength);
 }

@@ -150,6 +150,17 @@ async function phase0Workspace(): Promise<Workspace> {
   return workspace;
 }
 
+// The arrangement order warnings a Phase 0 build gives: each recorded order names a section the fixture song its folder
+// is made from has none of.
+const ORDER_WARNINGS = [
+  'Warning: song 1, "WELCOME HOME", has "Pre Chorus" in its Planning Center order, and no section of its song is named so, so it plays in file order with no planned loop, skip or jump.',
+  'Warning: song 2, "Yes And Amen", has "Vamp" in its Planning Center order, and no section of its song is named so, so it plays in file order with no planned loop, skip or jump.',
+  'Warning: song 3, "Fall Like Rain", has "Pre Chorus" in its Planning Center order, and no section of its song is named so, so it plays in file order with no planned loop, skip or jump.',
+];
+
+// A build's summary lines less its Order lines and its order warnings, which every Phase 0 build prints.
+const withoutOrder = (stdout: string) => stdout.split('\n').filter((line) => !line.startsWith('   Order: ') && !ORDER_WARNINGS.includes(line));
+
 // Each test here spawns pnpm build-set, which a loaded CI runner can take past vitest's 5 s default, so every describe
 // gives its tests 30 s, as set-builder-lights.test.ts does. A build that hangs still fails, at 30 s.
 describe('pnpm build-set --plan, tempo and meter warnings in the summary', { timeout: 30_000 }, () => {
@@ -165,9 +176,14 @@ describe('pnpm build-set --plan, tempo and meter warnings in the summary', { tim
       [
         '2027-01-03 Sunday',
         '1. WELCOME HOME  bar 1  98 BPM  4/4  overlap',
+        expect.stringMatching(/^ {3}Order: Intro, Verse 1, Verse 2, Pre Chorus, /),
         expect.stringMatching(/^2\. Yes And Amen {2}bar \d+ {2}72 BPM {2}6\/8 {2}pad in E$/),
+        expect.stringMatching(/^ {3}Order: Intro, Verse 1, Vamp, /),
         expect.stringMatching(/^3\. Fall Like Rain {2}bar \d+ {2}63 BPM {2}4\/4$/),
+        expect.stringMatching(/^ {3}Order: Intro, Verse 1, Chorus, Verse 2, Pre Chorus, /),
         ...PHASE_0_WARNINGS,
+        // Each recorded order names a section its fixture song has none of, so each song plays in file order.
+        ...ORDER_WARNINGS,
         setPath(workspace, PHASE_0),
         noTemplateLine(workspace),
         '',
@@ -187,8 +203,8 @@ describe('pnpm build-set --plan, tempo and meter warnings in the summary', { tim
     expect(result.stderr).toBe('');
     expect(result.code).toBe(0);
     // The set's name, three songs, the set's path, the lights step's line, and the last line's end.
-    expect(result.stdout.split('\n')).toHaveLength(7);
-    expect(result.stdout).not.toContain('Warning: ');
+    expect(withoutOrder(result.stdout)).toHaveLength(7);
+    expect(withoutOrder(result.stdout).join('\n')).not.toContain('Warning: ');
   });
 });
 
@@ -205,8 +221,8 @@ describe('pnpm build-set --plan, a BPM of 0 in the plan', { timeout: 30_000 }, (
     expect(result.stderr).toBe('');
     expect(result.code).toBe(0);
     // The set's name, three songs, the set's path, the lights step's line, and the last line's end.
-    expect(result.stdout.split('\n')).toHaveLength(7);
-    expect(result.stdout).not.toContain('Warning: ');
+    expect(withoutOrder(result.stdout)).toHaveLength(7);
+    expect(withoutOrder(result.stdout).join('\n')).not.toContain('Warning: ');
   });
 });
 

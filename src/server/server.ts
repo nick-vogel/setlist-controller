@@ -22,7 +22,7 @@ import { openLatenessLog } from './lateness-log.ts';
 import { startLiveBridge } from './live-bridge.ts';
 import { noMidiInput, type MidiInput } from './midi-input.ts';
 import { loadPedalConfig, startPedal } from './pedal.ts';
-import { LOOP_REPORT_MS, startPlaybackController } from './playback-controller.ts';
+import { LOOP_REPORT_MS, startPlaybackController, type CuesTrack } from './playback-controller.ts';
 import { powerTarget, type PowerSource } from './power.ts';
 import { startSetManifest } from './set-manifest.ts';
 import { setupInfo } from './setup.ts';
@@ -218,10 +218,17 @@ export async function startServer(options: ServerOptions): Promise<Server> {
       live.stopPlaying();
       fade.cancel();
     },
+    setSongTime: (beats) => live.setSongTime(beats),
     loopOn: (start, length) => live.loopOn(start, length),
     loopOff: () => live.loopOff(),
     setMetronome: (on) => live.setMetronome(on),
-    requestCuePoints: () => live.requestCuePoints(),
+    // The track names come with the set, so the controller knows which track holds its spoken cues.
+    requestCuePoints: () => readSet(),
+    // A spoken cue on the CUES track. Live starts it on the next bar line.
+    fireCue: (track, slot) => live.fireClipSlot(track, slot),
+    // The GUIDE track goes quiet while a spoken cue takes its place. The fade sets volumes only, and
+    // keeps GUIDE's level, so mute and fade never fight.
+    muteGuide: (track, muted) => live.setTrackMute(track, muted),
     // Every Fade out the controller accepts pauses the targets that follow the track timing, whatever
     // the fade then does with it, since the band is leaving the track timing either way.
     fadeOut: () => {
@@ -229,7 +236,8 @@ export async function startServer(options: ServerOptions): Promise<Server> {
       connections.fadeOut();
     },
     fadeIn: () => fade.fadeIn(),
-    // The music comes back over the Count Off, and the targets a Fade out paused on its cue.
+    // The music comes back over the Count Off or a count-in's count, and the targets a Fade out paused
+    // on its cue.
     countOff: (ms, countIn) => {
       fade.fadeInOver(ms);
       connections.countOff(countIn);
@@ -274,6 +282,7 @@ export async function startServer(options: ServerOptions): Promise<Server> {
     tempo: () => controller.tempo(),
     loop: () => controller.loop(),
     playsOn: (song) => controller.snapshot().endToggles[song] === 'continue',
+    following: (song, index) => controller.following(song, index) ?? 'end',
     onChange: () => publish(),
   });
   const connectionsPart = (): ConnectionsPart => ({ connections: connections.rows(), connectionProblems: [...connectionsConfig.problems] });
@@ -343,9 +352,17 @@ export async function startServer(options: ServerOptions): Promise<Server> {
       songMeters: songMeters(state.set),
       songTimings: timeSongs(state.set, manifest.charts().songs, { now: state.now, playing: state.playing, tempo: controller.reportedTempo() }),
       power: powerSource?.current() ?? UNKNOWN_POWER,
+      cuesTrack: cuesTrackOf(controller.cuesTrack()),
     };
   };
   const publish = () => hub.publish(snapshot(), connectionsPart());
+  // Every read of the set, the controller's, the connection's and the startup's, asks for the track
+  // names after the cue points, so Live answers them in that order and the CUES track is read against
+  // the set it belongs to. The bridge reaches Live by late reference, as the controller's outputs do.
+  const readSet = () => {
+    live.requestCuePoints();
+    live.requestTrackNames();
+  };
   const hub = startHub(
     http,
     { snapshot: snapshot(), connections: connectionsPart() },
@@ -365,7 +382,7 @@ export async function startServer(options: ServerOptions): Promise<Server> {
       // down when the server started never answered a read at startup. A Live that restarted, or
       // whose AbletonOSC reloaded, without a silence long enough to count as gone may have another
       // set, so it is read again on /live/startup too.
-      if ((event.kind === 'connection' && event.connected) || event.kind === 'startup') live.requestCuePoints();
+      if ((event.kind === 'connection' && event.connected) || event.kind === 'startup') readSet();
     },
   });
 
@@ -576,4 +593,10 @@ async function isFile(path: string): Promise<boolean> {
   } catch {
     return false;
   }
+}
+
+// The CUES track as the snapshot says it: found at whatever index, missing, or not known yet.
+function cuesTrackOf(track: CuesTrack): Snapshot['cuesTrack'] {
+  if (track === 'unknown') return null;
+  return track === 'missing' ? 'missing' : 'found';
 }

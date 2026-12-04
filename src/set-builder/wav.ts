@@ -48,3 +48,57 @@ export async function readWavHeader(path: string): Promise<WavHeader> {
     await file.close();
   }
 }
+
+// Audio as the spoken cues mix it: one channel of 16-bit samples at a sample rate.
+export type Pcm = { sampleRate: number; samples: Int16Array };
+
+// The audio of a 16-bit mono PCM WAV, such as `say --data-format=LEI16@48000` and
+// `afconvert -d LEI16@48000 -c 1` write. Its chunks are walked as readWavHeader walks them, so the JUNK and FLLR
+// chunks those tools add are stepped over. Throws on any other format.
+export function readPcm(bytes: Buffer): Pcm {
+  if (bytes.length < 12 || bytes.toString('latin1', 0, 4) !== 'RIFF' || bytes.toString('latin1', 8, 12) !== 'WAVE') {
+    throw new Error('it is not a RIFF WAVE file');
+  }
+  let sampleRate: number | undefined;
+  for (let position = 12; position + 8 <= bytes.length; ) {
+    const id = bytes.toString('latin1', position, position + 4);
+    const length = bytes.readUInt32LE(position + 4);
+    const body = position + 8;
+    if (id === 'fmt ') {
+      const format = bytes.readUInt16LE(body);
+      const channels = bytes.readUInt16LE(body + 2);
+      const bits = bytes.readUInt16LE(body + 14);
+      if (format !== 1 || channels !== 1 || bits !== 16) throw new Error('it is not 16-bit mono PCM');
+      sampleRate = bytes.readUInt32LE(body + 4);
+    } else if (id === 'data') {
+      if (sampleRate === undefined) throw new Error('its data chunk comes before its fmt chunk');
+      const end = Math.min(body + length, bytes.length);
+      const samples = new Int16Array(Math.floor((end - body) / 2));
+      for (let index = 0; index < samples.length; index++) samples[index] = bytes.readInt16LE(body + index * 2);
+      return { sampleRate, samples };
+    }
+    position = body + length + (length % 2);
+  }
+  throw new Error(sampleRate === undefined ? 'it has no fmt chunk' : 'it has no data chunk');
+}
+
+// A 16-bit mono PCM WAV of the audio: the 12-byte RIFF header, a 16-byte fmt chunk and the data chunk.
+export function pcmWav({ sampleRate, samples }: Pcm): Buffer {
+  const data = samples.length * 2;
+  const bytes = Buffer.alloc(44 + data);
+  bytes.write('RIFF', 0, 'latin1');
+  bytes.writeUInt32LE(36 + data, 4);
+  bytes.write('WAVE', 8, 'latin1');
+  bytes.write('fmt ', 12, 'latin1');
+  bytes.writeUInt32LE(16, 16);
+  bytes.writeUInt16LE(1, 20);
+  bytes.writeUInt16LE(1, 22);
+  bytes.writeUInt32LE(sampleRate, 24);
+  bytes.writeUInt32LE(sampleRate * 2, 28);
+  bytes.writeUInt16LE(2, 32);
+  bytes.writeUInt16LE(16, 34);
+  bytes.write('data', 36, 'latin1');
+  bytes.writeUInt32LE(data, 40);
+  samples.forEach((sample, index) => bytes.writeInt16LE(sample, 44 + index * 2));
+  return bytes;
+}
