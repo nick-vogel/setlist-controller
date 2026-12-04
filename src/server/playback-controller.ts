@@ -190,6 +190,7 @@ export function startPlaybackController(
   // goes, since a stopped playhead before Live reports the count says nothing of where the count plays.
   // Read only while a jump waits.
   let waitingLeaves = false;
+  let waitingSpend: SectionAddress | null = null;
   // The last bar line Live may make the jump on: the bar line after barLine for a late tap, which may
   // reach Live after barLine, and barLine itself for any other tap, or for a target over by then.
   let lateBarLine: number | null = null;
@@ -666,6 +667,7 @@ export function startPlaybackController(
     target: { cue: number; time: number },
     old: JumpTarget | null = waitingJump,
     leaves = leavesFileOrder(address),
+    spendOnLanding: SectionAddress | null = null,
   ) => {
     cueWait = null;
     const oldBarLine = barLine;
@@ -675,6 +677,7 @@ export function startPlaybackController(
     leaveLoopFor(address);
     jump(target.cue);
     if (!playing && position !== null && Math.abs(position - target.time) < EPSILON) {
+      if (spendOnLanding) spend(spendOnLanding.song, spendOnLanding.section);
       clearJump();
       return;
     }
@@ -683,6 +686,7 @@ export function startPlaybackController(
     heldEnd = null;
     waitingJump = address;
     waitingLeaves = leaves;
+    waitingSpend = spendOnLanding;
     // While playing, Live jumps on the next bar line.
     barLine = playing && position !== null ? nextBarLine(position) : null;
     if (barLine === null) startLostTimer(address);
@@ -739,6 +743,7 @@ export function startPlaybackController(
     heldEnd = null;
     waitingJump = null;
     waitingLeaves = false;
+    waitingSpend = null;
     barLine = null;
     lateBarLine = null;
     replaced = null;
@@ -915,7 +920,7 @@ export function startPlaybackController(
   // LATE_TAP_MS of the bar line fires its cue on the first report past it instead, so the call plays
   // whole in the bar after. Any other jump keeps today's timing, and the two branches below that fire
   // a call in place of the queued one still return false, so the caller sends their jump at once.
-  const cueJump = (address: SectionAddress, section: Section, planCalled: SectionAddress | null = null) => {
+  const cueJump = (address: SectionAddress, section: Section, planCalled: SectionAddress | null = null, spendOnLanding: SectionAddress | null = null) => {
     if (!playing || position === null || countIn || (waitingJump !== null && barLine !== null)) return false;
     const playingNow = now(position);
     const fileNext = playingNow && playingNow.song === address.song && playingNow.section + 1 === address.section;
@@ -948,6 +953,7 @@ export function startPlaybackController(
     barLine = null;
     lateBarLine = null;
     waitingLeaves = leavesFileOrder(address);
+    waitingSpend = spendOnLanding;
     waitingJump = { song: address.song, section: address.section };
     const late = at - position <= lateWindow();
     cueWait = { target: address, section, slot, track: cuesTrack, at, wraps: wrapsAt(at), fired: !late };
@@ -971,7 +977,7 @@ export function startPlaybackController(
       cueWait = { ...cueWait, at: next, wraps: wrapsAt(next), fired: true };
       return;
     }
-    jumpTo(cueWait.target, cueWait.section, waitingJump, waitingLeaves);
+    jumpTo(cueWait.target, cueWait.section, waitingJump, waitingLeaves, waitingSpend);
   };
 
   // A report of the playhead on a loop: while Live plays with the loop the controller sees on, braced
@@ -1094,16 +1100,16 @@ export function startPlaybackController(
   // the jump, firing the call first when none fired, as for a one-bar section or one entered late, so
   // the call plays over the bar it lands on. A report in the bar after the section's end that playback
   // carried there, less than a bar on from one inside it and with none in its last bar, still sends
-  // it, and Live makes it a bar late, as a late count-in's jump; one that lands a jump is the leader's
-  // or the plan's move, not playback, so it sends none. jumpTo makes it as for a tap, so the
-  // landing, a lost jump, the stop at End, the target's cues and the guide's mute follow, and a
-  // planned jump is spent once sent. A loop braced on the section holds the plan until its last pass
-  // or its release, and then the jump goes from that pass's last bar.
-  const followPlannedJump = (before: number | null, after: number, wrapping: boolean, landing: boolean) => {
+  // it, and Live makes it a bar late, as a late count-in's jump; one that lands a jump, or proves one
+  // lost, is the leader's or the plan's move, not playback, so it sends none. jumpTo makes it as for
+  // a tap, so the landing, a lost jump, the stop at End, the target's cues and the guide's mute
+  // follow, and a planned jump is spent once it lands. A loop braced on the section holds the plan
+  // until its last pass or its release, and then the jump goes from that pass's last bar.
+  const followPlannedJump = (before: number | null, after: number, wrapping: boolean, landing: boolean, jumpLost: boolean) => {
     if (wrapping) return;
     const here = now(after);
     let leaving = plannedLeave(here);
-    if (!leaving && !landing && before !== null && after > before && after - before < barLength()) {
+    if (!leaving && !landing && !jumpLost && before !== null && after > before && after - before < barLength()) {
       const left = plannedLeave(now(before));
       if (left && !sameSection(here, left.address) && after < left.end + barLength() - EPSILON) leaving = left;
     }
@@ -1123,8 +1129,10 @@ export function startPlaybackController(
       if (next === 'end' && (song.endCue === null || song.end === null)) return;
       call();
       if (next === 'end') jumpTo({ song: song.number, section: 'end' }, { cue: song.endCue!, time: song.end! });
-      else jumpTo({ song: song.number, section: next }, song.sections[next]!);
-      if (section.jump !== undefined) spend(song.number, address.section);
+      else {
+        const target = { song: song.number, section: next };
+        jumpTo(target, song.sections[next]!, waitingJump, leavesFileOrder(target), section.jump === next ? address : null);
+      }
       return;
     }
     const callStart = Math.max(section.time, end - 2 * bar);
@@ -1218,13 +1226,16 @@ export function startPlaybackController(
           const wrapping = onBraceEnd(event.beats);
           // A jump the report shows lost clears first, so the stop at End sees no jump waiting.
           const end = endReached(position, event.beats);
-          if (lost(event.beats, end) || countLost(event.beats)) clearJump();
+          const jumpLost = lost(event.beats, end);
+          if (jumpLost || countLost(event.beats)) clearJump();
           const reached = reachedEnd(end);
           const landedEnd = landedOnEnd(event.beats);
           if (reached || landedEnd) askStop();
           const landing = landed(position, event.beats);
+          const spendOnLanding = landing ? waitingSpend : null;
           if (landing) {
             waitingJump = null;
+            waitingSpend = null;
             heldEnd = null;
             countIn = null;
             replaced = null;
@@ -1237,6 +1248,7 @@ export function startPlaybackController(
           const song = now(position)?.song;
           if (song !== undefined && song !== spentSong) forgetSpent();
           if (song !== undefined) spentSong = song;
+          if (spendOnLanding) spend(spendOnLanding.song, spendOnLanding.section);
           wrapFrom = wrapping ? { from: before } : null;
           if (!wrapping) enteredCountOff(before, now(position), event.beats);
           // Live has made the count-in's jump, on a tick before this report, so its start can go. A
@@ -1245,7 +1257,7 @@ export function startPlaybackController(
           sendCountIn();
           followCue(previous, event.beats);
           followPlannedLoop(previous, event.beats, wrapping);
-          followPlannedJump(previous, event.beats, wrapping, landing);
+          followPlannedJump(previous, event.beats, wrapping, landing, jumpLost);
           loopPassCue(previous, event.beats);
           settleMeter(meterSong(position));
           break;
@@ -1477,7 +1489,7 @@ export function startPlaybackController(
           // late restart's call has not fired, and no pass call came before the loop, so it fires now.
           if (cueWait && sameSection(cueWait.target, current) && wrapsAt(cueWait.at)) {
             if (!cueWait.fired) fireCue(cueWait.track, cueWait.slot);
-            jumpTo(cueWait.target, cueWait.section, waitingJump, waitingLeaves);
+            jumpTo(cueWait.target, cueWait.section, waitingJump, waitingLeaves, waitingSpend);
           }
           return;
         }
@@ -1494,16 +1506,16 @@ export function startPlaybackController(
             break;
           }
           // To the planned next, which the snapshot shows as Next: the section the flags play after the
-          // one playing. Next to a planned jump's target makes that jump, so it is spent.
+          // one playing. Next to a planned jump's target makes that jump, so it is spent once it lands.
           const current = now(position);
           const song = current && set?.songs.find((candidate) => candidate.number === current.song);
           if (!current || !song) return;
           const following = current.next === 'end' ? undefined : song.sections[current.next];
           if (following && current.next !== 'end') {
             const address = { song: song.number, section: current.next };
-            if (song.sections[current.section]?.jump === current.next) spend(song.number, current.section);
-            if (cueJump(address, following)) break;
-            jumpTo(address, following);
+            const spendOnLanding = song.sections[current.section]?.jump === current.next ? { song: song.number, section: current.section } : null;
+            if (cueJump(address, following, null, spendOnLanding)) break;
+            jumpTo(address, following, waitingJump, leavesFileOrder(address), spendOnLanding);
             break;
           }
           // From the last section to the song's End, where the end toggle decides. The jump to End

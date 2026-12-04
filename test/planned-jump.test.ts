@@ -228,6 +228,14 @@ describe('a skipped section', () => {
   });
 });
 
+// One song, so it stops at its End (no song follows), whose last section jumps back to its Chorus.
+const LAST_SECTION_JUMPS: CuePoint[] = [
+  { name: '1 - Count Off (Song One)', time: 0 },
+  { name: '1 - Chorus', time: 8 },
+  { name: '1 - Bridge >>> Chorus', time: 16 },
+  { name: '1 - End', time: 24 },
+];
+
 describe('a planned jump back', () => {
   it('goes back once, on its own and in time, and then the song plays on in file order', async () => {
     const leader = await playingFrom(31);
@@ -267,6 +275,71 @@ describe('a planned jump back', () => {
     // The planned jump was never made, so it plays on this pass.
     await advance(leader, 4, 36.5);
     await vi.waitFor(() => expect(jumps()).toEqual([BRIDGE_CUE, CHORUS_CUE]));
+  });
+
+  it('is still the target of a second Next before the downbeat, and lands there', async () => {
+    const leader = await playingFrom(31);
+    await advance(leader, 2, 33);
+
+    const waiting = next(leader, (snapshot) => snapshot.jump !== null);
+    leader.send({ kind: 'next' });
+    expect((await waiting).jump).toEqual({ song: 1, section: CHORUS });
+    leader.send({ kind: 'next' });
+    await advance(leader, 3.5, 36.5);
+    await vi.waitFor(() => expect(jumps()).toEqual([CHORUS_CUE]));
+    const landed = await advance(leader, 4, 24.5);
+    expect(landed.now?.section).toBe(CHORUS);
+  });
+
+  it('is still the target of Next pressed in the last bar after it went', async () => {
+    const leader = await playingFrom(31);
+    await advance(leader, 2, 33);
+    await advance(leader, 4, 37);
+    await vi.waitFor(() => expect(jumps()).toEqual([CHORUS_CUE]));
+
+    leader.send({ kind: 'next' });
+    await vi.waitFor(() => expect(jumps()).toEqual([CHORUS_CUE, CHORUS_CUE]));
+    const landed = await advance(leader, 3.5, 24.5);
+    expect(landed.now?.section).toBe(CHORUS);
+  });
+
+  it('is made on the next pass when a restart replaces it after it went', async () => {
+    const leader = await playingFrom(31);
+    await advance(leader, 2, 33);
+    await advance(leader, 4, 37);
+    await vi.waitFor(() => expect(jumps()).toEqual([CHORUS_CUE]));
+
+    leader.send(tap(BRIDGE));
+    await vi.waitFor(() => expect(jumps()).toEqual([CHORUS_CUE, BRIDGE_CUE]));
+    const restarted = await advance(leader, 3.5, 32.5);
+    expect(restarted.now).toMatchObject({ section: BRIDGE, next: CHORUS });
+    await advance(leader, 4, 36.5);
+    await vi.waitFor(() => expect(jumps()).toEqual([CHORUS_CUE, BRIDGE_CUE, CHORUS_CUE]));
+  });
+
+  it('is made on the next pass when a restart replaces the Next that asked for it', async () => {
+    const leader = await playingFrom(31);
+    await advance(leader, 2, 33);
+
+    leader.send({ kind: 'next' });
+    leader.send(tap(BRIDGE));
+    await advance(leader, 3.5, 36.5);
+    await vi.waitFor(() => expect(jumps()).toEqual([BRIDGE_CUE]));
+    const restarted = await advance(leader, 4, 32.5);
+    expect(restarted.now).toMatchObject({ section: BRIDGE, next: CHORUS });
+  });
+
+  it("is not sent again when it is lost on the way to Live from the song's last section, which stops at End", async () => {
+    const leader = await playingFrom(19, LAST_SECTION_JUMPS);
+    rig?.live.loseNext(JUMP);
+    await advance(leader, 2, 21);
+    await vi.waitFor(() => expect(rig?.live.lost.map(({ address }) => address)).toEqual([JUMP]));
+
+    rig?.live.advance(3.5 * BEAT_MS);
+    await vi.waitFor(() => expect(rig?.received(STOP)).toHaveLength(1));
+    await leader.snapshot((snapshot) => !snapshot.playing);
+    await settled();
+    expect(jumps()).toEqual([]);
   });
 });
 
