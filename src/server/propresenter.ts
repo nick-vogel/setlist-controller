@@ -1276,8 +1276,9 @@ function proPresenterTarget({
       return sectionPlan(group, changes, start, section, bar);
     },
     // The producer's pick of a playlist the row lists, kept for the set. The server runs the check
-    // once it resolves, and the check reads the picked playlist, so a pick reads it once.
-    async pick(choice, given) {
+    // once it resolves, and the check reads the picked playlist, so a pick reads it once. The pick
+    // depends on the set, so the server hands it one always (target.ts, pick).
+    async pick(choice: string, given: SetList) {
       const playlist = playlists.find(({ id }) => id === choice);
       if (!playlist) return;
       set = given;

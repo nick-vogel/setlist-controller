@@ -162,7 +162,8 @@ describe('cueRenderer', () => {
     expect(voice.asked).toEqual(['Chorus', '2', '3', '4', 'Verse']);
   });
 
-  it('takes the name from an override WAV of the section name, in any letter case, and the count from the voice', async () => {
+  // Reads the override WAV with macOS afconvert, which the playback Mac has and the Linux CI runner does not.
+  it.skipIf(process.platform !== 'darwin')('takes the name from an override WAV of the section name, in any letter case, and the count from the voice', async () => {
     const voice = fakeVoice();
     const library = await tempFolder();
     const overrides = join(library, '_cues');
@@ -187,7 +188,8 @@ describe('cueRenderer', () => {
   });
 });
 
-describe('sayVoice', () => {
+// macOS say renders the words, which the playback Mac has and the Linux CI runner does not.
+describe.skipIf(process.platform !== 'darwin')('sayVoice', () => {
   it('renders one word with macOS say as 16-bit mono PCM at 48 kHz', async () => {
     const pcm = await sayVoice().word('Chorus');
     expect(pcm.sampleRate).toBe(RATE);

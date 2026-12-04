@@ -43,6 +43,10 @@ export type TargetReport = {
   // offers and what is picked now, or null for none. Kept whatever the status, until it reports
   // again.
   pick(pick: ConnectionPick | null): void;
+  // The producer's pick moved the target to another device of its own, named by `to`, such as the
+  // lights to another Mac. The server pauses it, unless it is disarmed, until the producer arms it:
+  // the music coming back and a change by hand leave that pause as it is.
+  switched(to: string): void;
   // The target's own file changed at the target, such as a cue recorded at the console, or something
   // the check reports changed at the target, such as ProPresenter's status stream going quiet, so the
   // server runs its check again.
@@ -85,9 +89,10 @@ export type Target = {
   runButton(id: string): void;
   // Takes the producer's pick of one of the choices it last reported, by id, for the set the server
   // holds now. Called only while the target is online and a set is known, with an id it offers,
-  // whatever its arm state. A target that offers no pick leaves it out. Once it resolves, the server
-  // runs the target's check again.
-  pick?(choice: string, set: SetList): void | Promise<void>;
+  // whatever its arm state; for a pick that does not depend on the set (ConnectionPick, anyTime),
+  // whatever its status too, with the set null while none is known. A target that offers no pick
+  // leaves it out. Once it resolves, the server runs the target's check again.
+  pick?(choice: string, set: SetList | null): void | Promise<void>;
   // The pre-service check, as a FileCheck: the songs and sections of the set the target cannot match
   // in its own file (unmatched), what keeps it from checking them or is otherwise wrong with its
   // file (problems), such as no playlist picked, and what a matched song or section does that the

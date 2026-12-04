@@ -1,6 +1,6 @@
 import { createConnection, type Socket } from 'node:net';
 import { countOffIndex } from '../shared/count-in.ts';
-import { namesMatch } from '../shared/match-name.ts';
+import { nameKey, namesMatch } from '../shared/match-name.ts';
 import { decode, encode, type OscMessage, type OscOutArgument } from '../shared/osc.ts';
 import { songTitle, type SetList, type Song } from '../shared/snapshot.ts';
 import { realClock, type Clock } from './clock.ts';
@@ -15,6 +15,38 @@ import type { Target, TargetReport } from './target.ts';
 // left out, Eos's default), and the number of the cue list the lights follow.
 //
 //   { "targets": { "eos": { "host": "192.168.10.50", "cueList": 1 } } }
+//
+// Or, in place of "host", a "hosts" list of the Macs that run Eos, each with a name, an address and
+// its own optional "port", 3032 when left out:
+//
+//   "eos": {
+//     "hosts": [
+//       { "name": "iMac", "host": "192.168.10.113" },
+//       { "name": "Production Mac", "host": "192.168.10.111" }
+//     ],
+//     "cueList": 1
+//   }
+//
+// The section-level "port" is the "host" form's alone, and the "hosts" form ignores it. The section
+// is read as a list of Macs, each with a name, an address and a port, and the cue list; the "host"
+// form is a list of one Mac with no name. The lights follow the first Mac. Each of these disables
+// the lights alone: an empty "hosts" list, an entry with no name or no host, two entries whose names
+// match by the shared name rule, a port out of range, and a section with both "host" and "hosts".
+// With the release_lights_failover flag on, the row names the Mac the lights follow, as its first
+// line, and each problem line names it by name and address; with the flag off, or a Mac with no
+// name, nothing names it.
+//
+// With the flag on and two or more Macs, the row offers the Macs as a pick, labelled "Mac", each
+// choice a Mac's name, the one followed picked, and the pick does not depend on the set, so the
+// producer can make it offline and with no set known. A pick of another Mac moves the lights there,
+// online or offline, armed or not: they leave the connection and any connect again, forget the old
+// Eos's cue list, live cue, the live cue kept from before a drop and every command of their own,
+// report themselves offline with no problem line, and connect to the new Mac at once, through the
+// same connect, ping and reconnect, and they report the move, which pauses them, naming the Mac,
+// until the producer arms them, so nothing fires on a show nobody has checked. The new Mac's active
+// cue on connect is never judged a change by hand, since the old one's live cue is forgotten. The
+// set their last check held is kept. A pick of the Mac they follow changes nothing. With one Mac, or
+// the flag off, the row offers no pick.
 //
 // Its target pauses on a Fade out, and on a cue fired at the console: a fire event that answers
 // none of its own commands, is not the cue the live cue's follow or hang fires next, and is not the
@@ -42,10 +74,14 @@ import type { Target, TargetReport } from './target.ts';
 export function eosKind({ clock = realClock }: { clock?: Pick<Clock, 'every' | 'now'> } = {}): TargetKind {
   return {
     label: LABEL,
-    create(section) {
-      const problems = sectionProblems(section);
-      if (problems.length > 0) return { problems };
-      return { target: eosTarget(clock, { host: section.host as string, port: (section.port as number | undefined) ?? DEFAULT_PORT, cueList: section.cueList as number }) };
+    create(section, flags) {
+      const read = readEosSection(section);
+      if ('problems' in read) return read;
+      // The Mac the lights follow is named on the row only with the failover flag on, and only when
+      // it has a name, so the "host" form shows none either way; the row offers the Macs as a pick
+      // only with the flag on, too.
+      const failover = flags?.read('release_lights_failover') ?? false;
+      return { target: eosTarget(clock, read, failover) };
     },
   };
 }
@@ -56,16 +92,73 @@ const DEFAULT_PORT = 3032;
 const PASS_TEXT = 'Every song has a cue.';
 
 const whole = (value: unknown, min: number, max = Infinity) => typeof value === 'number' && Number.isInteger(value) && value >= min && value <= max;
+const filled = (value: unknown): value is string => typeof value === 'string' && value.trim() !== '';
 
+// The section's problems, in either form: the "host" form's, word for word as before the "hosts"
+// form came, the "hosts" form's, or the one for a section with both, which checks no entry; then
+// the cue list's.
 function sectionProblems(section: Record<string, unknown>): string[] {
   const problems: string[] = [];
-  if (typeof section.host !== 'string' || section.host.trim() === '') problems.push('The lights\' "host" must be the Eos console\'s address, such as "192.168.10.50".');
-  if (section.port !== undefined && !whole(section.port, 1, 65535)) problems.push('The lights\' "port" must be Eos\'s OSC TCP port, a whole number from 1 to 65535. Leave it out for 3032.');
+  if (section.host !== undefined && section.hosts !== undefined) problems.push('The lights\' section takes "host" for one Mac or "hosts" for a list of Macs, not both.');
+  else if (section.hosts !== undefined) problems.push(...hostsProblems(section.hosts));
+  else {
+    if (!filled(section.host)) problems.push('The lights\' "host" must be the Eos console\'s address, such as "192.168.10.50".');
+    if (section.port !== undefined && !whole(section.port, 1, 65535)) problems.push('The lights\' "port" must be Eos\'s OSC TCP port, a whole number from 1 to 65535. Leave it out for 3032.');
+  }
   if (!whole(section.cueList, 1)) problems.push('The lights\' "cueList" must be the number of the cue list to follow, a whole number such as 1.');
   return problems;
 }
 
-type Settings = { host: string; port: number; cueList: number };
+// The "hosts" list's problems: a list with at least one Mac, each an object with a name and a host
+// that are not blank, and a port, when it has one, that is a TCP port, and no two names that match
+// by the shared name rule. Each names the Mac by its name, with its address where it has one, or by
+// its place in the list when it has no name.
+function hostsProblems(hosts: unknown): string[] {
+  if (!Array.isArray(hosts) || hosts.length === 0) return ['The lights\' "hosts" must list the Macs that run Eos, each with a "name" and a "host", such as [{ "name": "iMac", "host": "192.168.10.113" }].'];
+  const problems: string[] = [];
+  // The first name of each name key, as written, so a later name that matches it names both.
+  const names = new Map<string, string>();
+  hosts.forEach((entry: unknown, index) => {
+    const place = `Mac ${index + 1} in the lights' "hosts"`;
+    if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) {
+      problems.push(`${place} must have a "name" and a "host", such as { "name": "iMac", "host": "192.168.10.113" }.`);
+      return;
+    }
+    const { name, host, port } = entry as Record<string, unknown>;
+    const mac = filled(name) ? `the lights' Mac "${name}"` : place;
+    if (!filled(name)) problems.push(`${place} needs a "name", such as "iMac".`);
+    if (!filled(host)) problems.push(`${capitalized(mac)} needs a "host", the address of the Mac that runs Eos, such as "192.168.10.113".`);
+    if (port !== undefined && !whole(port, 1, 65535)) problems.push(`The "port" of ${mac}${filled(host) ? ` at ${host}` : ''} must be Eos's OSC TCP port, a whole number from 1 to 65535. Leave it out for 3032.`);
+    if (!filled(name)) return;
+    const first = names.get(nameKey(name));
+    if (first === undefined) names.set(nameKey(name), name);
+    else problems.push(`The lights' Macs "${first}" and "${name}" have the same name. Give each Mac a name of its own.`);
+  });
+  return problems;
+}
+
+const capitalized = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+
+// One Mac that runs Eos: its name, null for the one Mac of the "host" form, and its address and OSC
+// TCP port.
+export type EosMac = { name: string | null; host: string; port: number };
+
+// The lights' section as read: the Macs, in the file's order, never none, and the cue list the
+// lights follow.
+export type EosSettings = { macs: [EosMac, ...EosMac[]]; cueList: number };
+
+// The lights' section read as a list of Macs, or its problems. The "host" form is a list of one Mac
+// with no name, at the section's "port", 3032 when it is left out.
+export function readEosSection(section: Record<string, unknown>): EosSettings | { problems: string[] } {
+  const problems = sectionProblems(section);
+  if (problems.length > 0) return { problems };
+  const cueList = section.cueList as number;
+  if (section.hosts === undefined) return { macs: [{ name: null, host: section.host as string, port: (section.port as number | undefined) ?? DEFAULT_PORT }], cueList };
+  // The "hosts" form: each Mac by its trimmed name, its host as written and its own port, 3032 when
+  // left out. The section's "port" is the "host" form's alone, and is ignored here.
+  const [first, ...rest] = (section.hosts as { name: string; host: string; port?: number }[]).map(({ name, host, port }) => ({ name: name.trim(), host, port: port ?? DEFAULT_PORT }));
+  return { macs: [first!, ...rest], cueList };
+}
 
 // How long after a connect that failed, or a connection that closed, the lights connect again. A
 // refused connect fails in milliseconds, so the pause bounds the retries, not the wait.
@@ -166,7 +259,28 @@ type Read = { done: Promise<boolean>; count: number | null; answered: Set<number
 // after each.
 type Own = { cue: string; handed: Cue } | 'go' | 'back';
 
-function eosTarget(clock: Pick<Clock, 'every' | 'now'>, { host, port, cueList }: Settings): Target {
+// `failover` is the release_lights_failover flag: on, the row names the Mac the lights follow, when
+// it has a name, and offers the Macs as a pick when there are two or more.
+function eosTarget(clock: Pick<Clock, 'every' | 'now'>, { macs, cueList }: EosSettings, failover: boolean): Target {
+  // The Mac the lights follow, and connect, ping and reconnect to: the first, until the producer
+  // picks another.
+  let mac: EosMac = macs[0];
+  // Whether the row offers the Macs as a pick, which the producer can move the lights with.
+  const offersPick = failover && macs.length > 1;
+  // The name of the Mac the lights follow as the row and the problem lines show it, or null to show
+  // none.
+  const macName = (): string | null => (failover ? mac.name : null);
+  // The row's first line while the lights name the Mac they follow, before the live cue.
+  const macLines = (): string[] => {
+    const name = macName();
+    return name === null ? [] : [`Mac: ${name}`];
+  };
+  // A Mac as a choice of the row's pick, by its name, which the name rule keeps unique; a Mac with
+  // no name, the "host" form's one, is never offered, since one Mac offers no pick.
+  const choiceOf = ({ name, host, port }: EosMac) => {
+    const id = name ?? `${host}:${port}`;
+    return { id, label: id };
+  };
   // The open connection, once Eos first answers on it, until it closes.
   let online: Socket | null = null;
   // The connection connecting or open, if any, and set by stop.
@@ -176,6 +290,9 @@ function eosTarget(clock: Pick<Clock, 'every' | 'now'>, { host, port, cueList }:
   let retry: (() => void) | null = null;
   // Stops the timers of the connection connecting or open: its connect timeout or its pings.
   let stopTimers: (() => void) | null = null;
+  // Leaves the connection connecting or open, on a move to another Mac: from then on its packets
+  // and its close do nothing, and it is destroyed.
+  let leave: (() => void) | null = null;
   // The problem line on the row, as last logged, or null when none is. A failure is logged only when
   // its line is new, so a connect that fails the same way on every retry logs once.
   let shown: string | null = null;
@@ -646,14 +763,25 @@ function eosTarget(clock: Pick<Clock, 'every' | 'now'>, { host, port, cueList }:
   const showLines = () => {
     const listed = listRead && cues.length > 0;
     const list = !listRead ? [] : listed ? cues.map((cue) => cueLine('Cue', cue)) : [`Cue list ${cueList} has no cues.`];
-    const named = live && live.number !== '0' ? live : null;
-    const at = listed && named ? cues.findIndex((cue) => cue.number === named.number) : -1;
-    reporter?.state(named ? [cueLine('Live cue', { number: named.number, label: named.label ?? labelOf(named.number) })] : [], list, at === -1 ? null : at);
+    const shown = live && live.number !== '0' ? live : null;
+    const at = listed && shown ? cues.findIndex((cue) => cue.number === shown.number) : -1;
+    reporter?.state([...macLines(), ...(shown ? [cueLine('Live cue', { number: shown.number, label: shown.label ?? labelOf(shown.number) })] : [])], list, at === -1 ? null : at);
   };
   // The label of that number in the cue list as last read in full, "" when it is not in the list.
   const labelOf = (number: string) => cues.find((cue) => cue.number === number)?.label ?? '';
 
-  const address = `${host}:${port}`;
+  // The Mac the lights follow now, as the problem lines name it: its address, Eos on it, by its
+  // name when they name it, and where the lights reach Eos, by the Mac's name, when they name it,
+  // and its address.
+  const address = () => `${mac.host}:${mac.port}`;
+  const eos = () => {
+    const name = macName();
+    return name === null ? 'Eos' : `Eos on ${name}`;
+  };
+  const reach = () => {
+    const name = macName();
+    return name === null ? `at ${address()}` : `on ${name} at ${address()}`;
+  };
   const fail = (report: TargetReport, problem: string) => {
     report.problem(problem);
     if (problem === shown) return;
@@ -666,8 +794,16 @@ function eosTarget(clock: Pick<Clock, 'every' | 'now'>, { host, port, cueList }:
   // row and in the log, and connect again after a pause, until stop. The next connection online
   // clears the reason.
   const connect = (report: TargetReport) => {
-    const connection = createConnection({ host, port });
+    const connection = createConnection({ host: mac.host, port: mac.port });
     socket = connection;
+    // Set once the lights leave this connection for another Mac.
+    let left = false;
+    leave = () => {
+      left = true;
+      stopTimers?.();
+      stopTimers = null;
+      connection.destroy();
+    };
     const reader = packetReader();
     // Why the lights gave the connection up, once they have, and the error it closed with, if any.
     let failure: string | null = null;
@@ -678,17 +814,17 @@ function eosTarget(clock: Pick<Clock, 'every' | 'now'>, { host, port, cueList }:
       failure = problem;
       connection.destroy();
     };
-    stopTimers = clock.every(CONNECT_TIMEOUT_MS, () => drop(`The lights could not reach Eos at ${address}: no answer within ${CONNECT_TIMEOUT_MS / 1000} seconds. Check the address, that OSC RX and TX are on, and that the OSC TCP mode is OSC 1.0.`));
+    stopTimers = clock.every(CONNECT_TIMEOUT_MS, () => drop(`The lights could not reach Eos ${reach()}: no answer within ${CONNECT_TIMEOUT_MS / 1000} seconds. Check the address, that OSC RX and TX are on, and that the OSC TCP mode is OSC 1.0.`));
     const ping = () => {
-      if (unanswered >= LOST_AFTER_PINGS) return drop(`Eos stopped answering the lights at ${address}.`);
+      if (unanswered >= LOST_AFTER_PINGS) return drop(`${eos()} stopped answering the lights at ${address()}.`);
       send(PING);
       unanswered += 1;
     };
     connection.on('connect', () => {
-      if (!stopped) connection.write(frame(encode(PING, [])));
+      if (!stopped && !left) connection.write(frame(encode(PING, [])));
     });
     connection.on('data', (chunk: Buffer) => {
-      if (stopped || failure) return;
+      if (stopped || failure || left) return;
       for (const packet of reader.push(chunk)) {
         unanswered = 0;
         if (online !== connection) {
@@ -698,6 +834,9 @@ function eosTarget(clock: Pick<Clock, 'every' | 'now'>, { host, port, cueList }:
           shown = null;
           report.problem(null);
           report.status('online');
+          // The row names the Mac as soon as it is online, before the first read ends; with no Mac
+          // to name nothing is reported, so the row shows no line until then, as before.
+          if (macLines().length > 0) report.state(macLines(), [], null);
           send(SUBSCRIBE, [{ int: 1 }]);
           void readCues();
         }
@@ -710,6 +849,8 @@ function eosTarget(clock: Pick<Clock, 'every' | 'now'>, { host, port, cueList }:
       error = cause;
     });
     connection.on('close', () => {
+      // A connection the lights left for another Mac is forgotten already.
+      if (left) return;
       const wasOnline = online === connection;
       if (socket === connection) {
         socket = null;
@@ -741,10 +882,44 @@ function eosTarget(clock: Pick<Clock, 'every' | 'now'>, { host, port, cueList }:
       own = [];
       read?.end(false);
       if (stopped) return;
-      fail(report, failure ?? (error !== null && !wasOnline ? `The lights could not connect to Eos at ${address}: ${sentence(error)}` : 'Eos closed the connection to the lights.'));
+      fail(report, failure ?? (error !== null && !wasOnline ? `The lights could not connect to Eos ${reach()}: ${sentence(error)}` : macName() === null ? 'Eos closed the connection to the lights.' : `${eos()} at ${address()} closed the connection to the lights.`));
       report.status('offline');
       connectLater(report);
     });
+  };
+  // The row's pick: the Macs, in the file's order, with the one the lights follow picked. It does not
+  // depend on the set, so the producer can make it offline and with no set known.
+  const reportPick = (report: TargetReport) => report.pick({ label: 'Mac', options: macs.map(choiceOf), picked: choiceOf(mac), anyTime: true });
+  // Moves the lights to that Mac, online or offline, armed or not: leaves the connection and any
+  // connect again, forgets the old Eos's cue list, live cue and every command of their own, reports
+  // the lights offline with no problem line, the pick, and the move, which pauses them until Arm,
+  // then connects to the new Mac at once. The set the last check held is kept.
+  const moveTo = (report: TargetReport, to: EosMac) => {
+    retry?.();
+    retry = null;
+    leave?.();
+    leave = null;
+    socket = null;
+    online = null;
+    mac = to;
+    read?.end(false);
+    read = null;
+    again = null;
+    cues = [];
+    listRead = false;
+    live = null;
+    before = null;
+    beforeOwn = new Set();
+    named = [];
+    echo = null;
+    own = [];
+    lastSong = null;
+    shown = null;
+    report.problem(null);
+    report.status('offline');
+    reportPick(report);
+    report.switched(choiceOf(to).label);
+    connect(report);
   };
   const connectLater = (report: TargetReport) => {
     if (retry || stopped) return;
@@ -770,6 +945,7 @@ function eosTarget(clock: Pick<Clock, 'every' | 'now'>, { host, port, cueList }:
     // Connecting is never awaited: a connect that hangs never holds up the server's start.
     start(report) {
       reporter = report;
+      if (offersPick) reportPick(report);
       connect(report);
     },
     // Cancels any connect again, any read and the connection's timers before it closes the
@@ -817,6 +993,16 @@ function eosTarget(clock: Pick<Clock, 'every' | 'now'>, { host, port, cueList }:
       if (id === 'go') sendOwn(`/eos/cues/${cueList}/fire`, 'go');
       if (id === 'back') sendOwn(`/eos/cues/${cueList}/stop`, 'back');
     },
+    // The producer's pick of a Mac, offered only with the flag on and two or more Macs: a pick of
+    // another Mac moves the lights there (moveTo), and a pick of the Mac they follow, or of a name
+    // that is no Mac, changes nothing. The set is ignored, since the pick does not depend on it.
+    ...(offersPick && {
+      pick(choice: string) {
+        const to = macs.find((candidate) => choiceOf(candidate).id === choice);
+        if (!to || to === mac || !reporter || stopped) return;
+        moveTo(reporter, to);
+      },
+    }),
     // Refresh, a change of the set, coming online and a cue notify's read that finishes in full
     // each read the cue list again, then name as unmatched each song of the set, in set order, that
     // no cue is labelled with the title of, as "<song title>: no cue", by the very lookup a cue fires

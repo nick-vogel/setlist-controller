@@ -1265,3 +1265,18 @@ describe("the fake Eos's song cue with a follow or a hang", () => {
     expect(await chainRead(connection, '22')).toEqual([0, 3000, 2000]);
   });
 });
+
+describe("the fake Eos's open connections", () => {
+  it('counts a connection while it is open, and not once the client closes it', async () => {
+    eos = await startFakeEos();
+    const fake = eos;
+    expect(fake.open()).toBe(0);
+
+    await connect(fake);
+    await expect.poll(() => fake.open()).toBe(1);
+    socket?.destroy();
+
+    await expect.poll(() => fake.open()).toBe(0);
+    expect(fake.accepted()).toBe(1);
+  });
+});

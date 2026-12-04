@@ -2016,6 +2016,29 @@ describe('the producer page', () => {
     expect(sent).toEqual([{ kind: 'pick', target: 'propresenter', choice: 'p2' }]);
   });
 
+  // A pick that does not depend on the set, such as the lights' Mac, on an offline row.
+  const MACS = [
+    { id: 'iMac', label: 'iMac' },
+    { id: 'Production Mac', label: 'Production Mac' },
+  ];
+  const LIGHTS_PICK: Connection = { ...ONLINE, name: 'eos', label: 'Lights', connection: 'offline', check: { kind: 'not-checked' }, pick: { label: 'Mac', options: MACS, picked: MACS[0]!, anyTime: true } };
+
+  it('enables the select of a pick that does not depend on the set on an offline row and while no set is known, names the pick, and disables it while the page is not connected', () => {
+    const markup = renderToStaticMarkup(panel([LIGHTS_PICK], true, () => {}, [], false));
+
+    expect(selectOf(markup)).toEqual({ label: 'Mac', disabled: false, options: ['Pick a mac', 'iMac', 'Production Mac'], selected: ['iMac'] });
+    expect(text(markup)).toContain('Mac: iMac');
+    expect(text(markup)).not.toContain('until the set is read from Live');
+    expect(selectOf(rowOf(LIGHTS_PICK, false))?.disabled).toBe(true);
+  });
+
+  it('shows a row paused by a pick that moved it to another device, naming the device, with Arm to follow the set', () => {
+    const switched: Connection = { ...ONLINE, name: 'eos', label: 'Lights', arm: 'paused', pause: 'switched', movedTo: 'Production Mac' };
+
+    expect(text(rowOf(switched))).toContain('Lights Online Paused: moved to Production Mac. Arm to follow the set. Arm Disarm Fire again');
+    expect(text(rowOf({ ...switched, movedTo: null }))).toContain('Lights Online Paused: moved. Arm to follow the set. Arm Disarm Fire again');
+  });
+
   it("shows each row's pre-service check", () => {
     expect(text(rowOf(ONLINE))).toContain('Every song and section matches.');
     expect(text(rowOf({ ...ONLINE, connection: 'offline', check: { kind: 'not-checked' } }))).toContain('Not checked.');

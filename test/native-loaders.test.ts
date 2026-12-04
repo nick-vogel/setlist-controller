@@ -90,7 +90,7 @@ describe('an ATEM library that loads', () => {
     expect(atemSwitcher).toHaveBeenCalledTimes(1);
     if (!('target' in made)) throw new Error('the ATEM kind made no target');
     const statuses: string[] = [];
-    await made.target.start({ status: (status) => void statuses.push(status), changedByHand() {}, movedOut() {}, state() {}, actedOn() {}, missed() {}, problem() {}, pick() {}, fileChanged() {} });
+    await made.target.start({ status: (status) => void statuses.push(status), changedByHand() {}, movedOut() {}, state() {}, actedOn() {}, missed() {}, problem() {}, pick() {}, fileChanged() {}, switched() {} });
     expect(switcher).toMatchObject({ host: '192.168.10.240', connects: 1 });
     expect(statuses).toEqual(['online']);
     await made.target.stop();

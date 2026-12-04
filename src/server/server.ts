@@ -17,7 +17,7 @@ import { loadConnectionsConfig, type TargetKinds } from './connections-config.ts
 import { startConnections } from './connections.ts';
 import { cueAt, cueBeat, startCues, type Cue } from './cues.ts';
 import { startFadeOut } from './fade-out.ts';
-import { FLAGS, readFlags, type FlagDefinition, type Flags } from './flags.ts';
+import { FLAGS, type FlagDefinition, type Flags } from './flags.ts';
 import { startHub, type HubSecrets } from './hub.ts';
 import { openLatenessLog } from './lateness-log.ts';
 import { startLiveBridge } from './live-bridge.ts';
@@ -124,10 +124,10 @@ export async function startServer(options: ServerOptions): Promise<Server> {
   // Read once at start, so the setup screen's first read of the pedal already says what is wrong with it.
   const pedalConfig = await loadPedalConfig(pedalConfigPath ?? null);
   // Read once at start too. A section the file gets wrong disables its target alone.
-  const connectionsConfig = await loadConnectionsConfig(connectionsConfigPath, targetKinds);
-  // The one reader of the feature flags, from the same file's "features" block. Every call site that
-  // reads a flag gets it from here.
-  const flags: Flags = readFlags(connectionsConfig.features, registry);
+  const connectionsConfig = await loadConnectionsConfig(connectionsConfigPath, targetKinds, registry);
+  // The one reader of the feature flags, from the same file's "features" block, which the loader
+  // built and handed to each target kind. Every other call site that reads a flag gets it from here.
+  const flags: Flags = connectionsConfig.flags;
   // Read at start, so the first snapshot already carries its revision. A read that finds the file
   // changed publishes, so every page sees the new revision and fetches the charts again. Nothing runs
   // between here and the hub's start, so no change can publish before there is a hub. A change runs

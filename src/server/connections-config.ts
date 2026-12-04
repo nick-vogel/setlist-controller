@@ -1,4 +1,5 @@
 import { readFile } from 'node:fs/promises';
+import { FLAGS, readFlags, type FlagDefinition, type Flags } from './flags.ts';
 import type { Target } from './target.ts';
 
 // The connections config file: each connection target's address and settings, read once at start, as
@@ -25,10 +26,12 @@ import type { Target } from './target.ts';
 
 // One kind of target, such as ProPresenter. Its factory checks the section and builds the adapter,
 // whose name is the kind, or says what is wrong with the section, as sentences for the setup screen.
+// It gets the server's feature flags (flags.ts) too; a kind that reads no flag leaves them out, and a
+// caller that passes none, such as a test or the set build, reads every flag off.
 export type TargetKind = {
   // What the panels show for a target of this kind, such as "ProPresenter".
   label: string;
-  create(section: Record<string, unknown>): { target: Target } | { problems: string[] };
+  create(section: Record<string, unknown>, flags?: Flags): { target: Target } | { problems: string[] };
 };
 
 // The registry: each kind the server can build, by its key in the file.
@@ -52,6 +55,8 @@ export type ConnectionsConfig = {
   // file has no block, or is missing, unreadable, or not a JSON object. A file with a block and no
   // "targets" object still gives its block: the flags do not depend on the targets.
   features?: unknown;
+  // The server's one reader of the feature flags, from that block, which each kind's factory got.
+  flags: Flags;
 };
 
 // The MIDI source each consumer hears, by its exact CoreMIDI name, or null for none, and each problem
@@ -62,9 +67,11 @@ const noSources = (): MidiSources => ({ pedal: null, problems: [] });
 
 const EXAMPLE = '{ "targets": { "propresenter": { ... } } }';
 
-// Never throws: a missing or broken file is a status for the panels, not a reason to stop.
-export async function loadConnectionsConfig(path: string, kinds: TargetKinds): Promise<ConnectionsConfig> {
-  const none = (config: 'missing' | 'invalid', problems: string[] = [], features?: unknown): ConnectionsConfig => ({ configPath: path, config, problems, targets: [], midi: noSources(), features });
+// The flags are read from the file's "features" block, by the registry given, the server's own by
+// default, once, before any section is built. Never throws: a missing or broken file is a status for
+// the panels, not a reason to stop.
+export async function loadConnectionsConfig(path: string, kinds: TargetKinds, registry: readonly FlagDefinition[] = FLAGS): Promise<ConnectionsConfig> {
+  const none = (config: 'missing' | 'invalid', problems: string[] = [], features?: unknown): ConnectionsConfig => ({ configPath: path, config, problems, targets: [], midi: noSources(), features, flags: readFlags(features, registry) });
 
   let text: string;
   try {
@@ -85,8 +92,9 @@ export async function loadConnectionsConfig(path: string, kinds: TargetKinds): P
   const sections = isObject(value) ? value.targets : undefined;
   if (!isObject(sections)) return none('invalid', [`The connections config file needs a "targets" object, such as ${EXAMPLE}.`], features);
 
-  const targets = Object.entries(sections).map(([name, section]) => configure(name, section, kinds));
-  return { configPath: path, config: 'loaded', problems: [], targets, midi: midiSources((value as Record<string, unknown>).midi), features };
+  const flags = readFlags(features, registry);
+  const targets = Object.entries(sections).map(([name, section]) => configure(name, section, kinds, flags));
+  return { configPath: path, config: 'loaded', problems: [], targets, midi: midiSources((value as Record<string, unknown>).midi), features, flags };
 }
 
 // The file's MIDI entry, when it has one. A pedal name that is not a name names no source; a key the
@@ -106,7 +114,7 @@ function midiSources(entry: unknown): MidiSources {
   return { pedal, problems };
 }
 
-function configure(name: string, section: unknown, kinds: TargetKinds): ConfiguredTarget {
+function configure(name: string, section: unknown, kinds: TargetKinds, flags: Flags): ConfiguredTarget {
   const kind = Object.hasOwn(kinds, name) ? kinds[name] : undefined;
   if (!kind) {
     const known = Object.keys(kinds);
@@ -116,7 +124,7 @@ function configure(name: string, section: unknown, kinds: TargetKinds): Configur
   const disabled = (problems: string[]): ConfiguredTarget => ({ kind: 'disabled', name, label: kind.label, problems });
   if (!isObject(section)) return disabled([`The "${name}" section needs to be an object, such as { ... }.`]);
   try {
-    const made = kind.create(section);
+    const made = kind.create(section, flags);
     return 'target' in made ? { kind: 'ready', target: made.target } : disabled(made.problems);
   } catch (error) {
     return disabled([`The "${name}" section could not be read: ${error instanceof Error ? error.message : String(error)}`]);

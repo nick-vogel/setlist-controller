@@ -26,7 +26,10 @@ const EPSILON = 1e-4;
 // Off, on the first section of a song with no Count Off, or on the first section cue after a
 // count-in, whose cue arms it again. A producer's press that moves a target onto something that is no
 // song of the set, as ProPresenter's Next slide into Facetime does, pauses it as moved, which ends as
-// a Fade out's pause does (setlist-controller#561). Arm moves a disarmed or paused target to armed, and tells the
+// a Fade out's pause does (setlist-controller#561). A producer's pick that moves a target to another device of its
+// own, as the lights to another Mac, pauses it as switched, naming the device, from any arm state but disarmed,
+// and only Arm ends it: neither the music coming back nor a change by hand does, since the new device's show
+// is not checked yet. Arm moves a disarmed or paused target to armed, and tells the
 // target, so it forgets what the operator did at it (target.ts, armed); Disarm moves any target to
 // disarmed. A cue for a paused target is dropped, never queued.
 //
@@ -34,9 +37,13 @@ const EPSILON = 1e-4;
 // now, a button run runs one of an online target's own manual buttons, and a pick hands an online
 // target the producer's choice of one it offers, with the set the server holds now, then runs its
 // check again, since the pick changes what the check is against. Each works whatever the target's arm
-// state and leaves it as it was, but for a button run that moves the target out of the set (movedOut). None does anything on an offline target, nor is it kept for when the
+// state and leaves it as it was, but for a button run that moves the target out of the set (movedOut), and a
+// pick that moves it to another device of its own (switched). None does anything on an offline target, nor is it kept for when the
 // target comes back, and a pick does nothing while no set is known but log that it was ignored: the
-// producer page disables the pick until a set is known, so only a page that raced the server sends one.
+// producer page disables the pick until a set is known, so only a page that raced the server sends one. A
+// pick that does not depend on the set (ConnectionPick, anyTime), as the lights' Mac, is the exception: it is
+// handed to the target whether it is online or offline, with the set the server holds now, or null while no
+// set is known, and the check runs again only if the target is online and a set is known by then.
 //
 // A target that plans its slides, armed and offline when a cue or a slide change came due for it, or
 // handed one whose trigger got no answer before it went offline, gets the slide for the playhead once
@@ -146,7 +153,7 @@ export type Connections = {
   // The producer's Arm, Disarm, Fire again, button run or pick, which runs the target's check again
   // once the target has taken it. A command for a target that does not exist, or is disabled, is
   // ignored, as is a run of a button the target does not offer, and a pick of a choice it does not
-  // offer.
+  // offer. A pick that does not depend on the set is taken offline and with no set known too.
   command(command: ConnectionCommand): void;
   // The cue engine's report of a move of the playhead inside the cue's section, from one offset to
   // another in beats from its start, forward or back, or a start mid-section, from where it starts to
@@ -226,7 +233,8 @@ type Entry = {
   arm: ArmState;
   // Null unless arm is paused.
   pause: PauseReason | null;
-  // What the producer's press moved the target onto, while pause is moved. Null otherwise.
+  // What the producer's press moved the target onto, while pause is moved, or the device its pick
+  // moved it to, while pause is switched. Null otherwise.
   movedTo: string | null;
   check: PreServiceCheck;
   // Counts the checks run, so an answer to an earlier one is dropped.
@@ -301,7 +309,7 @@ const sameLoop = (a: Loop | null, b: Loop | null) => (a === null || b === null ?
 // shows only when the target reports it again.
 function pickCopy(pick: ConnectionPick | null): ConnectionPick | null {
   if (!pick) return null;
-  return { label: pick.label, options: pick.options.map(({ id, label }) => ({ id, label })), picked: pick.picked && { id: pick.picked.id, label: pick.picked.label } };
+  return { label: pick.label, options: pick.options.map(({ id, label }) => ({ id, label })), picked: pick.picked && { id: pick.picked.id, label: pick.picked.label }, ...(pick.anyTime ? { anyTime: true } : {}) };
 }
 
 export function startConnections({
@@ -376,9 +384,9 @@ export function startConnections({
   // Whether each song of the set plays on into the next, as observed() last saw it, so a change to a
   // song's end toggle looks ahead again.
   let seenPlaysOn = new Map<number, boolean>();
-  // A pause for any reason but moved, or none, names no item.
+  // A pause for any reason but moved or switched, or none, names no item.
   const set = (entry: Entry, given: Partial<Pick<Entry, 'connection' | 'arm' | 'pause' | 'movedTo' | 'check' | 'state' | 'list' | 'listCurrent' | 'problems' | 'pick'>>) => {
-    const change = given.pause !== undefined && given.pause !== 'moved' ? { ...given, movedTo: null } : given;
+    const change = given.pause !== undefined && given.pause !== 'moved' && given.pause !== 'switched' ? { ...given, movedTo: null } : given;
     const next = { ...entry, ...change };
     const same =
       next.connection === entry.connection &&
@@ -884,6 +892,14 @@ export function startConnections({
     entry.early = null;
     if (entry.arm === 'armed' || entry.pause === 'fade-out' || entry.pause === 'moved') set(entry, { arm: 'paused', pause: 'moved', movedTo: item });
   };
+  // The producer's pick moved the target to another device of its own: its show is not checked yet,
+  // so any arm state but disarmed is paused as switched, naming the device, until the producer arms
+  // it. A disarmed target has nothing to stop. The screen is another device's, so a change sent early
+  // is forgotten.
+  const switched = (entry: Entry, to: string) => {
+    entry.early = null;
+    if (entry.arm !== 'disarmed') set(entry, { arm: 'paused', pause: 'switched', movedTo: to });
+  };
 
   return {
     rows: () =>
@@ -917,6 +933,7 @@ export function startConnections({
               status: (connection) => report(entry, connection),
               changedByHand: () => changedByHand(entry),
               movedOut: (item) => movedOut(entry, item),
+              switched: (to) => switched(entry, to),
               state: (lines, list, current) => {
                 if (entry.connection !== 'online') return;
                 const shown = list ? [...list] : [];
@@ -988,8 +1005,18 @@ export function startConnections({
           const { pick } = entry.target;
           const offered = entry.pick?.options.some(({ id }) => id === command.choice) ?? false;
           // The pick changes what the check is against, so the check runs again once the target has
-          // taken it. A pick that fails runs no check.
-          if (entry.connection !== 'online' || !pick || !offered) break;
+          // taken it, which runCheck does only online with a set known. A pick that fails runs no
+          // check. A pick that does not depend on the set, such as the lights' Mac, is taken whether
+          // the target is online or not and whether a set is known or not.
+          if (!pick || !offered) break;
+          if (entry.pick?.anyTime) {
+            safely(entry, 'take a pick', async () => {
+              await pick.call(entry.target, command.choice, list);
+              await runCheck(entry);
+            });
+            break;
+          }
+          if (entry.connection !== 'online') break;
           // A page that raced the server can still send a pick before a set is read; it is dropped,
           // and the log says why.
           if (!list) {
