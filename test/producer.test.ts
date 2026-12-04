@@ -159,9 +159,12 @@ describe('the snapshot by role', () => {
     const leader = await rig.connectLeader();
     const viewer = await rig.connectViewer();
 
-    const forProducer = await producer.snapshot(loaded);
-    const forLeader = await leader.snapshot(loaded);
-    const forViewer = await viewer.snapshot(loaded);
+    // Live names its tracks right after it reports the set, so each role's snapshot is compared once
+    // that answer is in too.
+    const settled = (snapshot: Snapshot) => loaded(snapshot) && snapshot.cuesTrack !== null;
+    const forProducer = await producer.snapshot(settled);
+    const forLeader = await leader.snapshot(settled);
+    const forViewer = await viewer.snapshot(settled);
 
     expect(forProducer).toEqual({ ...forLeader, connections: [], connectionProblems: [], devices: [], activeMessages: [] });
     for (const snapshot of [forLeader, forViewer]) {

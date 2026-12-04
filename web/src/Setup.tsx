@@ -47,7 +47,7 @@ export function Setup({
           <section className="set-actions" aria-label="Set">
             <RefreshButton live={snapshot.live} playing={snapshot.playing} available={connected} send={refreshFromLaptop} />
           </section>
-          <Warnings set={snapshot.set} />
+          <Warnings set={snapshot.set} cuesTrack={snapshot.cuesTrack} />
         </>
       ) : (
         <p className="status">Connecting to the server.</p>
@@ -65,18 +65,22 @@ function refreshFromLaptop() {
   void fetch(SETUP_REFRESH_API, { method: 'POST' });
 }
 
-function Warnings({ set }: { set: Snapshot['set'] }) {
+// The line the Warnings list adds, after the locators' own, while Live's set has no CUES track.
+const NO_CUES_TRACK = 'The set in Live has no CUES track, so no spoken cue plays. Build the set again from a template with a CUES track.';
+
+function Warnings({ set, cuesTrack }: { set: Snapshot['set']; cuesTrack: Snapshot['cuesTrack'] }) {
+  const warnings = [...(set?.warnings.map((warning) => warning.message) ?? []), ...(cuesTrack === 'missing' ? [NO_CUES_TRACK] : [])];
   return (
     <section className="setup-section" aria-labelledby="warnings">
       <h2 id="warnings">Warnings</h2>
       {!set ? (
         <p className="status">Waiting for Live to report the set.</p>
-      ) : set.warnings.length === 0 ? (
+      ) : warnings.length === 0 ? (
         <p className="status">No warnings.</p>
       ) : (
         <ul className="warnings">
-          {set.warnings.map((warning, index) => (
-            <li key={index}>{warning.message}</li>
+          {warnings.map((warning, index) => (
+            <li key={index}>{warning}</li>
           ))}
         </ul>
       )}

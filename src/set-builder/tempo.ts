@@ -9,6 +9,18 @@ import type { Song } from './song.ts';
 // A tempo event: the beat it is at, and the tempo in BPM it holds there.
 export type TempoPoint = { time: number; bpm: number };
 
+// The tempo, in BPM, the song plays at on beat `beat` of its own, going forward from it: on a ramp, the ramp's tempo
+// there; on an instant step, the tempo after it. Undefined for a song with no tempo event.
+export function tempoAt(song: Song, beat: number): number | undefined {
+  const points = tempoPoints(song.tempo);
+  const index = points.findLastIndex((point) => point.time <= beat);
+  const point = points[index] ?? points[0];
+  if (!point) return undefined;
+  const next = points[index + 1];
+  if (index === -1 || !next) return point.bpm;
+  return point.bpm + ((beat - point.time) / (next.time - point.time)) * (next.bpm - point.bpm);
+}
+
 // The seconds the song takes from beat `from` to beat `to` of its own, `from` at or before `to`.
 export function secondsBetween(song: Song, from: number, to: number): number {
   return secondsThrough(tempoPoints(song.tempo), from, to);

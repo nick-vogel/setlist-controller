@@ -31,6 +31,7 @@ const SNAPSHOT: ProducerSnapshot = {
   songMeters: { 1: 4 },
   songTimings: {},
   power: UNKNOWN_POWER,
+  cuesTrack: 'found',
   connections: [],
   connectionProblems: [],
   devices: [],

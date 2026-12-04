@@ -384,6 +384,7 @@ describe('what is not measured', () => {
         continuePlaying: noop,
         startPlaying: noop,
         stopPlaying: noop,
+        setSongTime: noop,
         loopOn: noop,
         loopOff: noop,
         setMetronome: noop,
@@ -391,6 +392,8 @@ describe('what is not measured', () => {
         fadeOut: noop,
         fadeIn: noop,
         countOff: noop,
+        fireCue: noop,
+        muteGuide: noop,
       },
       clock,
     );
@@ -422,6 +425,7 @@ describe('what is not measured', () => {
         continuePlaying: noop,
         startPlaying: noop,
         stopPlaying: noop,
+        setSongTime: noop,
         loopOn: noop,
         loopOff: noop,
         setMetronome: noop,
@@ -429,6 +433,8 @@ describe('what is not measured', () => {
         fadeOut: noop,
         fadeIn: noop,
         countOff: noop,
+        fireCue: noop,
+        muteGuide: noop,
       },
       manualClock(),
     );

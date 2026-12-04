@@ -6,7 +6,7 @@ import { LOOP_REPORT_MS, METER_SETTLE_MS } from '../src/server/playback-controll
 import { SETUP_REFRESH_API } from '../src/shared/routes.ts';
 import type { PreServiceCheck, ProducerSnapshot } from '../src/shared/snapshot.ts';
 import { fakeTarget, type FakeTarget } from './fake-target.ts';
-import { loaded, startRig, type Client, type Rig, type RigOptions } from './harness.ts';
+import { heardCountIn, loaded, startRig, type Client, type Rig, type RigOptions } from './harness.ts';
 
 let rig: Rig | undefined;
 
@@ -58,6 +58,30 @@ describe('a target coming online', () => {
     await producer.snapshot(shows(unmatched('Chorus')));
 
     expect(sectionNames(target, -1)).toEqual([['Intro', 'Verse', 'Chorus']]);
+  });
+
+  it('checks a section with a planned-loop flag by its plain name, so no flag reaches a target', async () => {
+    const flagged = SET.map((cue) => (cue.name === '1 - Chorus' ? { ...cue, name: '1 - Chorus +LOOP:2' } : cue));
+    const { target, producer } = await checkedRig([], flagged);
+
+    await producer.snapshot(shows(MATCHED));
+
+    expect(sectionNames(target, -1)).toEqual([['Intro', 'Verse', 'Chorus']]);
+  });
+
+  it('checks a skipped section and a section with a planned jump by their plain names, the skipped one still checked', async () => {
+    const flagged: CuePoint[] = [
+      { name: '1 - Intro', time: 0 },
+      { name: '1 - Verse +SKIP', time: 16 },
+      { name: '1 - Chorus', time: 32 },
+      { name: '1 - Bridge >>> Chorus@1', time: 48 },
+      { name: '1 - End', time: 64 },
+    ];
+    const { target, producer } = await checkedRig(['Verse'], flagged);
+
+    await producer.snapshot(shows(unmatched('Verse')));
+
+    expect(sectionNames(target, -1)).toEqual([['Intro', 'Verse', 'Chorus', 'Bridge']]);
   });
 
   it('shows not checked while the target is offline, and runs the check again when it comes back', async () => {
@@ -480,6 +504,21 @@ describe("a song's meter", () => {
     await next(producer, (snapshot) => !snapshot.playing);
     expect(target.checks).toHaveLength(checks + 1);
     expect(Object.fromEntries(target.meters.at(-1)!)).toEqual({ 1: 3, 2: 4 });
+  });
+
+  // 2 bars of song 2's 4/4 before its Verse at 36 start on beat 28, song 2's Intro locator, so the
+  // count-in's jump there is the whole move. 2 bars of the 6/8 Live reports from song 1 would start on
+  // 30, which would take a set of the playhead after the start.
+  it("counts a count-in in the target song's own meter, not the signature a stopped Live reports from another song", async () => {
+    const { producer, leader } = await walkedRig();
+    rig!.live.setCountInDuration(2);
+    await heardCountIn(rig!, leader, 9);
+
+    leader.send({ kind: 'count-in', song: 2, section: 2 });
+
+    await next(producer, (snapshot) => snapshot.playing && snapshot.position === 28);
+    expect(rig!.received('/live/song/cue_point/jump').map((message) => message.args)).toEqual([[4]]);
+    expect(rig!.received('/live/song/set/current_song_time')).toEqual([]);
   });
 
   it('runs the held check once a start Live never reported would have been reported', async () => {

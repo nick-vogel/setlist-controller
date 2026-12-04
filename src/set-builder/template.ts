@@ -1,11 +1,12 @@
 import { child, childElements, valueOf, type Element } from './als.ts';
+import { CUES_TRACK } from '../shared/spoken-cues.ts';
 import type { StemMap } from './build-set.ts';
 
 // Where stems go in the template. A target is a stem map key: a group track, whose tracks are the audio tracks
 // inside it (its slots, found by TrackGroupId and track order, never by name), or a single track such as GUIDE or
 // MT CLICK, an audio track outside every group (TrackGroupId -1), which is its own one track. A slot renamed GUIDE
 // stays a slot. Return and MIDI tracks are not targets, and neither is the PAD track, the single track named PAD, which
-// holds the pads and no stem.
+// holds the pads and no stem, nor the CUES track, the single track named CUES, which holds the spoken cues.
 
 export type Target = { kind: 'group' | 'single track'; tracks: Element[] };
 
@@ -24,7 +25,7 @@ export function templateTargets(liveSet: Element): Map<string, Target> {
     const name = valueOf(track, 'Name', 'EffectiveName');
     if (kind === 'group') {
       targets.set(name, { kind, tracks: audioTracks.filter((slot) => valueOf(slot, 'TrackGroupId') === track.attributes.Id) });
-    } else if (kind === 'single track' && name !== PAD_TRACK && !targets.has(name)) {
+    } else if (kind === 'single track' && name !== PAD_TRACK && name !== CUES_TRACK && !targets.has(name)) {
       targets.set(name, { kind, tracks: [track] });
     }
   }
@@ -37,7 +38,17 @@ export const PAD_TRACK = 'PAD';
 // The template's PAD track, the first single track named PAD, found by name like GUIDE and MT CLICK; undefined when the
 // template has none. A build needs one only when it asks for a pad. A second one is a shared name (sharedTargetNames).
 export function padTrack(liveSet: Element): Element | undefined {
-  return childElements(child(liveSet, 'Tracks')).find((track) => kindOf(track) === 'single track' && valueOf(track, 'Name', 'EffectiveName') === PAD_TRACK);
+  return singleTrackNamed(liveSet, PAD_TRACK);
+}
+
+// The template's CUES track, the first single track named CUES, found by name as the PAD track is; undefined when the
+// template has none, and the build then writes no spoken cue.
+export function cuesTrack(liveSet: Element): Element | undefined {
+  return singleTrackNamed(liveSet, CUES_TRACK);
+}
+
+function singleTrackNamed(liveSet: Element, name: string): Element | undefined {
+  return childElements(child(liveSet, 'Tracks')).find((track) => kindOf(track) === 'single track' && valueOf(track, 'Name', 'EffectiveName') === name);
 }
 
 // Each name more than one of the template's groups, or more than one of its single tracks, carries, once per kind, and

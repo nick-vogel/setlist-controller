@@ -380,22 +380,24 @@ describe('the lights armed', () => {
     expect(await firesSoFar(fake, press)).toEqual([fire('6'), GO_FIRE]);
   });
 
-  // A count-in onto a later section fires no song cue: the server hands no cue for the Count Off it
-  // counts through, and its landing is never on the Count Off, even after a tap moves it onto the
-  // section after the Count Off.
+  // A count-in onto a later section fires no song cue: the server hands no cue for the bars before
+  // the section it counts through, and its landing is never on the Count Off, even after a tap moves
+  // it onto the section after the Count Off.
   it('fire nothing for a count-in moved onto the section after the Count Off', async () => {
     const { fake, read, arm, lead, play, press } = await lightsRig({ show: SONG_SHOW, playing: false, position: 40 });
     await read();
     await arm();
 
-    // A count-in to song 2's Chorus starts Live on its Count Off at 64, and a tap on its Verse 1
-    // moves the held count-in onto Verse 1, the section after the Count Off, which Live plays on
-    // into at 72 with no jump.
-    await lead(countIn(2, 2), (snapshot) => snapshot.playing && near(snapshot.position, 64));
+    // A count-in to song 2's Chorus starts Live on the bar before it, 84, in Verse 1, and a tap on
+    // Verse 1 moves the held count-in onto it, the section after the Count Off. The count is in its
+    // last bar, so the jump to Verse 1 goes at once, after the count-in's own jump to Verse 1, and Live
+    // makes it where the count ends, 88.
+    await lead(countIn(2, 2), (snapshot) => snapshot.playing && near(snapshot.position, 84));
     await lead({ kind: 'jump', song: 2, section: 1 }, (snapshot) => snapshot.jump?.song === 2 && snapshot.jump.section === 1);
-    await play(2, 66);
+    await vi.waitFor(() => expect(rig!.received(JUMP)).toHaveLength(2));
+    await play(2, 86);
     expect(await firesSoFar(fake, press)).toEqual([]);
-    await play(7, 73);
+    await play(3, 73);
 
     expect(await firesSoFar(fake, press)).toEqual([GO_FIRE]);
   });
@@ -405,15 +407,14 @@ describe('the lights armed', () => {
     await read();
     await arm();
 
-    // The jump to song 2's Chorus goes to Live on the Count Off's last bar line, 68, and Live makes
-    // it where the Count Off ends, 72.
-    await lead(countIn(2, 2), (snapshot) => snapshot.playing && near(snapshot.position, 64));
-    await play(4, 68);
-    await vi.waitFor(() => expect(rig!.received(JUMP)).toHaveLength(2));
-    await play(3, 71);
-    await play(2, 89);
+    // The count to song 2's Chorus plays the bar before it, from 84, and lands on it by playback.
+    await lead(countIn(2, 2), (snapshot) => snapshot.playing && near(snapshot.position, 84));
+    await play(2, 86);
+    await play(3, 89);
 
     expect(await firesSoFar(fake, press)).toEqual([]);
+    // The count-in's own jump to song 2's Verse 1, where its count starts, and none to the Chorus.
+    expect(rig!.received(JUMP).map((message) => message.args)).toEqual([[6]]);
   });
 
   it.each([
@@ -676,6 +677,21 @@ describe("a cue's label", () => {
     await arm();
 
     await play(5, 65);
+
+    expect(await firesSoFar(fake, press)).toEqual([fire('6')]);
+  });
+
+  it("fires the next song's cue when an early end skips the rest of the song, and nothing for the sections it skips", async () => {
+    // Song 1 ends after its Chorus: its Bridge is skipped, and its End, on song 2's Count Off, plays on into song 2.
+    const set = SET.map((cue) => (cue.name === '1 - Bridge' ? { ...cue, name: '1 - Bridge +SKIP' } : cue));
+    const { fake, read, arm, play, press } = await lightsRig({ set, show: SONG_SHOW, position: 36 });
+    await read();
+    await arm();
+
+    // The jump to End goes in the Chorus's last bar, from 44, and Live lands it on End, 64, on the bar line at 48.
+    await play(8, 44);
+    await vi.waitFor(() => expect(rig!.received(JUMP)).toHaveLength(1));
+    await play(4.5, 64.5);
 
     expect(await firesSoFar(fake, press)).toEqual([fire('6')]);
   });

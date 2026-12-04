@@ -1,4 +1,7 @@
 import type { CuePoint } from '../shared/cue-point.ts';
+import { readFlags, type JumpTarget, type PlannedLoop } from '../shared/locator-flags.ts';
+import { namesMatch } from '../shared/match-name.ts';
+import { COUNT_OFF } from '../shared/count-in.ts';
 import type { Section, SetList, SetWarning, Song } from '../shared/snapshot.ts';
 
 // `<song number> <separator> <section name>`, the separator a hyphen, an en dash or an em dash.
@@ -7,7 +10,7 @@ const LOCATOR = /^\s*(\d+)\s*[-\u2013\u2014]\s*(.*?)\s*$/;
 const TITLED = /^(.*?)\s*\(\s*(.*?)\s*\)$/;
 const END = 'End';
 
-type Locator = { name: string; time: number; cue: number };
+type Locator = { name: string; time: number; cue: number; plannedLoop?: PlannedLoop; skip?: true; jump?: JumpTarget };
 
 // Bad input yields warnings, never an exception.
 export function parseSet(cuePoints: CuePoint[]): SetList {
@@ -27,13 +30,15 @@ export function parseSet(cuePoints: CuePoint[]): SetList {
     }
     const number = Number(match[1]);
     const locators = locatorsBySong.get(number) ?? [];
-    locators.push({ name: match[2], time, cue });
+    // The flags are stripped here, before the title or any page or target reads the name.
+    const { name: section, loop, skip, jump } = readFlags(match[2]);
+    locators.push({ name: section, time, cue, ...(loop && { plannedLoop: loop }), ...(skip && { skip }), ...(jump && { jump }) });
     locatorsBySong.set(number, locators);
   }
 
   const songs = [...locatorsBySong.entries()]
     .sort(([a], [b]) => a - b)
-    .map(([number, locators]) => toSong(number, locators));
+    .map(([number, locators]) => toSong(number, locators, warnings));
 
   for (const song of songs) {
     if (song.end === null) {
@@ -80,7 +85,7 @@ export function parseSet(cuePoints: CuePoint[]): SetList {
   return { songs, warnings };
 }
 
-function toSong(number: number, locators: Locator[]): Song {
+function toSong(number: number, locators: Locator[], warnings: SetWarning[]): Song {
   let title: string | null = null;
   const first = locators[0];
   const titled = first && TITLED.exec(first.name);
@@ -100,6 +105,30 @@ function toSong(number: number, locators: Locator[]): Song {
       time: locator.time,
       end: locators[index + 1]?.time ?? end,
       cue: locator.cue,
+      ...(locator.plannedLoop && { plannedLoop: locator.plannedLoop }),
+      ...(locator.skip && { skip: locator.skip }),
+    });
+  });
+
+  // A planned jump names its target by the name rule and occurrence, the first of the name with no `@n`, once every
+  // name is stripped. A target the song has no such section for, its End and Count Off among them, is no jump.
+  const flagged = locators.filter((locator) => locator.name !== END);
+  flagged.forEach((locator, index) => {
+    const jump = locator.jump;
+    const section = sections[index];
+    if (!jump || !section) return;
+    const named = sections.flatMap((candidate, at) => (namesMatch(candidate.name, jump.name) && !namesMatch(candidate.name, COUNT_OFF) ? [at] : []));
+    const target = named[(jump.occurrence ?? 1) - 1];
+    if (target !== undefined) {
+      section.jump = target;
+      return;
+    }
+    const written = jump.occurrence === null ? jump.name : `${jump.name}@${jump.occurrence}`;
+    warnings.push({
+      kind: 'unknown-jump-target',
+      song: number,
+      section: section.name,
+      message: `The locator "${number} - ${section.name}" jumps to "${written}", which song ${number} has no section named.`,
     });
   });
 
