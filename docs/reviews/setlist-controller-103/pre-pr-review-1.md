@@ -175,3 +175,17 @@ tests added/updated: 9 (`test/connections.test.ts` +1, `test/eos.test.ts` update
 
 ## Verdict
 **Ready with follow-ups** (zero CRITICAL, HIGH, or MEDIUM findings; two LOW test-quality items in `test/pages.test.ts` and `e2e/lights-failover.spec.ts` that are quick to fix or safe as follow-ups). Gate before merge: run `pnpm test`, `pnpm test:e2e`, and `pnpm check:private --range origin/main..HEAD` outside the sandbox, and confirm `#103`'s acceptance criteria on GitHub.
+
+## Remediation 2026-12-04
+| Finding | Commit | Proof | Comments added | Verify verdict |
+| --- | --- | --- | --- | --- |
+| 1 (LOW) | deferred | n/a | n/a | LOW tail, deferred by default scope (eng-pipeline#34) |
+| 2 (LOW) | deferred | n/a | n/a | LOW tail, deferred by default scope (eng-pipeline#34) |
+
+No CRITICAL, HIGH or MEDIUM finding was confirmed, so this round made no code change and ran no verify pass. Both LOW findings keep their remediation briefs above for a round that opts in to the tail.
+
+### Known regressions, deferred
+- None.
+
+### Rework briefs
+- None.
