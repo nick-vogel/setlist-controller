@@ -208,6 +208,7 @@ const snapshotOn = (power: PowerState): ProducerSnapshot => ({
   songMeters: { 1: 4 },
   songTimings: {},
   power,
+  cuesTrack: 'found',
   connections: [],
   connectionProblems: [],
   devices: [],

@@ -3,12 +3,15 @@ import type { OscOutArgument } from './osc.ts';
 // The AbletonOSC messages the controller sends, in one place, so the bridge and the contract check
 // send the same thing and a fix to an address fixes both.
 // https://github.com/ideoforms/AbletonOSC/tree/0ca68214bd62c9b5cb641ca34006cfd70ba94430
+// With one local patch: `"count_in_duration"` added to `properties_r` in abletonosc/song.py, which
+// neither the pin nor upstream main lists (docs/install.md section 1). A new pin must carry it again;
+// without it Live never reports the setting, and a count-in counts 1 bar.
 
 export type OutMessage = { address: string; args: OscOutArgument[] };
 
 // The song properties the controller listens to, in the order it registers them. The brace
 // registers before the loop, so its first reports come first, and a loop that is on never shows
-// with a brace Live has not reported yet.
+// with a brace Live has not reported yet. Live's count-in setting comes last, by the local patch.
 export const LISTENED_PROPERTIES = [
   'current_song_time',
   'is_playing',
@@ -19,6 +22,7 @@ export const LISTENED_PROPERTIES = [
   'loop_length',
   'loop',
   'metronome',
+  'count_in_duration',
 ] as const;
 
 export type ListenedProperty = (typeof LISTENED_PROPERTIES)[number];
@@ -53,6 +57,15 @@ export const startListen = (property: ListenedProperty): OutMessage => ({
 // no reply.
 export const jump = (cue: number): OutMessage => ({ address: '/live/song/cue_point/jump', args: [{ int: cue }] });
 
+// Renames the cue point at that index, the index as int32 as jump sends it, then the name. Live renames the locator in
+// place, at the same index and beat, leaves every other locator alone, and sends no reply; a get/cue_points sent straight
+// after it reads the new name on the next tick (setlist-controller-archive#619 section 3, Live 12.4.16). Edit mode's
+// skip and restore send it (setlist-controller#61).
+export const setCuePointName = (cue: number, name: string): OutMessage => ({
+  address: '/live/song/cue_point/set/name',
+  args: [{ int: cue }, name],
+});
+
 // Live keeps two positions while stopped (setlist-controller#13, Live Lite 12.4.6). continue_playing
 // resumes from where playback last stopped, and ignores a jump or a playhead move made while stopped.
 // start_playing plays from the start marker, which a jump while stopped moves. None of the three
@@ -62,6 +75,16 @@ export const continuePlaying = (): OutMessage => ({ address: '/live/song/continu
 export const startPlaying = (): OutMessage => ({ address: '/live/song/start_playing', args: [] });
 
 export const stopPlaying = (): OutMessage => ({ address: '/live/song/stop_playing', args: [] });
+
+// Moves Live's playhead to the beat, a float, and sends no reply; the playhead listener reports it.
+// While stopped it moves the playhead alone: neither start_playing nor continue_playing plays from it,
+// and an arrangement loop stays on. Sent straight after start_playing, in the same tick, it moves the
+// start to the beat (setlist-controller-archive#619, Live 12.4.16). In the tick of a cue_point/jump
+// made while stopped, Live 12.4.16 honoured it on the contract test set (the contract run of
+// 2026-12-03, setlist-controller#195) but ignored it and played from the jump's locator on
+// setlist-controller-archive#619's three-song set with a 2/4 bar, for a reason not yet known, so the
+// controller sends the jump on an earlier tick.
+export const setSongTime = (beat: number): OutMessage => ({ address: '/live/song/set/current_song_time', args: [beat] });
 
 // AbletonOSC sets each property to its argument as python-osc decodes it. The brace takes floats in
 // beats. Live's loop is a bool, which takes a Python int but not a float, so 1 and 0 go out as
@@ -110,3 +133,40 @@ export const setTrackVolume = (track: number, volume: number): OutMessage => ({
   address: '/live/track/set/volume',
   args: [{ int: track }, volume],
 });
+
+// Every track's name, in Live's order, which is the index every track address takes. AbletonOSC
+// answers on this address with one flat list of names (abletonosc/song.py). It holds group tracks and
+// the tracks inside them, never the returns or the master. The controller finds the CUES track in it.
+export const TRACK_NAMES = '/live/song/get/track_names';
+
+export const getTrackNames = (): OutMessage => ({ address: TRACK_NAMES, args: [] });
+
+// Fires the clip in a Session slot, the track and the slot as int32 indexes (abletonosc/clip_slot.py).
+// Live starts it on the next bar line while playing, by its 1-bar global launch quantization, and
+// sends no reply.
+export const fireClipSlot = (track: number, slot: number): OutMessage => ({
+  address: '/live/clip_slot/fire',
+  args: [{ int: track }, { int: slot }],
+});
+
+// Whether the clip in a Session slot plays. AbletonOSC answers on this address with the track's index,
+// the slot's index and the value. Only the contract check reads it.
+export const CLIP_SLOT_IS_PLAYING = '/live/clip_slot/get/is_playing';
+
+export const getClipSlotIsPlaying = (track: number, slot: number): OutMessage => ({
+  address: CLIP_SLOT_IS_PLAYING,
+  args: [{ int: track }, { int: slot }],
+});
+
+// Mutes or unmutes a track, and sends no reply. Live's mute is a bool, which takes a Python int but
+// not a float, as the loop does, so 1 and 0 go out as int32. The controller mutes only the GUIDE track.
+export const setTrackMute = (track: number, muted: boolean): OutMessage => ({
+  address: '/live/track/set/mute',
+  args: [{ int: track }, { int: muted ? 1 : 0 }],
+});
+
+// A track's mute. AbletonOSC answers on this address with the track's index (an int) and the value,
+// Live's bool going out as T or F. Only the contract check reads it.
+export const TRACK_MUTE = '/live/track/get/mute';
+
+export const getTrackMute = (track: number): OutMessage => ({ address: TRACK_MUTE, args: [{ int: track }] });

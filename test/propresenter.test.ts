@@ -6318,8 +6318,35 @@ describe('the slide timing file', () => {
       const started = next((snapshot) => snapshot.playing);
       rig!.live.setPlaying(true);
       await started;
+      await new Promise((r) => setTimeout(r, 200));
+      console.log('DBG played', JSON.stringify((await triggers()).slice(before)), JSON.stringify(rig!.live.received.filter((m) => !m.address.includes('version')).map((m) => [m.address, ...m.args]).slice(-8)), JSON.stringify(rig!.server && 0));
 
       await vi.waitFor(async () => expect((await triggers()).slice(before)).toEqual([trigger(ANCIENT_GATES, 7)]));
+    });
+
+    // A bar seek while stopped moves the playhead across sections and sends nothing, and Play from the
+    // parked bar is a start mid-section (setlist-controller#60).
+    it("sends nothing on bar seeks while stopped, and Verse 3's first slide at once on Play from a bar parked inside it", async () => {
+      const slideTiming = await timingFile(VERSE_3_PICKUP);
+      const { leader, next, triggers } = await timingRig(100, { slideTiming, leadBeats: 'default' });
+      const stopped = next((snapshot) => !snapshot.playing);
+      leader.send({ kind: 'stop' });
+      await stopped;
+
+      const inChorus = next((snapshot) => near(snapshot.position, 92));
+      leader.send({ kind: 'seek', beat: 92.6 });
+      await inChorus;
+      const inVerse3 = next((snapshot) => near(snapshot.position, 116));
+      leader.send({ kind: 'seek', beat: 115.2 });
+      await inVerse3;
+      await rig!.advanceConnected(1000);
+      expect(await triggers()).toEqual([]);
+
+      const started = next((snapshot) => snapshot.playing);
+      leader.send({ kind: 'play' });
+      await started;
+
+      await vi.waitFor(async () => expect(await triggers()).toEqual([trigger(ANCIENT_GATES, 7)]));
     });
 
     // The leader's Loop press in Chorus 1's last fraction of a beat, after Verse 3's first slide went
@@ -7084,6 +7111,48 @@ describe('the slide timing file', () => {
 
         expect(await holyForeverSent(sent)).toEqual([trigger(HOLY_FOREVER, 1)]);
       });
+    });
+  });
+
+  // The slides follow the order that plays: a skipped section's never show, and a planned jump's target shows its own.
+  describe('a skip and a planned jump', () => {
+    // SLIDES_CUE_POINTS with Chorus 1 skipped, so Verse 2 (48 to 80) goes on to Verse 3, which plays from 80.
+    const SKIP_CHORUS_1: CuePoint[] = SLIDES_CUE_POINTS.map((cue) => (cue.name === '1 - Chorus 1' ? { ...cue, name: '1 - Chorus 1 +SKIP' } : cue));
+    // SLIDES_CUE_POINTS with a jump from Verse 3 (112 to 144) back to Chorus 1.
+    const BACK_TO_CHORUS_1: CuePoint[] = SLIDES_CUE_POINTS.map((cue) => (cue.name === '1 - Verse 3' ? { ...cue, name: '1 - Verse 3 >>> Chorus 1' } : cue));
+
+    it("sends the slide 1 of the section that plays next early for its pickup, from the beat it plays from, and never the skipped section's", async () => {
+      const slideTiming = await timingFile({ 'Ancient Gates': [{ section: 'Verse 3', start: -1 }] });
+      const { play, triggers, clockTo } = await timingRig(68, { cuePoints: SKIP_CHORUS_1, slideTiming, leadBeats: 'default' });
+      await play(4, 72);
+      const reported = rig!.clock.now();
+      const before = (await triggers()).length;
+
+      // Verse 3 plays from Verse 2's end, 80; a bar before it is 76, and 2 beats before that 74, 2 beats after the report.
+      await clockTo(reported, 2 * BEAT_MS - 1);
+      expect((await triggers()).slice(before)).toEqual([]);
+      await clockTo(reported, 2 * BEAT_MS);
+      expect((await triggers()).slice(before)).toEqual([trigger(ANCIENT_GATES, 7)]);
+
+      // The jump goes in Verse 2's last bar, and Live lands it on Verse 3 on the bar line at 80.
+      await play(4, 76);
+      await vi.waitFor(() => expect(rig!.received(JUMP)).toHaveLength(1));
+      await play(4.5, 112.5);
+
+      expect(await triggers()).not.toContain(trigger(ANCIENT_GATES, 5));
+      expect((await triggers()).slice(before).filter((path) => path !== trigger(ANCIENT_GATES, 7))).toEqual([]);
+    });
+
+    it("shows the planned jump's target's slides once it lands", async () => {
+      const { play, triggers } = await timingRig(132, { cuePoints: BACK_TO_CHORUS_1 });
+      await play(8, 140);
+      await vi.waitFor(() => expect(rig!.received(JUMP)).toHaveLength(1));
+      const before = (await triggers()).length;
+
+      // Live lands the jump on Chorus 1's start on the bar line at 144.
+      await play(4.5, 80.5);
+
+      expect((await triggers()).slice(before)).toEqual([trigger(ANCIENT_GATES, 5)]);
     });
   });
 });

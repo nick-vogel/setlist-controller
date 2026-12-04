@@ -137,8 +137,8 @@ describe("the README's chart view", () => {
     const written = await paragraph('Every build also writes the set manifest');
 
     // The fixed parts of the two warnings chartWarnings prints, in the README in the code's own words.
-    const [noChart] = chartWarnings([{ title: 'Made Up Song', notes: [] }]);
-    const [noChords] = chartWarnings([{ title: 'Made Up Song', notes: [], chartText: 'VERSE\nMade up words' }]);
+    const [noChart] = chartWarnings([{ title: 'Made Up Song', notes: [], order: [] }]);
+    const [noChords] = chartWarnings([{ title: 'Made Up Song', notes: [], order: [], chartText: 'VERSE\nMade up words' }]);
     for (const [warning, words] of [
       [noChart, 'has no chart text in Planning Center'],
       [noChords, 'no chords in square brackets'],

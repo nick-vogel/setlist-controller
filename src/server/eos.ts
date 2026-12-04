@@ -39,7 +39,9 @@ import type { Target, TargetReport } from './target.ts';
 //
 // With the flag on and two or more Macs, the row offers the Macs as a pick, labelled "Mac", each
 // choice a Mac's name, the one followed picked, and the pick does not depend on the set, so the
-// producer can make it offline and with no set known. A pick of another Mac moves the lights there,
+// producer can make it offline and with no set known. Each choice carries the question the page asks
+// before it sends it, which names the Mac and asks the producer to move the Gadget II and open the
+// show file there first. A pick of another Mac moves the lights there,
 // online or offline, armed or not: they leave the connection and any connect again, forget the old
 // Eos's cue list, live cue, the live cue kept from before a drop and every command of their own,
 // report themselves offline with no problem line, and connect to the new Mac at once, through the
@@ -901,8 +903,19 @@ function eosTarget(clock: Pick<Clock, 'every' | 'now'>, { macs, cueList }: EosSe
     });
   };
   // The row's pick: the Macs, in the file's order, with the one the lights follow picked. It does not
-  // depend on the set, so the producer can make it offline and with no set known.
-  const reportPick = (report: TargetReport) => report.pick({ label: 'Mac', options: macs.map(choiceOf), picked: choiceOf(mac), anyTime: true });
+  // depend on the set, so the producer can make it offline and with no set known. Each Mac carries the
+  // question the page asks before it sends it, since the lights move only once the Gadget II and the
+  // show file are on that Mac.
+  const reportPick = (report: TargetReport) =>
+    report.pick({
+      label: 'Mac',
+      options: macs.map((m) => {
+        const choice = choiceOf(m);
+        return { ...choice, question: `Move the lights to ${choice.label}? Move the Gadget II and open the show file there first.` };
+      }),
+      picked: choiceOf(mac),
+      anyTime: true,
+    });
   // Moves the lights to that Mac, online or offline, armed or not: leaves the connection and any
   // connect again, forgets the old Eos's cue list, live cue and every command of their own, reports
   // the lights offline with no problem line, the pick, and the move, which pauses them until Arm,

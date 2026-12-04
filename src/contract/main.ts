@@ -5,7 +5,7 @@ import { startFakeLive } from '../fake-live/fake-live.ts';
 import { differences, header, readComparisonFile, Unreadable } from './compare.ts';
 import { toComparisonFile, toReport } from './report.ts';
 import { PortInUse, runContractCheck, type RunRecord } from './run.ts';
-import { TEST_SET, TEST_SET_LOOP, TEST_SET_SIGNATURE, TEST_SET_TEMPO, TEST_SET_TRACKS } from './test-set.ts';
+import { TEST_SET, TEST_SET_COUNT_IN, TEST_SET_LOOP, TEST_SET_SIGNATURE, TEST_SET_TEMPO, TEST_SET_TRACKS } from './test-set.ts';
 
 // The fake Live contract check, run by hand. It is not part of pnpm test or CI; docs/install.md says
 // when and how to run it.
@@ -67,6 +67,7 @@ async function run(kind: 'fake' | 'live', out: string): Promise<number> {
       signature: TEST_SET_SIGNATURE,
       loop: { on: false, ...TEST_SET_LOOP },
       tracks: TEST_SET_TRACKS,
+      countInDuration: TEST_SET_COUNT_IN,
       clock: 'realtime',
       port: 0,
     });

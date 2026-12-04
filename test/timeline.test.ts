@@ -55,6 +55,7 @@ const SNAPSHOT: ProducerSnapshot = {
   songMeters: { 1: 4, 2: 3 },
   songTimings: {},
   power: { source: 'ac', percent: 100 },
+  cuesTrack: 'found',
   connections: [],
   connectionProblems: [],
   devices: [],
@@ -236,6 +237,43 @@ describe('leader view switcher and Timeline markup', () => {
     expect(render('viewer', 'timeline')).not.toContain('timeline-view');
   });
 
+  it("reads a counted planned loop's passes still to come in the readout, as the now-playing panel does", () => {
+    const loop = { start: 8, length: 16, section: { song: 1, section: 1 } };
+    const readout = (shown: Snapshot['loop']) =>
+      /<span class="timeline-readout-loop">([^<]*)<\/span>/.exec(render('leader', 'timeline', { ...SNAPSHOT, loop: shown }))?.[1];
+
+    expect(readout({ ...loop, left: 2 })).toBe('Looping Verse, 2 more passes.');
+    expect(readout({ ...loop, left: 1 })).toBe('Looping Verse, 1 more pass.');
+    expect(readout(loop)).toBe('Looping Verse.');
+  });
+
+  it('marks a section with a planned jump with where it goes, as the setlist does, and leaves it tappable', () => {
+    const set: SetList = {
+      songs: [
+        {
+          number: 1,
+          title: 'Build My Life',
+          sections: [
+            { name: 'Verse', time: 0, end: 16, cue: 0 },
+            { name: 'Chorus', time: 16, end: 32, cue: 1 },
+            { name: 'Bridge', time: 32, end: 48, cue: 2, jump: 1 },
+            { name: 'Outro', time: 48, end: 56, cue: 3 },
+          ],
+          end: 56,
+          endCue: 4,
+        },
+      ],
+      warnings: [],
+    };
+    const markup = render('leader', 'timeline', { ...SNAPSHOT, set, songMeters: { 1: 4 }, now: { song: 1, section: 0, next: 1, bar: 1, bars: 4, fraction: 0 } });
+    const sectionButton = (section: number) => markup.match(new RegExp(`<button[^>]*data-section="${section}"[^>]*>.*?</button>`))?.[0] ?? '';
+
+    expect(sectionButton(2)).toContain('<span class="timeline-section-badge jump">to Chorus</span>');
+    expect(sectionButton(2)).not.toContain('disabled');
+    expect(sectionButton(1)).not.toContain('timeline-section-badge jump');
+    expect(stylesheet.value([{ tag: 'span', classes: ['timeline-section-badge', 'jump'] }], 'border')).toBe('1px solid currentColor');
+  });
+
   it('renders whole-set blocks, waveform background layer, overlays, skipped grey class, and no song-end toggles', () => {
     const snap: ProducerSnapshot = {
       ...SNAPSHOT,
@@ -261,6 +299,39 @@ describe('leader view switcher and Timeline markup', () => {
     expect(markup).not.toContain('Hold to stop');
     expect(markup).not.toContain('Stop at end');
     expect(markup).not.toContain('Continue into next song');
+  });
+
+  it("shows one Play and Pause button: Play while Live is stopped, off while a start waits, and Pause while it plays", () => {
+    const transportButton = (markup: string) => markup.match(/<section class="timeline-transport"[^>]*>\s*(<button[^>]*>.*?<\/button>)/)?.[1] ?? '';
+
+    const stopped = transportButton(render('leader', 'timeline', { ...SNAPSHOT, playing: false }));
+    expect(stopped).toMatch(/^<button type="button" class="timeline-play">Play<\/button>$/);
+
+    const starting = transportButton(render('leader', 'timeline', { ...SNAPSHOT, playing: false, starting: true }));
+    expect(starting).toContain('class="timeline-play unavailable"');
+    expect(starting).toContain('disabled=""');
+
+    const playing = transportButton(render('leader', 'timeline', { ...SNAPSHOT, playing: true }));
+    expect(playing).toContain('timeline-pause');
+    expect(playing).toContain('Hold to pause');
+    expect(playing).not.toContain('timeline-play');
+  });
+
+  // Edit mode (setlist-controller#61): a toggle after Click, enabled only while Live is connected and stopped.
+  it('holds an Edit toggle after Click in the transport bar, off while Live plays or is not connected', () => {
+    const transport = (snapshot: Snapshot) => render('leader', 'timeline', snapshot).match(/<section class="timeline-transport"[^>]*>(.*?)<\/section>/)?.[1] ?? '';
+    const editButton = (markup: string) => markup.match(/<button[^>]*class="timeline-edit[^"]*"[^>]*>[^<]*<\/button>/)?.[0] ?? '';
+
+    const stopped = transport({ ...SNAPSHOT, playing: false });
+    expect(editButton(stopped)).toBe('<button type="button" class="timeline-edit" aria-pressed="false">Edit</button>');
+    expect(stopped.indexOf('timeline-edit')).toBeGreaterThan(stopped.indexOf('click-toggle'));
+
+    for (const snapshot of [{ ...SNAPSHOT, playing: true }, { ...SNAPSHOT, playing: false, live: 'not-connected' as const }]) {
+      const button = editButton(transport(snapshot));
+      expect(button).toContain('class="timeline-edit unavailable"');
+      expect(button).toContain('disabled=""');
+      expect(button).toContain('>Edit<');
+    }
   });
 
   it('styles Pad/Pad Out, Count Off, silent gaps, and skipped sections distinctly in CSS', () => {

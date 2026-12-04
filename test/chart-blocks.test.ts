@@ -119,6 +119,36 @@ describe('the chart blocks', () => {
   });
 });
 
+describe('the chart blocks of a song with a skip and a planned jump', () => {
+  it('carries the skip, and the name of the section the planned jump goes to', () => {
+    const set: SetList = {
+      songs: [
+        {
+          number: 1,
+          title: 'Build My Life',
+          sections: [
+            { name: 'Verse 1', time: 0, end: 16, cue: 0 },
+            { name: 'Verse 2', time: 16, end: 32, cue: 1, skip: true },
+            { name: 'Chorus', time: 32, end: 48, cue: 2 },
+            { name: 'Bridge', time: 48, end: 64, cue: 3, jump: 2 },
+          ],
+          end: 64,
+          endCue: 4,
+        },
+      ],
+      warnings: [],
+    };
+
+    expect(chartBlocks(set, 1).map(({ name, skip, jump }) => ({ name, skip, jump }))).toEqual([
+      { name: 'Verse 1', skip: undefined, jump: undefined },
+      { name: 'Verse 2', skip: true, jump: undefined },
+      { name: 'Chorus', skip: undefined, jump: undefined },
+      { name: 'Bridge', skip: undefined, jump: 'Chorus' },
+      { name: 'End', skip: undefined, jump: undefined },
+    ]);
+  });
+});
+
 describe("the chart blocks' text", () => {
   // Count Off, then Verse, Chorus, Verse, Chorus, Chorus, an Outro the chart has no heading for, and a
   // Tag whose heading has no text.

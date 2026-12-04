@@ -84,7 +84,10 @@ describe('the connections part of the producer snapshot', () => {
     const producer = await rig.connectProducer();
     const leader = await rig.connectLeader();
     const viewer = await rig.connectViewer();
-    await Promise.all([producer.snapshot(row('online', 'disarmed')), leader.snapshot(loaded), viewer.snapshot(loaded)]);
+    // Live names its tracks right after it reports the set, which is one more snapshot for every role,
+    // so the count starts once that answer is in.
+    const settled = (snapshot: Snapshot) => loaded(snapshot) && snapshot.cuesTrack !== null;
+    await Promise.all([producer.snapshot(row('online', 'disarmed')), leader.snapshot(settled), viewer.snapshot(settled)]);
     await leader.flush();
     await viewer.flush();
     const counts = [leader.received.length, viewer.received.length];
@@ -708,6 +711,24 @@ describe("a target's pick", () => {
     await sendThen(producer, { kind: 'pick', target: 'eos', choice: 'iMac' }, (snapshot) => pickOf(snapshot)?.picked !== null);
 
     expect(target.picks.map(({ choice }) => choice)).toEqual(['iMac']);
+  });
+
+  it('keeps the question a choice carries on the row, and none on a choice that carries none', async () => {
+    const asking = [
+      { id: 'iMac', label: 'iMac' },
+      { id: 'Production Mac', label: 'Production Mac', question: 'Move the lights to Production Mac?' },
+    ];
+    const target = fakeTarget({ name: 'eos', label: 'Lights', pick: { label: 'Mac', options: asking, anyTime: true } });
+    rig = await startRig(SET, { playing: false, position: 0 }, { targets: [target] });
+    const producer = await rig.connectProducer();
+
+    const snapshot = await producer.snapshot((snapshot) => loaded(snapshot) && snapshot.connections[0]?.connection === 'online');
+
+    expect(pickOf(snapshot)?.options).toEqual([
+      { id: 'iMac', label: 'iMac' },
+      { id: 'Production Mac', label: 'Production Mac', question: 'Move the lights to Production Mac?' },
+    ]);
+    expect(pickOf(snapshot)?.options[0]).not.toHaveProperty('question');
   });
 });
 

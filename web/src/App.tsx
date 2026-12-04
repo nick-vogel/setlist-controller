@@ -68,7 +68,7 @@ import { ProducerMessages } from './ProducerMessages.tsx';
 import { RefreshButton } from './RefreshButton.tsx';
 import { SafeModeToggle } from './SafeModeToggle.tsx';
 import { SectionControls } from './SectionControls.tsx';
-import { sectionState } from './section-state.ts';
+import { marksOf, sectionState } from './section-state.ts';
 import { connectToServer, type ServerConnection } from './server-connection.ts';
 import { Setup } from './Setup.tsx';
 import { SongHeading } from './SongHeading.tsx';
@@ -481,10 +481,15 @@ export function Page({
           />
           <ol className="sections">
             {song.sections.map((section, index) => {
-              const { classes } = sectionState({ song: song.number, section: index }, now, jump, loop);
+              const { classes } = sectionState({ song: song.number, section: index }, now, jump, loop, section);
               return (
                 <li key={section.time} className={classes || undefined}>
                   {section.name}
+                  {marksOf(song.sections, index).map((mark) => (
+                    <span key={mark} className="section-mark">
+                      {mark}
+                    </span>
+                  ))}
                 </li>
               );
             })}

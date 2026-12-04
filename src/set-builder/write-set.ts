@@ -1,4 +1,5 @@
 import { join } from 'node:path';
+import { withFlags } from '../shared/locator-flags.ts';
 import { byTime, child, removeChildElements, replaceListItems, setValue, valueOf, type AlsDocument, type Element } from './als.ts';
 import { projectFile } from './audio.ts';
 import type { StemMap } from './build-set.ts';
@@ -375,23 +376,24 @@ function replaceEnvelope(mainTrack: Element, parameter: MainParameter, events: E
 }
 
 // The song's locators in the controller's grammar, `<song number> - <section>`, moved by its offset:
-// `Count Off` carries the title, each end marker becomes `End`, and the computer-key
-// mappings are dropped so two songs never share a key. A song with no end marker gets the `End` the
+// `Count Off` carries the title, each end marker becomes `End`, a section the song's flags name carries them
+// (`3 - Chorus +LOOP:2`, `3 - Verse 2 +SKIP`, `3 - Bridge >>> Chorus@2`, locator-flags.ts), and the computer-key mappings are dropped so two songs never share a key. A song with no end marker gets the `End` the
 // timeline gave it, made from its first locator; the timeline has already stopped on a song with none. Before an
 // overlap the song's End is its Ending: its end marker moves there, and every other locator at or after it, the Ending
 // itself included, is dropped. Before a pad the song keeps every locator, gains `N - Pad` on its Pad locator, and its
 // end marker moves to the end of the Pad section, the next song's Count Off. After the last song, a pad's section ends on
 // `N - Pad Out`, so a loop on the Pad holds no fade, and the end marker moves to the end of the fade after it. Only the
 // inner locator list is written; the template's own locator key mappings stay as they are.
-function locatorsFor({ song, number, offset, end, endAdded, transition, pad }: PlacedSong): Element[] {
+function locatorsFor(placed: PlacedSong): Element[] {
+  const { song, number, offset, end, endAdded, transition, pad, flags } = placed;
   const overlap = transition?.type === 'overlap';
   const marker = song.locators.find(isEndMarker);
-  const kept = overlap ? song.locators.filter((locator) => locator === marker || Number(valueOf(locator, 'Time')) < end) : song.locators;
-  const locators = kept.map((locator) => {
+  const locators = writtenLocators(placed).map((locator) => {
     const copy = structuredClone(locator);
     removeChildElements(copy, 'Mapping');
     const name = valueOf(copy, 'Name');
-    const section = name === 'Count Off' ? `Count Off (${song.title})` : isEndMarker(copy) ? 'End' : name;
+    const flagged = flags?.get(locator);
+    const section = name === 'Count Off' ? `Count Off (${song.title})` : isEndMarker(copy) ? 'End' : flagged ? withFlags(name, flagged) : name;
     setValue(copy, ['Name'], `${number} - ${section}`);
     setValue(copy, ['Time'], locator === marker && (overlap || pad) ? String(offset + end) : moved(valueOf(copy, 'Time'), offset));
     return copy;
@@ -401,6 +403,14 @@ function locatorsFor({ song, number, offset, end, endAdded, transition, pad }: P
   if (pad && pad.fadeOut > 0 && first) locators.push(plainLocator(first, `${number} - Pad Out`, offset + pad.at + pad.length));
   if (endAdded && first) locators.push(plainLocator(first, `${number} - End`, offset + end));
   return locators;
+}
+
+// The song's own locators the built set holds: every one, but before an overlap only its end marker and those before
+// its Ending, which the next song's Count Off starts on.
+export function writtenLocators({ song, end, transition }: PlacedSong): Element[] {
+  if (transition?.type !== 'overlap') return song.locators;
+  const marker = song.locators.find(isEndMarker);
+  return song.locators.filter((locator) => locator === marker || Number(valueOf(locator, 'Time')) < end);
 }
 
 // A plain locator named `name` at `time`, made from a copy of `layout`, one of the song's own, so it keeps Live's

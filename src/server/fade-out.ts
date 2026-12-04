@@ -1,4 +1,5 @@
 import type { FadePhase } from '../shared/snapshot.ts';
+import { CUES_TRACK } from '../shared/spoken-cues.ts';
 import type { Clock } from './clock.ts';
 import { PROBE_INTERVAL_MS, SILENT_BEFORE_LOST_MS, type LiveEvent } from './live-bridge.ts';
 
@@ -8,7 +9,8 @@ import { PROBE_INTERVAL_MS, SILENT_BEFORE_LOST_MS, type LiveEvent } from './live
 // volumes down to silence on its own clock. Live plays on, with the music silent, until the leader's
 // Fade in steps each track back to its saved volume over 6 seconds, or the next song's Count Off
 // brings it back over the Count Off. The click and the guide keep their level throughout: Live's
-// metronome is not a track, and the fade leaves the GUIDE and MT CLICK tracks (KEEP_LEVEL) alone.
+// metronome is not a track, and the fade leaves the GUIDE, MT CLICK and CUES tracks (KEEP_LEVEL)
+// alone, so a spoken cue is never silenced either.
 //
 // Whatever ends a fade, each volume goes back, unless Live has been gone longer than KEPT_RESTORE_MS.
 // A Stop, or Live stopping, ends it at once. A jump leaves it as it is. When Live goes away during a
@@ -42,9 +44,10 @@ const READ_TIMEOUT_MS = 1000;
 
 // The top-level tracks the fade leaves at their level, found by name as the set builder finds them:
 // the single tracks its template names GUIDE and MT CLICK, the targets of the Guide and Click Track
-// stems in config/stem-map.json. The band follows the guide, and MT CLICK carries the click when
-// Live's metronome fails. A name matches only in that letter case, as the builder matches it.
-const KEEP_LEVEL: ReadonlySet<string> = new Set(['GUIDE', 'MT CLICK']);
+// stems in config/stem-map.json, and CUES, which holds the spoken cues. The band follows the guide
+// and the calls, and MT CLICK carries the click when Live's metronome fails. A name matches only in
+// that letter case, as the builder matches it.
+const KEEP_LEVEL: ReadonlySet<string> = new Set(['GUIDE', 'MT CLICK', CUES_TRACK]);
 
 export type FadeOutOptions = {
   clock: Clock;

@@ -69,8 +69,9 @@ export const USER_AGENT = 'setlist-controller (https://github.com/nick-vogel/set
 // read by planKey, so `e` is E and `G-A` is G), and its arrangement's BPM and meter, each when the plan has it (a BPM
 // only when it is a number above 0, since 0 is never a tempo), the text of each of its item notes, and its arrangement's
 // chord chart: its text, trimmed, when it holds any, and with it the chart's key as Planning Center holds it, trimmed and
-// not read as a note name.
-export type PlanSong = { title: string; key?: string; bpm?: number; meter?: string; notes: string[]; chartText?: string; chartKey?: string };
+// not read as a note name. Its order is the arrangement's sequence, the section names the team plays it in, each
+// trimmed, an empty name left out: none when the arrangement has no sequence, or one that is not a list of names.
+export type PlanSong = { title: string; key?: string; bpm?: number; meter?: string; notes: string[]; order: string[]; chartText?: string; chartKey?: string };
 
 // An entry in the plan's order of service, headers left out: a song, by its position in `songs` counted from 1, or any
 // other item, by its title ('' when it has none) and its Planning Center item type.
@@ -270,6 +271,7 @@ export async function readPlan({
       ...(typeof bpm === 'number' && bpm > 0 ? { bpm } : {}),
       ...(meter ? { meter } : {}),
       notes: notesOf.get(item.id) ?? [],
+      order: sequenceOf(arrangement?.sequence),
       ...(chartText === undefined ? {} : { chartText, ...(chartKey === undefined ? {} : { chartKey }) }),
     });
     order.push({ kind: 'song', position: songs.length });
@@ -293,6 +295,13 @@ function nextLink(document: ApiDocument): string | undefined {
   const { links } = document;
   const next = typeof links === 'object' && links !== null && 'next' in links ? links.next : undefined;
   return typeof next === 'string' ? next : undefined;
+}
+
+// An arrangement's sequence as an order: each name trimmed, an empty one left out, or none for a value that is not a
+// list of strings.
+function sequenceOf(value: unknown): string[] {
+  if (!Array.isArray(value) || !value.every((name) => typeof name === 'string')) return [];
+  return value.map((name: string) => name.trim()).filter((name) => name !== '');
 }
 
 // A string attribute that holds text, or undefined.

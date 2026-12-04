@@ -23,12 +23,15 @@ const SET: CuePoint[] = [
   { name: '2 - End', time: 80 },
 ];
 const COUNT_OFF_CUE = 0;
+const VERSE_CUE = 2;
 const BRIDGE = 3;
+const BRIDGE_CUE = 3;
 // Song 2's first locator.
 const GOODNESS_OPENING_CUE = 5;
 
 const JUMP = '/live/song/cue_point/jump';
 const START = '/live/song/start_playing';
+const SET_TIME = '/live/song/set/current_song_time';
 
 // The song's own heading, and its Count in button, whose name carries its reason when it has one.
 const song = (page: Page, title: string) => page.locator('section.song').filter({ has: page.getByRole('heading', { name: title }) });
@@ -88,15 +91,19 @@ test('a press after a tap while stopped counts in to the tapped section, and eve
   await watcher.snapshot((snapshot) => snapshot.position === 40);
   await countIn(leader, 'Build My Life').click();
 
-  // Live plays the Count Off; the fake Live's playhead stays on it until the test moves it.
-  await expect.poll(() => e2e?.rig.received(JUMP).at(-1)?.args).toEqual([COUNT_OFF_CUE]);
+  // Live plays the bar before the Bridge, from beat 36 in the Verse: a jump to the Verse, then, once
+  // Live reports it, the start and the set to 36 together. The fake Live's playhead stays there until
+  // the test moves it.
+  await expect.poll(() => e2e?.rig.received(SET_TIME).map((message) => message.args)).toEqual([[36]]);
   await expect.poll(() => e2e?.rig.received(START).length).toBe(1);
-  const counting = await watcher.snapshot((snapshot) => snapshot.countIn);
+  const counting = await watcher.snapshot((snapshot) => snapshot.countIn && snapshot.position === 36);
   expect(counting.jump).toEqual({ song: 1, section: BRIDGE });
+  // The tap's jump, then the count-in's own to the Verse, and none to the Bridge.
+  expect(e2e.rig.received(JUMP).map((message) => message.args)).toEqual([[BRIDGE_CUE], [VERSE_CUE]]);
 
   for (const page of [leader, viewer]) {
     await expect(page.locator('.now-jump')).toHaveText('Count in to Bridge.');
-    await expect(page.locator('.now-section-name')).toHaveText('Count Off');
+    await expect(page.locator('.now-section-name')).toHaveText('Verse');
   }
 });
 
@@ -122,13 +129,13 @@ test('the Count in beside Fade out counts in to the tapped section, and keeps th
   await watcher.snapshot((snapshot) => snapshot.position === 40);
   await topCountIn(page).click();
 
-  await expect.poll(() => e2e?.rig.received(JUMP).at(-1)?.args).toEqual([COUNT_OFF_CUE]);
+  await expect.poll(() => e2e?.rig.received(SET_TIME).map((message) => message.args)).toEqual([[36]]);
   await expect.poll(() => e2e?.rig.received(START).length).toBe(1);
   const counting = await watcher.snapshot((snapshot) => snapshot.countIn);
   expect(counting.jump).toEqual({ song: 1, section: BRIDGE });
   await expect(page.locator('.now-jump')).toHaveText('Count in to Bridge.');
 
-  // Live plays the Count Off now, so the top Count in is disabled.
+  // Live plays the count now, so the top Count in is disabled.
   await watcher.snapshot((snapshot) => snapshot.playing);
   await expect(topCountIn(page)).toBeDisabled();
 
@@ -210,7 +217,7 @@ test('Previous song and Next song move the playhead to the first section of anot
   await page.locator('.jump-targets').getByRole('button', { name: 'Bridge' }).click();
   await watcher.snapshot((snapshot) => snapshot.position === 40);
   await topCountIn(page).click();
-  await expect.poll(() => e2e?.rig.received(JUMP).at(-1)?.args).toEqual([COUNT_OFF_CUE]);
+  await expect.poll(() => e2e?.rig.received(SET_TIME).map((message) => message.args)).toEqual([[36]]);
   await expect.poll(() => e2e?.rig.received(START).length).toBe(1);
   const counting = await watcher.snapshot((snapshot) => snapshot.countIn);
   expect(counting.jump).toEqual({ song: 1, section: BRIDGE });

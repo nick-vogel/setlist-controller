@@ -1,0 +1,13 @@
+diff --git a/src/shared/bar-grid.ts b/src/shared/bar-grid.ts
+index 0a38469..92d2960 100644
+--- a/src/shared/bar-grid.ts
++++ b/src/shared/bar-grid.ts
+@@ -35,7 +35,7 @@ function gridSections(set: SetList, songMeters: Record<number, number>): GridSec
+     return song.sections.map((section, sectionIndex) => ({
+       address: { song: song.number, section: sectionIndex },
+       time: section.time,
+-      end: section.end ?? runsTo,
++      end: section.end ?? null,
+       beatsPerBar: padStart !== null && section.time >= padStart - EPSILON ? nextMeter : own,
+     }));
+   });

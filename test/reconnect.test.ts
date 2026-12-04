@@ -56,7 +56,9 @@ describe('a client that reconnects to the hub', () => {
   it('hears a heartbeat every few seconds while Live is stopped and nothing changes', async () => {
     rig = await startRig(SET, { playing: false, position: 0 });
     const idle = await rig.connectViewer();
-    await idle.snapshot(loaded);
+    // Live names its tracks right after it reports the set, which is one more snapshot, so the count
+    // starts once that answer is in.
+    await idle.snapshot((snapshot) => loaded(snapshot) && snapshot.cuesTrack !== null);
     const snapshots = idle.received.length;
 
     await vi.waitFor(() => expect(idle.heartbeats).toBe(1), { timeout: HEARTBEAT_MS + 500, interval: 20 });

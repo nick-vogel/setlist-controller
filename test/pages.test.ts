@@ -1,7 +1,7 @@
 import { resolve } from 'node:path';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Command, PageCommand } from '../src/shared/command.ts';
 import { MESSAGE_PRESETS } from '../src/shared/messages.ts';
 import { controls, leaderPagePath, leaderSocketPath, pageRole, producerPagePath, producerSocketPath, type Role } from '../src/shared/routes.ts';
@@ -233,6 +233,13 @@ describe('the loop line', () => {
     expect(text(nowPlaying(null, null, 'connected', LOOPING))).toContain('Looping Verse.');
     expect(text(nowPlaying(PLAYING, null, 'connected', HAND_LOOP))).toContain('Loop on.');
     expect(text(nowPlaying(PLAYING, null))).not.toMatch(/Loop/);
+  });
+
+  it("counts a planned loop's passes still to come after the one playing, and says nothing more for an open loop", () => {
+    expect(text(nowPlaying(PLAYING, null, 'connected', { ...LOOPING, left: 2 }))).toContain('Looping Verse, 2 more passes.');
+    expect(text(nowPlaying(PLAYING, null, 'connected', { ...LOOPING, left: 1 }))).toContain('Looping Verse, 1 more pass.');
+    expect(text(nowPlaying(PLAYING, null, 'connected', LOOPING))).toContain('Looping Verse.');
+    expect(shape(nowPlaying(PLAYING, null, 'connected', { ...LOOPING, left: 2 }))).toBe(shape(nowPlaying(PLAYING, null)));
   });
 
   it('keeps the loop line to one line, however long the section name', () => {
@@ -523,6 +530,7 @@ const SNAPSHOT: Snapshot = {
   songMeters: { 1: 4 },
   songTimings: {},
   power: { source: 'ac', percent: 100 },
+  cuesTrack: 'found',
 };
 const setup = (snapshot: Snapshot | null) => text(renderToStaticMarkup(createElement(Setup, { snapshot, connected: true })));
 // The text of the setup screen's status line alone, apart from the now-playing panel under it.
@@ -549,6 +557,26 @@ describe('the setup screen', () => {
 
   it('says so when the set has no warnings', () => {
     expect(setup(SNAPSHOT)).toContain('No warnings.');
+  });
+
+  const NO_CUES = 'The set in Live has no CUES track, so no spoken cue plays. Build the set again from a template with a CUES track.';
+
+  it('warns, as one more line, when the set in Live has no CUES track', () => {
+    const set: SetList = { ...SET, warnings: [{ kind: 'missing-end', song: 1, message: 'Song 1 has no End locator.' }] };
+    const items = (snapshot: Snapshot) => {
+      const list = /<ul class="warnings">(.*?)<\/ul>/.exec(renderToStaticMarkup(createElement(Setup, { snapshot, connected: true })))?.[1] ?? '';
+      return [...list.matchAll(/<li>([^<]*)<\/li>/g)].map(([, item]) => item);
+    };
+
+    expect(items({ ...SNAPSHOT, set, cuesTrack: 'missing' })).toEqual(['Song 1 has no End locator.', NO_CUES]);
+    expect(items({ ...SNAPSHOT, cuesTrack: 'missing' })).toEqual([NO_CUES]);
+    expect(setup({ ...SNAPSHOT, cuesTrack: 'missing' })).not.toContain('No warnings.');
+  });
+
+  it('gives no CUES warning while the set has the track, or before Live has named its tracks', () => {
+    expect(setup({ ...SNAPSHOT, cuesTrack: 'found' })).toContain('No warnings.');
+    expect(setup({ ...SNAPSHOT, cuesTrack: null })).toContain('No warnings.');
+    expect(setup({ ...SNAPSHOT, cuesTrack: null })).not.toContain('CUES');
   });
 
   it("shows Live's connection status as its own line", () => {
@@ -2004,6 +2032,61 @@ describe('the producer page', () => {
     expect(selectOf(rowOf(LIGHTS_PICK, false))?.disabled).toBe(true);
   });
 
+  // A pick whose choices carry the question the page asks before it sends one, as the lights' Macs do.
+  const ASKING_MACS = [
+    { id: 'iMac', label: 'iMac', question: 'Move the lights to iMac? Move the Gadget II and open the show file there first.' },
+    { id: 'Production Mac', label: 'Production Mac', question: 'Move the lights to Production Mac? Move the Gadget II and open the show file there first.' },
+  ];
+  const ASKING_PICK: Connection = { ...LIGHTS_PICK, connection: 'online', pick: { label: 'Mac', options: ASKING_MACS, picked: { id: 'iMac', label: 'iMac' }, anyTime: true } };
+  type PickSelect = { props: { onChange?: (event: { target: { value: string } }) => void } };
+  // The panel's selects, found in the rendered tree without a browser.
+  const pickSelectsIn = (node: unknown): PickSelect[] => {
+    if (!node || typeof node !== 'object') return [];
+    if (Array.isArray(node)) return node.flatMap(pickSelectsIn);
+    const { type, props } = node as { type: unknown; props: { children?: unknown } };
+    if (typeof type === 'function') return pickSelectsIn((type as (props: unknown) => unknown)(props));
+    return type === 'select' ? [node as PickSelect] : pickSelectsIn(props?.children);
+  };
+  // Picks each choice on its row's select, in the rows' order, with the browser's question answered
+  // as answer, and returns what the page sent and every question it asked.
+  const pickWith = (rows: Connection[], choices: string[], answer: boolean) => {
+    const sent: PageCommand[] = [];
+    const asked: string[] = [];
+    vi.stubGlobal('window', {
+      confirm: (question: string) => {
+        asked.push(question);
+        return answer;
+      },
+    });
+    const selects = pickSelectsIn(panel(rows, true, (command) => sent.push(command)));
+    choices.forEach((choice, index) => selects[index]?.props.onChange?.({ target: { value: choice } }));
+    return { sent, asked };
+  };
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('asks the question a choice carries before it sends it, and sends the pick once the producer confirms', () => {
+    const { sent, asked } = pickWith([ASKING_PICK], ['Production Mac'], true);
+
+    expect(asked).toEqual(['Move the lights to Production Mac? Move the Gadget II and open the show file there first.']);
+    expect(sent).toEqual([{ kind: 'pick', target: 'eos', choice: 'Production Mac' }]);
+  });
+
+  it('sends nothing when the producer cancels the question', () => {
+    const { sent, asked } = pickWith([ASKING_PICK], ['Production Mac'], false);
+
+    expect(asked).toEqual(['Move the lights to Production Mac? Move the Gadget II and open the show file there first.']);
+    expect(sent).toEqual([]);
+  });
+
+  it("asks only for the lights' choice, and sends another row's choice that carries no question at once", () => {
+    const { sent, asked } = pickWith([WITH_PICK, ASKING_PICK], ['p2', 'Production Mac'], false);
+
+    expect(asked).toEqual(['Move the lights to Production Mac? Move the Gadget II and open the show file there first.']);
+    expect(sent).toEqual([{ kind: 'pick', target: 'propresenter', choice: 'p2' }]);
+  });
+
   it('shows a row paused by a pick that moved it to another device, naming the device, with Arm to follow the set', () => {
     const switched: Connection = { ...ONLINE, name: 'eos', label: 'Lights', arm: 'paused', pause: 'switched', movedTo: 'Production Mac' };
 
@@ -2418,6 +2501,12 @@ describe('the chart view', () => {
       const markup = strip(page('Keys', { loop: { start: 72, length: 32, section: { song: 1, section: 4 } } })) ?? '';
       expect(markup).toBe('<span class="chart-strip-loop">Loop</span>');
       expect(markup).not.toContain('chart-strip-bars');
+    });
+
+    it("counts a planned loop's passes still to come, with no countdown", () => {
+      const loop = { start: 72, length: 32, section: { song: 1, section: 4 } };
+      expect(strip(page('Keys', { loop: { ...loop, left: 2 } }))).toBe('<span class="chart-strip-loop">Loop, 2 more passes</span>');
+      expect(strip(page('Keys', { loop: { ...loop, left: 1 } }))).toBe('<span class="chart-strip-loop">Loop, 1 more pass</span>');
     });
 
     it("names the next song's title and its first section in a song's last section", () => {
@@ -3124,5 +3213,98 @@ describe('the Auto-Lock tip', () => {
 
   it('adds no button: it stays for the visit, with nothing to dismiss', () => {
     for (const part of [null, ...PARTS]) expect(page(true, part)).not.toContain('<button');
+  });
+});
+
+// A song whose Verse 2 is skipped and whose Bridge jumps back to its Chorus, as the set parser reads `+SKIP` and
+// `>>> Chorus`.
+const FLAGGED_SET: SetList = {
+  songs: [
+    {
+      number: 1,
+      title: 'Build My Life',
+      sections: [
+        { name: 'Verse 1', time: 0, end: 16, cue: 0 },
+        { name: 'Verse 2', time: 16, end: 32, cue: 1, skip: true },
+        { name: 'Chorus', time: 32, end: 48, cue: 2 },
+        { name: 'Bridge', time: 48, end: 64, cue: 3, jump: 2 },
+      ],
+      end: 64,
+      endCue: 4,
+    },
+  ],
+  warnings: [],
+};
+
+describe('a skipped section and a planned jump', () => {
+  const page = (role: Role) =>
+    renderToStaticMarkup(
+      createElement(Page, { role, snapshot: { ...SNAPSHOT, set: FLAGGED_SET, endToggles: { 1: 'stop' }, playing: true, now: { song: 1, section: 0, next: 2, bar: 1, bars: 4, fraction: 0 } }, connected: true, send: () => {} }),
+    );
+  // Each element's classes and text, for the setlist's items or the tap targets' buttons.
+  const items = (markup: string, tag: 'li' | 'button', within: RegExp) =>
+    [...(within.exec(markup)?.[1] ?? '').matchAll(new RegExp(`<${tag}([^>]*)>(.*?)</${tag}>`, 'g'))].map(([, attributes = '', inner = '']) => ({
+      classes: /class="([^"]*)"/.exec(attributes)?.[1]?.split(' ') ?? [],
+      text: text(inner),
+      disabled: /disabled=""/.test(attributes),
+    }));
+
+  it('marks a skipped section Skip and grey in the setlist, and a section with a planned jump with where it goes', () => {
+    const setlist = items(page('viewer'), 'li', /<ol class="sections">(.*?)<\/ol>/);
+
+    expect(setlist.map(({ text }) => text)).toEqual(['Verse 1', 'Verse 2 Skip', 'Chorus', 'Bridge to Chorus']);
+    expect(setlist.map(({ classes }) => classes.includes('skipped'))).toEqual([false, true, false, false]);
+  });
+
+  it('keeps a skipped tap target enabled, marked Skip and grey, on the leader and producer pages', () => {
+    for (const role of ['leader', 'producer'] as const) {
+      const targets = items(page(role), 'button', /<section class="jump-targets"[^>]*>(.*?)<\/section>/);
+      expect(targets.map(({ text, disabled }) => [text, disabled]), role).toEqual([
+        ['Verse 1', false],
+        ['Verse 2 Skip', false],
+        ['Chorus', false],
+        ['Bridge to Chorus', false],
+      ]);
+      expect(targets[1]?.classes, role).toContain('skipped');
+    }
+  });
+
+  it('shows a skipped section grey in the setlist, the tap targets and the chart view, and its marks', () => {
+    const item: Element[] = [{ tag: 'html' }, { tag: 'body' }, { tag: 'div' }, { tag: 'main' }, { tag: 'section', classes: ['song'] }, { tag: 'ol', classes: ['sections'] }, { tag: 'li', classes: ['skipped'] }];
+    const target: Element[] = [{ tag: 'html' }, { tag: 'body' }, { tag: 'div' }, { tag: 'main' }, { tag: 'section', classes: ['jump-targets'] }, { tag: 'button', classes: ['jump-target', 'skipped'] }];
+    const block: Element[] = [{ tag: 'html' }, { tag: 'body' }, { tag: 'div' }, { tag: 'main' }, { tag: 'ol', classes: ['chart-blocks'] }, { tag: 'li', classes: ['chart-block', 'skipped'] }];
+    for (const element of [item, target, block]) expect(stylesheet.value(element, 'color')).toBe('#8a8a8a');
+    expect(stylesheet.value([...item, { tag: 'span', classes: ['section-mark'] }], 'border')).toBe('1px solid currentColor');
+  });
+
+  it('shows a skipped section a leader calls back in the text colour of any current section while it plays', () => {
+    const shown = (path: Element[]) => {
+      for (let end = path.length; end > 0; end -= 1) {
+        const found = stylesheet.value(path.slice(0, end), 'color');
+        if (found !== undefined && found !== 'inherit') return found;
+      }
+      throw new Error(`No rule sets color on ${JSON.stringify(path.at(-1))} or its ancestors`);
+    };
+    const item: Element[] = [{ tag: 'html' }, { tag: 'body' }, { tag: 'div' }, { tag: 'main' }, { tag: 'section', classes: ['song'] }, { tag: 'ol', classes: ['sections'] }];
+    const target: Element[] = [{ tag: 'html' }, { tag: 'body' }, { tag: 'div' }, { tag: 'main' }, { tag: 'section', classes: ['jump-targets'] }];
+    const block: Element[] = [{ tag: 'html' }, { tag: 'body' }, { tag: 'div' }, { tag: 'main' }, { tag: 'ol', classes: ['chart-blocks'] }];
+    for (const [parent, element] of [
+      [item, { tag: 'li', classes: [] }],
+      [target, { tag: 'button', classes: ['jump-target'] }],
+      [block, { tag: 'li', classes: ['chart-block'] }],
+    ] as const) {
+      const current = shown([...parent, { ...element, classes: [...element.classes, 'current'] }]);
+      expect(shown([...parent, { ...element, classes: [...element.classes, 'current', 'skipped'] }]), element.tag).toBe(current);
+      expect(current, element.tag).not.toBe('#8a8a8a');
+    }
+  });
+
+  // The band comes in on a count-in's target, and from it the playhead goes where the flags send it.
+  it("names a count-in's target's planned next on the Next line, past a skip and along a planned jump", () => {
+    const nextLine = (section: number) =>
+      text(/<p class="now-next">(.*?)<\/p>/.exec(renderToStaticMarkup(createElement(NowPlaying, { live: 'connected', set: FLAGGED_SET, now: onSection(1, 0), jump: { song: 1, section }, countIn: true, loop: null, timings: {}, position: null, playing: false })))?.[1] ?? 'missing');
+    expect(nextLine(0)).toBe('Next Chorus');
+    expect(nextLine(2)).toBe('Next Bridge');
+    expect(nextLine(3)).toBe('Next Chorus');
   });
 });
