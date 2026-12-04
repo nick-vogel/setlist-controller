@@ -4,7 +4,10 @@
       "host": "127.0.0.1"
     },
     "eos": {
-      "host": "127.0.0.1",
+      "hosts": [
+        { "name": "iMac", "host": "192.168.10.113" },
+        { "name": "Production Mac", "host": "192.168.10.111" }
+      ],
       "cueList": 1
     },
     "atem": {
@@ -12,5 +15,8 @@
       "pro": 2,
       "camera": 1
     }
+  },
+  "features": {
+    "release_lights_failover": true
   }
 }
