@@ -11,7 +11,6 @@ import {
   expectColour,
   FRONT,
   ordinary,
-  output,
   problemLine,
   type Result,
   run,
@@ -28,6 +27,7 @@ import {
   withShowOpen,
   writes,
 } from './set-builder-lights-harness.ts';
+import { outputOf } from './package-script.ts';
 
 // The lights mode of the set builder, `pnpm build-set --lights` (test/set-builder-lights-harness.ts): the colour
 // channels and saturation, a ProPresenter that does not answer, the songs' pictures and playlists, and a show that is
@@ -44,7 +44,7 @@ describe('pnpm build-set --lights, the colour channels and the saturation of the
     const before = eos.levels();
     const main = await appWith(workspace, { ...NAMES, ...lights });
     const env = { ...process.env, HOME: workspace.dir, EOS_SETTLE_MS: '0', EOS_KEY_GAP_MS: '0', PROPRESENTER_AGAIN_MS: '0' };
-    const result = await output(spawn(process.execPath, [main, '--lights', '--date', THREE_PICTURES, ...lightsPaths(workspace, config)], { cwd: workspace.dir, env }));
+    const result = await outputOf(spawn(process.execPath, [main, '--lights', '--date', THREE_PICTURES, ...lightsPaths(workspace, config)], { cwd: workspace.dir, env }));
     return { result, eos, before };
   }
 

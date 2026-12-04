@@ -4,7 +4,7 @@ import { afterAll, describe, expect, it } from 'vitest';
 import { missingPins, parseExempt, parseTraces, sentenceCoverage, skillSentences, standIn, words, type Listing, type Trace } from './build-set-traces.ts';
 import { readFixtures, requestKey, startPlanningCenter, type Fixture, type PlanningCenter } from './planning-center-fake.ts';
 import { addPad, addPadTrack, copySongAs, createWorkspace, GOODNESS, GRACE, GREAT_ARE, libraryFile, REPO_ROOT, removeWorkspaces, type Workspace } from './set-builder-harness.ts';
-import { spawnScript } from './package-script.ts';
+import { runScript } from './package-script.ts';
 
 // The build-set skill's hand traces, kept in .claude/skills/build-set/traces.md. Each pins the sentences of SKILL.md it
 // reads, so an edit to a pinned sentence fails here until its traces are traced again by hand. Each trace's listings
@@ -455,15 +455,7 @@ function listingArgs(trace: Trace, listing: Listing, workspace: Workspace): { ar
 // The command as the operator runs it, as pnpm runs the package.json script (test/package-script.ts), against the
 // fake and the workspace's token file, with HOME in the workspace too.
 function run(args: string[], workspace: Workspace, base: string, token: string): Promise<{ code: number | null; stdout: string; stderr: string }> {
-  const child = spawnScript('build-set', args, { env: { ...process.env, PCO_API_BASE: base, PCO_ENV: token, HOME: workspace.dir } });
-  return new Promise((resolve, reject) => {
-    let stdout = '';
-    let stderr = '';
-    child.stdout.on('data', (chunk) => (stdout += chunk));
-    child.stderr.on('data', (chunk) => (stderr += chunk));
-    child.on('error', reject);
-    child.on('close', (code) => resolve({ code, stdout, stderr }));
-  });
+  return runScript('build-set', args, { env: { PCO_API_BASE: base, PCO_ENV: token, HOME: workspace.dir } });
 }
 
 async function traceWorkspace(trace: Trace): Promise<{ workspace: Workspace; token: string }> {

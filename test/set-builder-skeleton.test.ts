@@ -18,13 +18,13 @@ import {
   snapshotFolder,
   type Workspace,
 } from './set-builder-harness.ts';
-import { spawnScript } from './package-script.ts';
+import { runScript } from './package-script.ts';
 
 // The chart skeleton: each song's locator names, each once in first-played order, as the headings Nick pastes into the
 // song's chord chart in Planning Center.
 
-// Each test here spawns pnpm build-set, which a loaded CI runner can take past vitest's 5 s default, so every describe
-// gives its tests 30 s, as the set-builder-lights test files do. A build that hangs still fails, at 30 s.
+// Each test here starts the build-set command, which a loaded CI runner can take past vitest's 5 s default, so every
+// describe gives its tests 30 s, as the set-builder-lights test files do. A build that hangs still fails, at 30 s.
 describe('the chart skeleton of a song', { timeout: 30_000 }, () => {
   it('gives each locator name the heading rule reads once, in first-played order, in upper case', () => {
     const names = ['Count Off', 'Intro', 'Verse 1', 'Chorus', 'Intro', 'Verse 2', 'Chorus', 'Bridge', 'Bridge', 'Chorus', 'Ending', ' '];
@@ -114,15 +114,7 @@ afterEach(async () => {
 });
 
 function run(args: string[], workspace: Workspace, env: Record<string, string> = {}): Promise<{ code: number | null; stdout: string; stderr: string }> {
-  const child = spawnScript('build-set', args, { env: { ...process.env, HOME: workspace.dir, ...env } });
-  return new Promise((resolve, reject) => {
-    let stdout = '';
-    let stderr = '';
-    child.stdout.on('data', (chunk) => (stdout += chunk));
-    child.stderr.on('data', (chunk) => (stderr += chunk));
-    child.on('error', reject);
-    child.on('close', (code) => resolve({ code, stdout, stderr }));
-  });
+  return runScript('build-set', args, { env: { HOME: workspace.dir, ...env } });
 }
 
 const lines = (...each: string[]) => [...each, ''].join('\n');

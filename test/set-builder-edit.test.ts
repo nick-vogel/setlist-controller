@@ -1,4 +1,4 @@
-import { spawn, spawnSync, type ChildProcessWithoutNullStreams } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { chmod, cp, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -49,7 +49,7 @@ import {
   writeConnectionsConfig,
   type Workspace,
 } from './set-builder-harness.ts';
-import { spawnScript } from './package-script.ts';
+import { outputOf, runScript } from './package-script.ts';
 
 const fakes: { close(): Promise<void> }[] = [];
 let rig: Rig | undefined;
@@ -62,24 +62,9 @@ afterEach(async () => {
 });
 
 function run(args: string[], env: NodeJS.ProcessEnv = {}): Promise<{ code: number | null; stdout: string; stderr: string }> {
-  return output(spawn(process.execPath, ['src/set-builder/main.ts', ...args], { cwd: REPO_ROOT, env: { ...process.env, ...env } }));
+  return outputOf(spawn(process.execPath, ['src/set-builder/main.ts', ...args], { cwd: REPO_ROOT, env: { ...process.env, ...env } }));
 }
 
-// The command as `pnpm build-set` runs it (test/package-script.ts).
-function runScript(args: string[], env: NodeJS.ProcessEnv = {}): Promise<{ code: number | null; stdout: string; stderr: string }> {
-  return output(spawnScript('build-set', args, { env: { ...process.env, ...env } }));
-}
-
-function output(child: ChildProcessWithoutNullStreams): Promise<{ code: number | null; stdout: string; stderr: string }> {
-  return new Promise((resolve, reject) => {
-    let stdout = '';
-    let stderr = '';
-    child.stdout.on('data', (chunk) => (stdout += chunk));
-    child.stderr.on('data', (chunk) => (stderr += chunk));
-    child.on('error', reject);
-    child.on('close', (code) => resolve({ code, stdout, stderr }));
-  });
-}
 
 const buildPaths = (workspace: Workspace) => [
   '--library',
@@ -165,8 +150,8 @@ function mainTrackVolume(root: Awaited<ReturnType<typeof readSet>>): string {
   return value(root, 'LiveSet', 'MainTrack', 'DeviceChain', 'Mixer', 'Volume', 'Manual');
 }
 
-// Each test here spawns pnpm build-set, which a loaded CI runner can take past vitest's 5 s default, so every describe
-// gives its tests 30 s, as the set-builder-lights test files do. A build that hangs still fails, at 30 s.
+// Each test here starts the build-set command, which a loaded CI runner can take past vitest's 5 s default, so every
+// describe gives its tests 30 s, as the set-builder-lights test files do. A build that hangs still fails, at 30 s.
 describe('set-recipe.json generation', { timeout: 30_000 }, () => {
   it('saves a valid set-recipe.json beside the built .als for programmatic buildSet calls', async () => {
     const workspace = await createWorkspace();
@@ -206,7 +191,7 @@ describe('set-recipe.json generation', { timeout: 30_000 }, () => {
     await addPadTrack(workspace);
     await addPad(workspace, 'A', 120);
 
-    const built = await runScript(['grace', 'goodness', '--pad', '1', '--date', DATE, ...buildPaths(workspace)]);
+    const built = await runScript('build-set', ['grace', 'goodness', '--pad', '1', '--date', DATE, ...buildPaths(workspace)]);
 
     expect(built.stderr).toBe('');
     expect(built.code).toBe(0);

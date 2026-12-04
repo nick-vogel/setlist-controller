@@ -1,4 +1,3 @@
-import type { ChildProcessWithoutNullStreams } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { cp, mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -22,7 +21,7 @@ import {
   writeConnectionsConfig,
   type Workspace,
 } from './set-builder-harness.ts';
-import { spawnScript } from './package-script.ts';
+import { runScript } from './package-script.ts';
 
 // The lights mode of the set builder, `pnpm build-set --lights` (setlist-controller#500, setlist-controller#501): for the
 // set built for a date, it labels each song cue of the weekly show file open in Eos with its song's title, gives the
@@ -215,19 +214,9 @@ export type Result = { code: number | null; stdout: string; stderr: string };
 // PROPRESENTER_AGAIN_MS is 0: the mode waits a second before it asks ProPresenter for a picture again, and the fake
 // gives the next answer at once.
 export function run(args: string[], env: NodeJS.ProcessEnv = {}): Promise<Result> {
-  return output(spawnScript('build-set', args, { env: { ...process.env, HOME: shared.dir, EOS_SETTLE_MS: '0', EOS_KEY_GAP_MS: '0', PROPRESENTER_AGAIN_MS: '0', ...env } }));
+  return runScript('build-set', args, { env: { HOME: shared.dir, EOS_SETTLE_MS: '0', EOS_KEY_GAP_MS: '0', PROPRESENTER_AGAIN_MS: '0', ...env } });
 }
 
-export function output(child: ChildProcessWithoutNullStreams): Promise<Result> {
-  return new Promise((resolve, reject) => {
-    let stdout = '';
-    let stderr = '';
-    child.stdout.on('data', (chunk) => (stdout += chunk));
-    child.stderr.on('data', (chunk) => (stderr += chunk));
-    child.on('error', reject);
-    child.on('close', (code) => resolve({ code, stdout, stderr }));
-  });
-}
 
 // A build's paths, each inside the workspace, the show folder among them.
 export const buildPaths = (workspace: Workspace) => [

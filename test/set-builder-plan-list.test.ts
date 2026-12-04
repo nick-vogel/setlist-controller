@@ -19,7 +19,7 @@ import {
   snapshotFolder,
   type Workspace,
 } from './set-builder-harness.ts';
-import { spawnScript } from './package-script.ts';
+import { runScript } from './package-script.ts';
 
 // `pnpm build-set --plan --list`, what the plan resolves to, with nothing written, and the tempo and meter warnings the
 // list and the build's summary give when the plan and a song disagree. Every test points the command at the fake
@@ -78,15 +78,7 @@ async function tokenFile(workspace: Workspace): Promise<string> {
 // The command as the operator runs it, as pnpm runs the package.json script (test/package-script.ts), against the
 // fake and the workspace's token file, with any other environment `env` gives.
 function run(args: string[], fake: PlanningCenter, token: string, env: Record<string, string> = {}): Promise<{ code: number | null; stdout: string; stderr: string }> {
-  const child = spawnScript('build-set', args, { env: { ...process.env, PCO_API_BASE: fake.base, PCO_ENV: token, ...env } });
-  return new Promise((resolve, reject) => {
-    let stdout = '';
-    let stderr = '';
-    child.stdout.on('data', (chunk) => (stdout += chunk));
-    child.stderr.on('data', (chunk) => (stderr += chunk));
-    child.on('error', reject);
-    child.on('close', (code) => resolve({ code, stdout, stderr }));
-  });
+  return runScript('build-set', args, { env: { PCO_API_BASE: fake.base, PCO_ENV: token, ...env } });
 }
 
 // An answer a test gives at `path`, in place of the recorded answer there.
@@ -160,8 +152,8 @@ const ORDER_WARNINGS = [
 // A build's summary lines less its Order lines and its order warnings, which every Phase 0 build prints.
 const withoutOrder = (stdout: string) => stdout.split('\n').filter((line) => !line.startsWith('   Order: ') && !ORDER_WARNINGS.includes(line));
 
-// Each test here spawns pnpm build-set, which a loaded CI runner can take past vitest's 5 s default, so every describe
-// gives its tests 30 s, as the set-builder-lights test files do. A build that hangs still fails, at 30 s.
+// Each test here starts the build-set command, which a loaded CI runner can take past vitest's 5 s default, so every
+// describe gives its tests 30 s, as the set-builder-lights test files do. A build that hangs still fails, at 30 s.
 describe('pnpm build-set --plan, tempo and meter warnings in the summary', { timeout: 30_000 }, () => {
   it('warns that WELCOME HOME is planned at another BPM than its folder and Yes And Amen in another meter than its song, after the song lines, and builds, exit 0', async () => {
     const workspace = await phase0Workspace();

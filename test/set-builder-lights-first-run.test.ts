@@ -112,6 +112,27 @@ describe('pnpm build-set --lights, with the newest weekly show file open in Eos'
     expect(result.stdout).not.toContain(join(workspace.showFolder, 'Church Sunday 2026-11-15.esf3d'));
   });
 
+  // The tests give the mode a save with no key gap (EOS_KEY_GAP_MS), so this one runs it with the gap of a real Eos.
+  it("waits half a second between a save's key messages when no test setting replaces the gap: Shift down, Update down, Update up and Shift up, each 500 ms after the one before, or later", async () => {
+    const { workspace, eos, config } = await withShowOpen(THREE_PICTURES, CHURCH_SHOW);
+    eos.setLevels(TEMPLATE_LEVELS);
+
+    const result = await run(['--lights', '--date', THREE_PICTURES, ...lightsPaths(workspace, config)], { EOS_KEY_GAP_MS: '' });
+
+    const keys = eos.received.flatMap((message, at) => (/^\/eos\/key\/(shift|update)$/.test(message.address) ? [{ message, time: eos.arrivals[at]! }] : []));
+    expect(keys.map(({ message }) => [message.address, message.args[0]])).toEqual([
+      ['/eos/key/shift', 1],
+      ['/eos/key/update', 1],
+      ['/eos/key/update', 0],
+      ['/eos/key/shift', 0],
+    ]);
+    const gaps = keys.slice(1).map(({ time }, at) => time - keys[at]!.time);
+    for (const gap of gaps) expect(gap, `the gaps in ms: ${gaps.map(Math.round).join(', ')}`).toBeGreaterThanOrEqual(490);
+    expect(result.stderr).toBe('');
+    expect(result.code).toBe(0);
+    expect(eos.saves()).toBe(1);
+  });
+
   it('records and saves on an Eos that keeps a level to a thousandth, where a colour does not read back as the float sent: each song cue holds its colour to that thousandth', async () => {
     const { result, songs, levels, eos } = await threePictures(({ eos }) => eos.roundColours());
 

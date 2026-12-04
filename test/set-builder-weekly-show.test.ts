@@ -1,4 +1,4 @@
-import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { chmod, cp, mkdir, readdir, readFile, utimes, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
@@ -18,7 +18,7 @@ import {
   snapshotFolder,
   type Workspace,
 } from './set-builder-harness.ts';
-import { spawnScript } from './package-script.ts';
+import { outputOf, runScript } from './package-script.ts';
 
 // The weekly show file a build makes (setlist-controller#499): a copy of the newest template show file in the show
 // folder, named for the date of the set. Every test runs the command as the operator runs it and reads what it prints
@@ -41,19 +41,9 @@ type Result = { code: number | null; stdout: string; stderr: string };
 
 // The command as pnpm runs the package.json script (test/package-script.ts). `env` is added to its environment.
 function run(args: string[], env: NodeJS.ProcessEnv = {}): Promise<Result> {
-  return output(spawnScript('build-set', args, { env: { ...process.env, ...env } }));
+  return runScript('build-set', args, { env });
 }
 
-function output(child: ChildProcessWithoutNullStreams): Promise<Result> {
-  return new Promise((resolve, reject) => {
-    let stdout = '';
-    let stderr = '';
-    child.stdout.on('data', (chunk) => (stdout += chunk));
-    child.stderr.on('data', (chunk) => (stderr += chunk));
-    child.on('error', reject);
-    child.on('close', (code) => resolve({ code, stdout, stderr }));
-  });
-}
 
 // A build's paths, each inside the workspace, the show folder among them.
 const paths = (workspace: Workspace) => [
@@ -111,8 +101,8 @@ async function newWeekly(workspace: Workspace, before: string[]): Promise<{ name
   return { name, bytes: await readFile(join(workspace.showFolder, name)) };
 }
 
-// Each test here spawns pnpm build-set, which a loaded CI runner can take past vitest's 5 s default, so every describe
-// gives its tests 30 s, as the set-builder-lights test files do. A build that hangs still fails, at 30 s.
+// Each test here starts the build-set command, which a loaded CI runner can take past vitest's 5 s default, so every
+// describe gives its tests 30 s, as the set-builder-lights test files do. A build that hangs still fails, at 30 s.
 describe('pnpm build-set, the weekly show file', { timeout: 30_000 }, () => {
   it('copies the template show file to a weekly show file named for the date of the set and the time of the copy, and names it and the three steps to open it after the set path', async () => {
     const workspace = await createWorkspace();
@@ -443,7 +433,7 @@ describe('pnpm build-set, the lights config', { timeout: 30_000 }, () => {
     await addTemplateShow(workspace, '2026-11-10 09-00-00', 'the template show file');
     const before = await snapshotFolder(workspace.showFolder);
 
-    const result = await output(spawn(process.execPath, [join(app, 'src/set-builder/main.ts'), 'grace', '--date', DATE, ...paths(workspace)], { cwd: workspace.dir }));
+    const result = await outputOf(spawn(process.execPath, [join(app, 'src/set-builder/main.ts'), 'grace', '--date', DATE, ...paths(workspace)], { cwd: workspace.dir }));
 
     expect(result.code).toBe(1);
     expect(result.stdout).toBe('');

@@ -22,7 +22,6 @@ import {
   appWith,
   buildPaths,
   fakeEos,
-  output,
   problemLine,
   run,
   shared,
@@ -35,6 +34,7 @@ import {
   withShowOpen,
   writes,
 } from './set-builder-lights-harness.ts';
+import { outputOf } from './package-script.ts';
 
 // The lights mode of the set builder, `pnpm build-set --lights` (test/set-builder-lights-harness.ts): the lights
 // config, the usage errors, and the problems found before a song cue is written.
@@ -59,7 +59,7 @@ describe('pnpm build-set, the song cue label of the lights config', () => {
     await addTemplateShow(workspace, '2026-11-10 09-00-00', 'the template show file');
     const before = await snapshotFolder(workspace.showFolder);
 
-    const result = await output(spawn(process.execPath, [join(app, 'src/set-builder/main.ts'), 'grace', '--date', DATE, ...buildPaths(workspace)], { cwd: workspace.dir }));
+    const result = await outputOf(spawn(process.execPath, [join(app, 'src/set-builder/main.ts'), 'grace', '--date', DATE, ...buildPaths(workspace)], { cwd: workspace.dir }));
 
     expect(result.stderr.trimEnd()).toBe(line);
     expect(result.code).toBe(1);
@@ -77,7 +77,7 @@ describe('pnpm build-set, the song cue label of the lights config', () => {
     await writeFile(join(app, 'config/lights.json'), `${JSON.stringify(NAMES, null, 2)}\n`);
     const { eos, config } = await fakeEos(workspace);
 
-    const result = await output(
+    const result = await outputOf(
       spawn(process.execPath, [join(app, 'src/set-builder/main.ts'), '--lights', '--date', '2027-01-03', ...lightsPaths(workspace, config)], { cwd: workspace.dir, env: { ...process.env, HOME: workspace.dir } }),
     );
 
@@ -116,7 +116,7 @@ describe('pnpm build-set, the colour channels and the saturation of the lights c
     await addTemplateShow(workspace, '2026-11-10 09-00-00', 'the template show file');
     const before = await snapshotFolder(workspace.showFolder);
 
-    const result = await output(spawn(process.execPath, [main, 'grace', '--date', DATE, ...buildPaths(workspace)], { cwd: workspace.dir }));
+    const result = await outputOf(spawn(process.execPath, [main, 'grace', '--date', DATE, ...buildPaths(workspace)], { cwd: workspace.dir }));
 
     expect(problemLine(result)).toBe(line);
     expect(result.code).toBe(1);
@@ -131,7 +131,7 @@ describe('pnpm build-set, the colour channels and the saturation of the lights c
     const main = await appWith(workspace, { ...GOOD, saturation: 120 });
     const { eos, config } = await fakeEos(workspace);
 
-    const result = await output(spawn(process.execPath, [main, '--lights', '--date', THREE_PICTURES, ...lightsPaths(workspace, config)], { cwd: workspace.dir, env: { ...process.env, HOME: workspace.dir } }));
+    const result = await outputOf(spawn(process.execPath, [main, '--lights', '--date', THREE_PICTURES, ...lightsPaths(workspace, config)], { cwd: workspace.dir, env: { ...process.env, HOME: workspace.dir } }));
 
     expect(problemLine(result)).toBe(`${SATURATION} saturation is 120.`);
     expect(result.code).toBe(1);

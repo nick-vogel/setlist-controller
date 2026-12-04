@@ -1,4 +1,4 @@
-import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { cp, mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { join, relative } from 'node:path';
@@ -29,7 +29,7 @@ import {
   value,
   type Workspace,
 } from './set-builder-harness.ts';
-import { spawnScript } from './package-script.ts';
+import { outputOf, runScript } from './package-script.ts';
 
 afterEach(removeWorkspaces);
 
@@ -37,19 +37,9 @@ afterEach(removeWorkspaces);
 // Every path flag points into the test's workspace: the command's defaults write to ~/Music. `env` is added to the
 // environment the command runs in.
 function run(args: string[], cwd = REPO_ROOT, env: NodeJS.ProcessEnv = {}): Promise<{ code: number | null; stdout: string; stderr: string }> {
-  return output(spawnScript('build-set', args, { cwd, env: { ...process.env, ...env } }));
+  return runScript('build-set', args, { cwd, env });
 }
 
-function output(child: ChildProcessWithoutNullStreams): Promise<{ code: number | null; stdout: string; stderr: string }> {
-  return new Promise((resolve, reject) => {
-    let stdout = '';
-    let stderr = '';
-    child.stdout.on('data', (chunk) => (stdout += chunk));
-    child.stderr.on('data', (chunk) => (stderr += chunk));
-    child.on('error', reject);
-    child.on('close', (code) => resolve({ code, stdout, stderr }));
-  });
-}
 
 // The usage text with each run of white space, its line breaks included, as one space, so a sentence reads whole
 // wherever the text wraps it.
@@ -68,8 +58,8 @@ function utcDay(date: string): number {
   return Date.UTC(Number(parts[1]), Number(parts[2]) - 1, Number(parts[3]));
 }
 
-// Each test here spawns pnpm build-set, which a loaded CI runner can take past vitest's 5 s default, so every describe
-// gives its tests 30 s, as the set-builder-lights test files do. A build that hangs still fails, at 30 s.
+// Each test here starts the build-set command, which a loaded CI runner can take past vitest's 5 s default, so every
+// describe gives its tests 30 s, as the set-builder-lights test files do. A build that hangs still fails, at 30 s.
 describe('pnpm build-set', { timeout: 30_000 }, () => {
   it('builds the song a short name names into <output root>/<date> Sunday and prints the summary, the set path last, then the line of the lights step', async () => {
     const workspace = await createWorkspace();
@@ -661,7 +651,7 @@ describe('pnpm build-set', { timeout: 30_000 }, () => {
     const main = join(REPO_ROOT, 'src/set-builder/main.ts');
     const env = { ...process.env, INIT_CWD: REPO_ROOT, npm_lifecycle_event: 'dev:server' };
 
-    const result = await output(spawn(process.execPath, [main, 'grace', '--date', DATE, '--library', 'library', '--output-root', 'Sets', '--set-manifest', 'set-manifest.json', '--show-folder', 'ETC'], { cwd: workspace.dir, env }));
+    const result = await outputOf(spawn(process.execPath, [main, 'grace', '--date', DATE, '--library', 'library', '--output-root', 'Sets', '--set-manifest', 'set-manifest.json', '--show-folder', 'ETC'], { cwd: workspace.dir, env }));
 
     expect(result.stderr).toBe('');
     expect(result.code).toBe(0);
@@ -778,7 +768,7 @@ describe('pnpm build-set', { timeout: 30_000 }, () => {
     await mkdir(join(app, 'config'));
     await stemMap(join(app, 'config'));
 
-    const result = await output(spawn(process.execPath, [join(app, 'src/set-builder/main.ts'), 'grace', '--date', DATE, ...paths(workspace)], { cwd: workspace.dir }));
+    const result = await outputOf(spawn(process.execPath, [join(app, 'src/set-builder/main.ts'), 'grace', '--date', DATE, ...paths(workspace)], { cwd: workspace.dir }));
 
     expect(result.code).toBe(1);
     expect(result.stdout).toBe('');

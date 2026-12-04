@@ -94,6 +94,9 @@ export type FakeEos = {
   port: number;
   // Every message received, decoded, in order, across every connection.
   received: OscMessage[];
+  // When each message came, in ms on the test's own performance.now(): one for each entry of `received`, in the same
+  // order, stamped as the message reaches the fake.
+  arrivals: number[];
   // Every reply sent to a read, in order: the count's and each index's last packet. A test waits on
   // it for a read to be answered. The answer to a fire is not one.
   answered: string[];
@@ -412,6 +415,7 @@ function swapped(packet: Buffer, index: number, { number, label, part = 0, link 
 
 export async function startFakeEos({ refusing = false }: { refusing?: boolean } = {}): Promise<FakeEos> {
   const received: OscMessage[] = [];
+  const arrivals: number[] = [];
   const answered: string[] = [];
   let show: FakeEosCue[] | null = null;
   // Cue list 1's current cue, by its number, or null when none has fired.
@@ -812,6 +816,7 @@ export async function startFakeEos({ refusing = false }: { refusing?: boolean } 
         const message = decode(packet);
         if (!message) continue;
         received.push(message);
+        arrivals.push(performance.now());
         answer(socket, message);
       }
     });
@@ -845,6 +850,7 @@ export async function startFakeEos({ refusing = false }: { refusing?: boolean } 
   return {
     port,
     received,
+    arrivals,
     answered,
     accepted: () => accepted,
     open: () => sockets.size,

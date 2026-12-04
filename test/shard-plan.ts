@@ -9,10 +9,11 @@ import { relative } from 'node:path';
 /** Files are paths from the repository root, such as `test/eos.test.ts`. Returns `count` shards, each sorted by path. */
 export function planShards(files: string[], seconds: Record<string, number>, count: number): string[][] {
   const recorded = files.map((file) => seconds[file]).filter((value) => value !== undefined).sort((a, b) => a - b);
-  // A file with no recorded seconds, such as a new one, weighs the median of the recorded files.
-  const fallback = recorded.length ? recorded[Math.floor(recorded.length / 2)]! : 1;
+  // A file with no recorded seconds, such as a new one, weighs the median of the recorded files. With none recorded, every
+  // file weighs 0, and the shards take them by count.
+  const fallback = recorded[Math.floor(recorded.length / 2)] ?? 0;
   const weight = (file: string) => seconds[file] ?? fallback;
-  const order = [...files].sort((a, b) => weight(b) - weight(a) || (a < b ? -1 : a > b ? 1 : 0));
+  const order = [...files].sort((a, b) => weight(b) - weight(a) || byPath(a, b));
   const shards = Array.from({ length: count }, () => ({ seconds: 0, files: [] as string[] }));
   for (const file of order) {
     // At equal seconds the shard with fewer files takes it, so files recorded at 0 seconds still spread.
@@ -38,5 +39,7 @@ export function mergeTimings(shards: Record<string, number>[]): Record<string, n
 }
 
 function sortedByPath(entries: [string, number][]): Record<string, number> {
-  return Object.fromEntries(entries.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
+  return Object.fromEntries(entries.sort(([a], [b]) => byPath(a, b)));
 }
+
+const byPath = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);

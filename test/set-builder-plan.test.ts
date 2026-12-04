@@ -23,7 +23,7 @@ import {
   snapshotFolder,
   type Workspace,
 } from './set-builder-harness.ts';
-import { spawnScript } from './package-script.ts';
+import { runScript } from './package-script.ts';
 
 // `pnpm build-set --plan`: the set built from the week's plan in Planning Center. Every test here points the command at
 // the fake Planning Center by PCO_API_BASE and at a token file in its workspace by PCO_ENV, so none reaches the real API
@@ -86,15 +86,7 @@ async function tokenFile(workspace: Workspace, mode = 0o600): Promise<string> {
 // The command as the operator runs it, as pnpm runs the package.json script (test/package-script.ts), against the
 // fake and the workspace's token file.
 function run(args: string[], fake: PlanningCenter, token: string, env: Record<string, string> = {}): Promise<{ code: number | null; stdout: string; stderr: string }> {
-  const child = spawnScript('build-set', args, { env: { ...process.env, PCO_API_BASE: fake.base, PCO_ENV: token, ...env } });
-  return new Promise((resolve, reject) => {
-    let stdout = '';
-    let stderr = '';
-    child.stdout.on('data', (chunk) => (stdout += chunk));
-    child.stderr.on('data', (chunk) => (stderr += chunk));
-    child.on('error', reject);
-    child.on('close', (code) => resolve({ code, stdout, stderr }));
-  });
+  return runScript('build-set', args, { env: { PCO_API_BASE: fake.base, PCO_ENV: token, ...env } });
 }
 
 // A Planning Center that answers every request with `answer`, for an answer the recorded fixtures cannot give: a body
@@ -174,8 +166,8 @@ const paths = (workspace: Workspace) => ['--library', workspace.library, '--temp
 // A listing's library, and its output root in the workspace, so it never looks in the real ~/Music/Ableton/Sets.
 const listPaths = (workspace: Workspace) => ['--library', workspace.library, '--output-root', workspace.outputRoot];
 
-// Each test here spawns pnpm build-set, which a loaded CI runner can take past vitest's 5 s default, so every describe
-// gives its tests 30 s, as the set-builder-lights test files do. A build that hangs still fails, at 30 s.
+// Each test here starts the build-set command, which a loaded CI runner can take past vitest's 5 s default, so every
+// describe gives its tests 30 s, as the set-builder-lights test files do. A build that hangs still fails, at 30 s.
 describe('pnpm build-set --plan', { timeout: 30_000 }, () => {
   it('takes no song name: a song named with --plan is a usage problem, exit 2, and asks Planning Center nothing', async () => {
     const workspace = await createWorkspace();

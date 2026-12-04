@@ -19,9 +19,9 @@ jobs:
   # (runs 47379472081, 47374891151 and 47352236919). Vitest splits the files into equal counts by the hash of each
   # file's path, not by duration (Vitest 5, BaseSequencer.shard), so test/shard-sequencer.ts splits them by the seconds
   # each file took on CI's shards instead (test/shard-timings.json, which each shard uploads for the next refresh). No
-  # shard can finish before its slowest file, so the slowest test file here (propresenter.test.ts, about 105 s) is the
-  # floor of the run. The lint, the type check, the config check and the build run beside the shards, in a job of their
-  # own, so no shard waits on them.
+  # shard can finish before its slowest file, so the slowest file in test/shard-timings.json is the floor of the run.
+  # The lint, the type check, the config check and the build run beside the shards, in a job of their own, so no shard
+  # waits on them.
   #
   # Runs on the public repository only (setlist-controller#604): the private archive's 2-CPU runner timed the test step
   # out (3e3657a). A pull request from a branch of this repository is already checked by the push of that branch, so

@@ -5,7 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { words } from './build-set-traces.ts';
 import { requestKey, startPlanningCenter, type PlanningCenter } from './planning-center-fake.ts';
 import { FIXTURE_TEMPLATE, REPO_ROOT } from './set-builder-harness.ts';
-import { spawnScript } from './package-script.ts';
+import { runScript } from './package-script.ts';
 
 // The build-set skill's worked examples, run through the command's own flag rules. The examples in
 // .claude/skills/build-set/SKILL.md hold exact `pnpm build-set` commands, a copy of the command's flag grammar that
@@ -98,15 +98,7 @@ function readExamples(text: string): Examples {
 // The command as the operator runs it, as pnpm runs the package.json script (test/package-script.ts). `env` is added to
 // the environment it runs in.
 function run(args: string[], env: NodeJS.ProcessEnv): Promise<{ code: number | null; stdout: string; stderr: string }> {
-  const child = spawnScript('build-set', args, { env: { ...process.env, ...env } });
-  return new Promise((resolve, reject) => {
-    let stdout = '';
-    let stderr = '';
-    child.stdout.on('data', (chunk) => (stdout += chunk));
-    child.stderr.on('data', (chunk) => (stderr += chunk));
-    child.on('error', reject);
-    child.on('close', (code) => resolve({ code, stdout, stderr }));
-  });
+  return runScript('build-set', args, { env });
 }
 
 const examples = readExamples(readFileSync(SKILL, 'utf8'));
@@ -123,8 +115,8 @@ function scratchReplace(args: string[], sets: string): { args: string[]; date: s
   return { args: args.map((arg, index) => (index === at + 1 ? join(sets, name) : arg)), date };
 }
 
-// Each test here spawns pnpm build-set, which a loaded CI runner can take past vitest's 5 s default, so every describe
-// gives its tests 30 s, as the set-builder-lights test files do. A build that hangs still fails, at 30 s.
+// Each test here starts the build-set command, which a loaded CI runner can take past vitest's 5 s default, so every
+// describe gives its tests 30 s, as the set-builder-lights test files do. A build that hangs still fails, at 30 s.
 describe('the build-set skill\'s worked examples', { timeout: 30_000 }, () => {
   let dir: string;
   let fake: PlanningCenter;

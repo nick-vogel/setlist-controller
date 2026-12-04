@@ -17,15 +17,16 @@ import { parseArgs } from 'node:util';
 import { mergeTimings, timingsFromReport } from '../test/shard-plan.ts';
 
 const root = join(import.meta.dirname, '..');
-const usage = () => {
+const usage = (problem) => {
+  if (problem) console.error(`shard-timings: ${problem}`);
   console.error('usage: node scripts/shard-timings.mjs <report.json> [--out <file>]\n       node scripts/shard-timings.mjs --merge <shard-timings.json>...');
   process.exit(2);
 };
 let parsed;
 try {
   parsed = parseArgs({ allowPositionals: true, options: { out: { type: 'string' }, merge: { type: 'boolean' } } });
-} catch {
-  usage();
+} catch (error) {
+  usage(error instanceof Error ? error.message : String(error));
 }
 const { values, positionals } = parsed;
 if (positionals.length === 0 || (!values.merge && positionals.length !== 1) || (values.merge && values.out !== undefined)) usage();

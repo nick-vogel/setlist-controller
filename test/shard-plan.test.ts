@@ -6,7 +6,7 @@ import { mergeTimings, planShards, timingsFromReport } from './shard-plan.ts';
 
 describe('planShards', () => {
   it('gives each file in turn, longest first, to the shard with the fewest seconds so far', () => {
-    const seconds = { 'test/a.test.ts': 100, 'test/b.test.ts': 60, 'test/c.test.ts': 50, 'test/d.test.ts': 40, 'test/e.test.ts': 10 };
+    const seconds = { 'test/c.test.ts': 50, 'test/e.test.ts': 10, 'test/a.test.ts': 100, 'test/d.test.ts': 40, 'test/b.test.ts': 60 };
     expect(planShards(Object.keys(seconds), seconds, 2)).toEqual([
       ['test/a.test.ts', 'test/d.test.ts'],
       ['test/b.test.ts', 'test/c.test.ts', 'test/e.test.ts'],
@@ -38,14 +38,10 @@ describe('planShards', () => {
     ]);
   });
 
-  it('spreads files recorded at 0 seconds by count, so no shard is left with none', () => {
-    const seconds = { 'test/a.test.ts': 0, 'test/b.test.ts': 0, 'test/c.test.ts': 0 };
-    expect(planShards(Object.keys(seconds), seconds, 2).map((shard) => shard.length)).toEqual([2, 1]);
-  });
-
-  it('weighs every file alike when nothing is recorded', () => {
-    const files = ['test/a.test.ts', 'test/b.test.ts', 'test/c.test.ts', 'test/d.test.ts'];
-    expect(planShards(files, {}, 2).map((shard) => shard.length)).toEqual([2, 2]);
+  it('spreads files of equal seconds by count, as files recorded at 0 seconds, or every file when nothing is recorded', () => {
+    const files = ['test/a.test.ts', 'test/b.test.ts', 'test/c.test.ts'];
+    expect(planShards(files, { 'test/a.test.ts': 0, 'test/b.test.ts': 0, 'test/c.test.ts': 0 }, 2).map((shard) => shard.length)).toEqual([2, 1]);
+    expect(planShards(files, {}, 2).map((shard) => shard.length)).toEqual([2, 1]);
   });
 });
 

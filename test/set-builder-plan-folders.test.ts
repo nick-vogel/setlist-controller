@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { readFixtures, requestKey, startPlanningCenter, type PlanningCenter } from './planning-center-fake.ts';
 import { copySongAs, createWorkspace, GOODNESS, GRACE, GREAT_ARE, removeWorkspaces, snapshotFolder, type Workspace } from './set-builder-harness.ts';
-import { spawnScript } from './package-script.ts';
+import { runScript } from './package-script.ts';
 
 // `pnpm build-set --plan` when the plan and the library disagree: each plan song's folder is found by its title and the
 // plan's key, and every song that has no one folder is reported before the command exits 1, with nothing built. Every
@@ -37,15 +37,7 @@ async function tokenFile(workspace: Workspace): Promise<string> {
 // The command as the operator runs it, as pnpm runs the package.json script (test/package-script.ts), against the
 // fake and the workspace's token file.
 function run(args: string[], fake: PlanningCenter, token: string): Promise<{ code: number | null; stdout: string; stderr: string }> {
-  const child = spawnScript('build-set', args, { env: { ...process.env, PCO_API_BASE: fake.base, PCO_ENV: token } });
-  return new Promise((resolve, reject) => {
-    let stdout = '';
-    let stderr = '';
-    child.stdout.on('data', (chunk) => (stdout += chunk));
-    child.stderr.on('data', (chunk) => (stderr += chunk));
-    child.on('error', reject);
-    child.on('close', (code) => resolve({ code, stdout, stderr }));
-  });
+  return runScript('build-set', args, { env: { PCO_API_BASE: fake.base, PCO_ENV: token } });
 }
 
 // An edit to one song item of the recorded plan: a new title, or a new key name, where `null` leaves the item with no key
@@ -110,8 +102,8 @@ function expectBuilt(result: { code: number | null; stdout: string; stderr: stri
   expect(result.stdout.split('\n')[1]).toMatch(new RegExp(`^1\\. ${first}  bar 1  `));
 }
 
-// Each test here spawns pnpm build-set, which a loaded CI runner can take past vitest's 5 s default, so every describe
-// gives its tests 30 s, as the set-builder-lights test files do. A build that hangs still fails, at 30 s.
+// Each test here starts the build-set command, which a loaded CI runner can take past vitest's 5 s default, so every
+// describe gives its tests 30 s, as the set-builder-lights test files do. A build that hangs still fails, at 30 s.
 describe('pnpm build-set --plan, a key in the plan', { timeout: 30_000 }, () => {
   it('finds a folder in C# for a song planned in Db', async () => {
     const workspace = await createWorkspace();
