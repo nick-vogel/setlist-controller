@@ -692,7 +692,7 @@ describe('Eos lighting cue regeneration on build-set edit', { timeout: 30_000 },
     eos.setShowPath(weekly);
     const connectionsConfig = await writeConnectionsConfig(workspace, eos.port, pro.port);
 
-    const fastEnv = { EOS_TIMEOUT_MS: '2000', EOS_SETTLE_MS: '0', PROPRESENTER_TIMEOUT_MS: '2000', PROPRESENTER_AGAIN_MS: '0' };
+    const fastEnv = { EOS_TIMEOUT_MS: '2000', EOS_SETTLE_MS: '0', EOS_KEY_GAP_MS: '0', PROPRESENTER_TIMEOUT_MS: '2000', PROPRESENTER_AGAIN_MS: '0' };
 
     // Run --lights once: labels Song 1..3 (cues 1, 11, 22) and records lights settings in set-recipe.json.
     const lit = await run(['--lights', '--date', THREE_PICTURES, ...lightsPaths(workspace, connectionsConfig)], fastEnv);
@@ -767,7 +767,7 @@ describe('Eos lighting cue regeneration on build-set edit', { timeout: 30_000 },
     eos.setShow(CHURCH_SHOW);
     eos.setShowPath(weekly);
     const connectionsConfig = await writeConnectionsConfig(workspace, eos.port, pro.port);
-    const fastEnv = { EOS_TIMEOUT_MS: '2000', EOS_SETTLE_MS: '0', PROPRESENTER_TIMEOUT_MS: '2000', PROPRESENTER_AGAIN_MS: '0' };
+    const fastEnv = { EOS_TIMEOUT_MS: '2000', EOS_SETTLE_MS: '0', EOS_KEY_GAP_MS: '0', PROPRESENTER_TIMEOUT_MS: '2000', PROPRESENTER_AGAIN_MS: '0' };
     const lit = await run(['--lights', '--date', THREE_PICTURES, ...lightsPaths(workspace, connectionsConfig)], fastEnv);
     expect(lit.code).toBe(0);
     await writeFile(eos.showPath()!, 'saved-show-1');
@@ -798,7 +798,7 @@ describe('Eos lighting cue regeneration on build-set edit', { timeout: 30_000 },
 });
 
 describe('recording the lights in the recipe', { timeout: 30_000 }, () => {
-  const fastEnv = { EOS_TIMEOUT_MS: '10000', EOS_SETTLE_MS: '0', PROPRESENTER_TIMEOUT_MS: '2000', PROPRESENTER_AGAIN_MS: '0' };
+  const fastEnv = { EOS_TIMEOUT_MS: '10000', EOS_SETTLE_MS: '0', EOS_KEY_GAP_MS: '0', PROPRESENTER_TIMEOUT_MS: '2000', PROPRESENTER_AGAIN_MS: '0' };
   const THREE_PICTURES = '2026-11-15';
 
   async function litWorkspace() {

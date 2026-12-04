@@ -207,13 +207,16 @@ function problemLine(result: Result): string {
 
 type Result = { code: number | null; stdout: string; stderr: string };
 
-// The command through the package.json script, with pnpm's own output silenced. `env` is added to its environment. HOME
-// is the workspace, so a default the command took from the home folder would be a path in the workspace too.
+// The command the package.json script runs, started with node itself, since pnpm adds a few tenths of a second to each
+// start (setlist-controller#227). `env` is added to its environment. HOME is the workspace, so a default the command
+// took from the home folder would be a path in the workspace too.
 // EOS_SETTLE_MS is 0: the mode waits a second after each Go To Cue for the real Eos, and the fake answers at once.
+// EOS_KEY_GAP_MS is 0: a save waits half a second between its key messages for the real Eos, and the fake takes them at
+// once.
 // PROPRESENTER_AGAIN_MS is 0: the mode waits a second before it asks ProPresenter for a picture again, and the fake
 // gives the next answer at once.
 function run(args: string[], env: NodeJS.ProcessEnv = {}): Promise<Result> {
-  return output(spawn('pnpm', ['--silent', 'build-set', ...args], { cwd: REPO_ROOT, env: { ...process.env, HOME: shared.dir, EOS_SETTLE_MS: '0', PROPRESENTER_AGAIN_MS: '0', ...env } }));
+  return output(spawn(process.execPath, [join(REPO_ROOT, 'src/set-builder/main.ts'), ...args], { cwd: REPO_ROOT, env: { ...process.env, HOME: shared.dir, EOS_SETTLE_MS: '0', EOS_KEY_GAP_MS: '0', PROPRESENTER_AGAIN_MS: '0', ...env } }));
 }
 
 function output(child: ChildProcessWithoutNullStreams): Promise<Result> {
@@ -1872,7 +1875,7 @@ describe('pnpm build-set --lights, the colour channels and the saturation of the
     eos.setLevels(levels);
     const before = eos.levels();
     const main = await appWith(workspace, { ...NAMES, ...lights });
-    const env = { ...process.env, HOME: workspace.dir, EOS_SETTLE_MS: '0', PROPRESENTER_AGAIN_MS: '0' };
+    const env = { ...process.env, HOME: workspace.dir, EOS_SETTLE_MS: '0', EOS_KEY_GAP_MS: '0', PROPRESENTER_AGAIN_MS: '0' };
     const result = await output(spawn(process.execPath, [main, '--lights', '--date', THREE_PICTURES, ...lightsPaths(workspace, config)], { cwd: workspace.dir, env }));
     return { result, eos, before };
   }

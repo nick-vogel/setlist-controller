@@ -462,7 +462,7 @@ describe('build-set edit --key', { timeout: 30_000 }, () => {
     eos.setShow(CHURCH_SHOW);
     eos.setShowPath(weekly);
     const connectionsConfig = await writeConnectionsConfig(workspace, eos.port, pro.port);
-    const fastEnv = { EOS_TIMEOUT_MS: '2000', EOS_SETTLE_MS: '0', PROPRESENTER_TIMEOUT_MS: '2000', PROPRESENTER_AGAIN_MS: '0' };
+    const fastEnv = { EOS_TIMEOUT_MS: '2000', EOS_SETTLE_MS: '0', EOS_KEY_GAP_MS: '0', PROPRESENTER_TIMEOUT_MS: '2000', PROPRESENTER_AGAIN_MS: '0' };
     const lit = await run(['--lights', '--date', THREE_PICTURES, ...lightsPaths(workspace, connectionsConfig)], fastEnv);
     expect(lit.stderr).toBe('');
     expect(lit.code).toBe(0);
