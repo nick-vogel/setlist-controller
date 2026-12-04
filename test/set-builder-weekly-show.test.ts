@@ -37,7 +37,6 @@ afterEach(async () => {
   await removeWorkspaces();
 });
 
-
 // The command as pnpm runs the package.json script (test/package-script.ts). `env` is added to its environment.
 function run(args: string[], env: NodeJS.ProcessEnv = {}): Promise<ScriptResult> {
   return runScript('build-set', args, { env });

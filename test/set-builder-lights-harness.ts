@@ -204,7 +204,6 @@ export function problemLine(result: ScriptResult): string {
   return lines[0] ?? '';
 }
 
-
 // The command as pnpm runs the package.json script (test/package-script.ts). `env` is added to its environment. HOME is
 // the workspace, so a default the command took from the home folder would be a path in the workspace too.
 // EOS_SETTLE_MS is 0: the mode waits a second after each Go To Cue for the real Eos, and the fake answers at once.
