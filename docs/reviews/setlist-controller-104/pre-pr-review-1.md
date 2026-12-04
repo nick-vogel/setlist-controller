@@ -280,3 +280,19 @@ Tests added: 13 (12 in `test/eos.test.ts:4271-4492` — 6 `it` plus 6 `it.each(u
 
 ## Verdict
 **Ready with follow-ups** (zero CRITICAL, HIGH, or MEDIUM defects). All four confirmed findings are LOW and cheap to fix via `/pr-review-remediate docs/reviews/setlist-controller-104/pre-pr-review-1.md` before opening the PR if desired. Gate before merge: run `pnpm test`, `pnpm test:e2e`, and `pnpm check:private --range origin/main..HEAD` outside the sandbox, and check the diff against `nick-vogel/setlist-controller#104`'s acceptance criteria.
+
+## Remediation 2026-12-04
+| Finding | Commit | Proof | Comments added | Verify verdict |
+| --- | --- | --- | --- | --- |
+| 1 (LOW) | deferred | n/a | n/a | LOW tail, deferred by default scope (eng-pipeline#34) |
+| 2 (LOW) | deferred | n/a | n/a | LOW tail, deferred by default scope (eng-pipeline#34) |
+| 3 (LOW) | deferred | n/a | n/a | LOW tail, deferred by default scope (eng-pipeline#34) |
+| 4 (LOW, comment hygiene) | deferred | n/a | n/a | LOW tail, deferred by default scope (eng-pipeline#34) |
+
+No CRITICAL, HIGH or MEDIUM finding was confirmed, so this round made no code change and ran no verify pass. All four LOW findings keep their remediation briefs above for a round that opts in to the tail. Finding 2 carries an upgrade condition (automated restarts, or a slow network-mounted settings folder, right after a pick) and its repro `docs/reviews/setlist-controller-104/repro/review-1-stop-before-save.ts` still fails red.
+
+### Known regressions, deferred
+- None.
+
+### Rework briefs
+- None.
