@@ -176,3 +176,18 @@ tests added: 18 (plus 4 fixtures updated in `test/check-config.test.ts`) · gree
 
 ## Verdict
 **Ready with follow-ups (conditional on Needs Further Investigation A and B).** Zero CRITICAL, HIGH, or MEDIUM defects were found; the three confirmed findings are all LOW (RFC 5737 example IPs per `.claude/rules/public-repository.md`, pure unit tests for `readEosSection`'s `"hosts"` parsing rules, and one stale comment above `showLines`). Remediating all three is cheap and self-contained before opening the PR, or they can ship as follow-ups once the asking session confirms `#101`'s acceptance criteria and verifies `pnpm test` and `pnpm check:private` outside the sandbox.
+
+## Remediation — 2026-12-03
+| Finding | Commit | Proof | Comments added | Verify verdict |
+| --- | --- | --- | --- | --- |
+| 1 (LOW) | — deferred | — | — | deferred: LOW tail, default scope is CRITICAL, HIGH and MEDIUM (eng-pipeline#34) |
+| 2 (LOW) | — deferred | — | — | deferred: LOW tail, default scope is CRITICAL, HIGH and MEDIUM (eng-pipeline#34) |
+| 3 (LOW, comment hygiene) | — deferred | — | — | deferred: LOW tail, default scope is CRITICAL, HIGH and MEDIUM (eng-pipeline#34) |
+
+No finding was CRITICAL, HIGH or MEDIUM, so this round changed no code, ran no proof command and dispatched no verify agent. The three LOW findings stay open for Nick to opt in to; their briefs above are unchanged and ready to work as written.
+
+### Known regressions, deferred
+- None. This round made no fix commits.
+
+### Rework briefs
+- None.
