@@ -10,7 +10,9 @@ import { CheckResult } from './PreServiceCheck.tsx';
 // enabled as its buttons are and only while the server knows a set, since a pick is kept for a set:
 // with none, the line says the pick waits for the set from Live. A pick that does not depend on the
 // set, such as the lights' Mac, is enabled whenever the page is connected, the row offline and no set
-// known included, so the producer can move the lights off a Mac that died. Then under them any problem the target
+// known included, so the producer can move the lights off a Mac that died. A choice that carries a
+// question, such as each of the lights' Macs, asks it before it is sent, and a cancel sends nothing;
+// any other choice, such as a playlist, is sent at once. Then under them any problem the target
 // reports reaching it, such as a connect that failed, online or offline, and then its pre-service
 // check. Arm is enabled while the target is disarmed or paused, Disarm while it is armed or paused.
 // Fire again and the target's own buttons are enabled while it is online, whatever its arm state,
@@ -146,7 +148,9 @@ const latenessLine = (lead: string, last: number, median: number | null) =>
 // The choice the target asks the producer to make, such as its playlist: a select of what it offers,
 // on a prompt while nothing is picked, and a line naming the pick, or, while no set is known, saying
 // the pick waits for one, which a pick that does not depend on the set never says. A pick the target
-// no longer offers still shows as picked.
+// no longer offers still shows as picked. A choice that carries a question, such as each of the
+// lights' Macs, is sent only once the producer confirms the browser's question; on cancel nothing is
+// sent and the select shows the pick unchanged. Any other choice is sent at once.
 function PickField({
   pick: { label, options, picked, anyTime },
   enabled,
@@ -160,11 +164,16 @@ function PickField({
 }) {
   const noun = label.toLowerCase();
   const shown = picked && !options.some(({ id }) => id === picked.id) ? [...options, picked] : options;
+  const choose = (choice: string) => {
+    if (!choice) return;
+    const question = options.find(({ id }) => id === choice)?.question;
+    if (question === undefined || window.confirm(question)) onPick(choice);
+  };
   return (
     <>
       <label className="connection-pick">
         <span className="connection-pick-label">{label}</span>
-        <select className={enabled ? 'connection-pick-select' : 'connection-pick-select unavailable'} value={picked?.id ?? ''} disabled={!enabled} onChange={(event) => event.target.value && onPick(event.target.value)}>
+        <select className={enabled ? 'connection-pick-select' : 'connection-pick-select unavailable'} value={picked?.id ?? ''} disabled={!enabled} onChange={(event) => choose(event.target.value)}>
           <option value="" disabled>
             {`Pick a ${noun}`}
           </option>

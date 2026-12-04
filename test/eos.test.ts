@@ -3999,8 +3999,8 @@ describe('the lights picking a Mac', () => {
 
   const ON = { release_lights_failover: true };
   const MACS = [
-    { id: 'iMac', label: 'iMac' },
-    { id: 'Production Mac', label: 'Production Mac' },
+    { id: 'iMac', label: 'iMac', question: 'Move the lights to iMac? Move the Gadget II and open the show file there first.' },
+    { id: 'Production Mac', label: 'Production Mac', question: 'Move the lights to Production Mac? Move the Gadget II and open the show file there first.' },
   ];
   // The eos section with a "hosts" list of the iMac, then the Production Mac, on these fakes.
   const hostsOn = (first: FakeEos, second: FakeEos) => ({

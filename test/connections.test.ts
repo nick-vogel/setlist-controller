@@ -709,6 +709,24 @@ describe("a target's pick", () => {
 
     expect(target.picks.map(({ choice }) => choice)).toEqual(['iMac']);
   });
+
+  it('keeps the question a choice carries on the row, and none on a choice that carries none', async () => {
+    const asking = [
+      { id: 'iMac', label: 'iMac' },
+      { id: 'Production Mac', label: 'Production Mac', question: 'Move the lights to Production Mac?' },
+    ];
+    const target = fakeTarget({ name: 'eos', label: 'Lights', pick: { label: 'Mac', options: asking, anyTime: true } });
+    rig = await startRig(SET, { playing: false, position: 0 }, { targets: [target] });
+    const producer = await rig.connectProducer();
+
+    const snapshot = await producer.snapshot((snapshot) => loaded(snapshot) && snapshot.connections[0]?.connection === 'online');
+
+    expect(pickOf(snapshot)?.options).toEqual([
+      { id: 'iMac', label: 'iMac' },
+      { id: 'Production Mac', label: 'Production Mac', question: 'Move the lights to Production Mac?' },
+    ]);
+    expect(pickOf(snapshot)?.options[0]).not.toHaveProperty('question');
+  });
 });
 
 describe("a target moved to another device of its own by the producer's pick", () => {

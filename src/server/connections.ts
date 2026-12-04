@@ -306,10 +306,10 @@ const isStop = (found: Change | Stop | null): found is Stop => found !== null &&
 const sameLoop = (a: Loop | null, b: Loop | null) => (a === null || b === null ? a === b : Math.abs(a.start - b.start) < EPSILON && Math.abs(a.length - b.length) < EPSILON);
 
 // A pick as the row keeps it, never the target's own object, so a later change to it at the target
-// shows only when the target reports it again.
+// shows only when the target reports it again. Each option keeps its question only when it carries one.
 function pickCopy(pick: ConnectionPick | null): ConnectionPick | null {
   if (!pick) return null;
-  return { label: pick.label, options: pick.options.map(({ id, label }) => ({ id, label })), picked: pick.picked && { id: pick.picked.id, label: pick.picked.label }, ...(pick.anyTime ? { anyTime: true } : {}) };
+  return { label: pick.label, options: pick.options.map(({ id, label, question }) => ({ id, label, ...(question === undefined ? {} : { question }) })), picked: pick.picked && { id: pick.picked.id, label: pick.picked.label }, ...(pick.anyTime ? { anyTime: true } : {}) };
 }
 
 export function startConnections({
