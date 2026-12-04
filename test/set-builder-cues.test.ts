@@ -182,7 +182,8 @@ describe('a template with a CUES track', () => {
     }
   });
 
-  it('speaks a section name from an override WAV in the library, and the count from the voice', async () => {
+  // Reads the override WAV with macOS afconvert, which the playback Mac has and the Linux CI runner does not.
+  it.skipIf(process.platform !== 'darwin')('speaks a section name from an override WAV in the library, and the count from the voice', async () => {
     const workspace = await createWorkspace();
     await addCuesTrack(workspace);
     const overrides = join(workspace.library, '_cues');
