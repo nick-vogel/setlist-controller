@@ -4405,7 +4405,7 @@ The lights mode stops on each of those with exit 2.
 Show what the lights mode printed, and by its exit code:
 0: the lights step is done.
 Show the lines as printed: one line per song, with its cue and its colour as hue and as red, green and blue, then the background file the colour came from, or `template colour` and why; then one line for each cue of a song's chain, `Cue <list>/<cue> is in the chain of cue <list>/<cue> (song <n>, <title>), and is coloured as that song is.`; then one line for each cue that is a copy, `Cue <list>/<cue> (song <n>, <title>) is a copy of cue <list>/<cue> (song <n>, <title>).`, and after it, when Eos copied a follow or a hang with the cue, `Cue <list>/<cue> does not keep <the follow or the hang> of cue <list>/<cue>: the lights step took it off.`; then each warning, `Warning: channel <n> is at intensity 0 in cue <list>/<cue> (song <n>, <title>), so the song's colour will not show on it.`; then, when the lights follow a named Mac, `Eos on <name> at <host>:<port> saved the show:`, the Mac whose ETCnomad saved it; and last the path of the show file the save made.
-Say that this last path is the file Nick AirDrops to the production computer.
+Say that this last path is the file Nick AirDrops to the production computer, or, after the Mac line, to each Mac in the `hosts` of the `eos` section that the Mac line does not name, since the Mac it names saved the file.
 A warning stops nothing: pass it on, since it names a colour light that is dark in that song's cue.
 ```
 
@@ -4979,7 +4979,7 @@ On his word, run the lights mode at once, from this repo's root: `pnpm build-set
 Show what the lights mode printed, and by its exit code:
 0: the lights step is done.
 Show the lines as printed: one line per song, with its cue and its colour as hue and as red, green and blue, then the background file the colour came from, or `template colour` and why; then one line for each cue of a song's chain, `Cue <list>/<cue> is in the chain of cue <list>/<cue> (song <n>, <title>), and is coloured as that song is.`; then one line for each cue that is a copy, `Cue <list>/<cue> (song <n>, <title>) is a copy of cue <list>/<cue> (song <n>, <title>).`, and after it, when Eos copied a follow or a hang with the cue, `Cue <list>/<cue> does not keep <the follow or the hang> of cue <list>/<cue>: the lights step took it off.`; then each warning, `Warning: channel <n> is at intensity 0 in cue <list>/<cue> (song <n>, <title>), so the song's colour will not show on it.`; then, when the lights follow a named Mac, `Eos on <name> at <host>:<port> saved the show:`, the Mac whose ETCnomad saved it; and last the path of the show file the save made.
-Say that this last path is the file Nick AirDrops to the production computer.
+Say that this last path is the file Nick AirDrops to the production computer, or, after the Mac line, to each Mac in the `hosts` of the `eos` section that the Mac line does not name, since the Mac it names saved the file.
 A chain line stops nothing either: it names a cue the song cue runs on into by a follow or a hang, such as a build or a hit, and that cue now holds its song's colour.
 A line that says a copy does not keep a follow or a hang stops nothing: the copy is the cue of a song past the song cues the show has, and such a cue runs on into nothing.
 ```

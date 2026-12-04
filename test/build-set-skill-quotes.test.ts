@@ -426,3 +426,14 @@ describe('the build-set skill\'s whole-name match', () => {
     expect(line).not.toMatch(/matches both/);
   });
 });
+
+describe('the build-set skill\'s AirDrop target', () => {
+  // With the lights on a named Mac, the Mac line names the Mac whose ETCnomad saved the show, which has the file
+  // already; the copy goes to the Macs it does not name (setlist-controller#105).
+  it('sends the saved show, after a Mac line, to each Mac the line does not name, not to the production computer alone', () => {
+    const line = readFileSync(SKILL, 'utf8').split('\n').find((text) => text.includes('`Eos on <name> at <host>:<port> saved the show:`')) ?? '';
+    const [, target] = /Say that this last path is the file Nick AirDrops to ([^.]*)\./.exec(line) ?? [];
+    expect(target).toMatch(/^the production computer, or, after the Mac line, to each Mac/);
+    expect(target).toMatch(/that the Mac line does not name/);
+  });
+});
