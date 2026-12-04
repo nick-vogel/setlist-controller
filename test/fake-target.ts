@@ -14,7 +14,9 @@ import type { ConnectionButton, ConnectionChoice, SetList } from '../src/shared/
 // way. The test also makes it report a problem reaching it, such as a connect that failed, and clear
 // it. Built with a pick to offer (none by default), it reports it at
 // each start with nothing picked, records every pick the server hands it with the set, and reports
-// the choice picked. The test also makes it report that its own file changed.
+// the choice picked; built with a pick that does not depend on the set (anyTime), it says so in each
+// report, and records a pick handed no set apart. The test also makes it report that its own file
+// changed, and that the producer's pick moved it to another device of its own.
 export type FakeTarget = Target & {
   // Every cue the server handed it, in order.
   cues: Cue[];
@@ -26,6 +28,9 @@ export type FakeTarget = Target & {
   runs: string[];
   // Every pick the server handed it, with the set, in order.
   picks: { choice: string; set: SetList }[];
+  // Every pick the server handed it with no set, by the choice, in order: only a pick that does not
+  // depend on the set (anyTime) is.
+  picksWithoutSet: string[];
   // How many times the server told it of the producer's Arm (armed).
   arms(): number;
   // The names its pre-service check answers it cannot match from now on.
@@ -47,6 +52,9 @@ export type FakeTarget = Target & {
   // Reports that its own file changed at the target, as an operator's edit there does. Nothing while
   // not started.
   changeFile(): void;
+  // Reports that the producer's pick moved it to that device of its own, as the lights moving to
+  // another Mac do. Nothing while not started.
+  switchTo(name: string): void;
 };
 
 export function fakeTarget({
@@ -63,7 +71,7 @@ export function fakeTarget({
   pausesOnFade?: boolean;
   buttons?: ConnectionButton[];
   acknowledges?: boolean;
-  pick?: { label: string; options: ConnectionChoice[] };
+  pick?: { label: string; options: ConnectionChoice[]; anyTime?: boolean };
   passText?: string;
 }): FakeTarget {
   let report: TargetReport | null = null;
@@ -73,10 +81,11 @@ export function fakeTarget({
   const meters: ReadonlyMap<number, number>[] = [];
   const runs: string[] = [];
   const picks: { choice: string; set: SetList }[] = [];
+  const picksWithoutSet: string[] = [];
   let arms = 0;
   let picked: ConnectionChoice | null = null;
   const reportPick = () => {
-    if (pick) report?.pick({ label: pick.label, options: pick.options, picked });
+    if (pick) report?.pick({ label: pick.label, options: pick.options, picked, ...(pick.anyTime ? { anyTime: true } : {}) });
   };
   let unmatched: string[] = [];
   let notes: string[] = [];
@@ -105,13 +114,15 @@ export function fakeTarget({
     armed: () => void (arms += 1),
     arms: () => arms,
     ...(pick && {
-      pick(choice: string, set: SetList) {
-        picks.push({ choice, set });
+      pick(choice: string, set: SetList | null) {
+        if (set) picks.push({ choice, set });
+        else picksWithoutSet.push(choice);
         picked = pick.options.find(({ id }) => id === choice) ?? null;
         reportPick();
       },
     }),
     picks,
+    picksWithoutSet,
     check(set, given = new Map()) {
       checks.push(set);
       meters.push(given);
@@ -134,6 +145,7 @@ export function fakeTarget({
     },
     setProblem: (problem) => report?.problem(problem),
     changeFile: () => report?.fileChanged(),
+    switchTo: (name) => report?.switched(name),
   };
 }
 
