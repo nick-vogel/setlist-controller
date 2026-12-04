@@ -13,11 +13,13 @@ import { decode, encode, type OscMessage, type OscOutArgument } from '../shared/
 export type EosAddress = { host: string; port: number };
 
 // How long the mode waits: for Eos's command line after the connect and for the answer to each read and each command
-// line command, for the saved event after a save, and after a Go To Cue before it reads or sets a channel.
-export type EosLimits = { answerMs: number; savedMs: number; settleMs: number };
+// line command, for the saved event after a save, after a Go To Cue before it reads or sets a channel, and between the
+// key messages of a save.
+export type EosLimits = { answerMs: number; savedMs: number; settleMs: number; keyGapMs: number };
 // 3 seconds for an answer, the server's own limit for a connect, 10 for the saved event, the wait the recordings were
-// made with, and 1 after a Go To Cue: every recording read a cue's levels 1 second after it went to the cue.
-export const EOS_LIMITS: EosLimits = { answerMs: 3000, savedMs: 10_000, settleMs: 1000 };
+// made with, 1 after a Go To Cue: every recording read a cue's levels 1 second after it went to the cue, and half a
+// second between the key messages of a save, as the recording of the one save over OSC on record had them.
+export const EOS_LIMITS: EosLimits = { answerMs: 3000, savedMs: 10_000, settleMs: 1000, keyGapMs: 500 };
 
 // Eos did not answer within the limit: a connect that was refused or never finished, a connect with no command line
 // after it, or a read or a command line command with no reply.
@@ -108,8 +110,6 @@ export type EosTime = 'Follow' | 'Hang';
 
 const COMMAND_LINE = '/eos/out/cmd';
 const SAVED = '/eos/out/event/show/saved';
-// The gap between the key messages of a save, as the recording of the one save over OSC on record had them.
-const KEY_GAP_MS = 500;
 
 // Connects to Eos, and waits for its command line, which ends what it sends on a connect. Throws EosSilent when none
 // comes within the limit.
@@ -241,12 +241,12 @@ export async function connectEos({ host, port }: EosAddress, limits: EosLimits):
       saved = false;
       try {
         send('/eos/key/shift', [1.0]);
-        await wait(KEY_GAP_MS);
+        await wait(limits.keyGapMs);
         send('/eos/key/update', [1.0]);
-        await wait(KEY_GAP_MS);
+        await wait(limits.keyGapMs);
       } finally {
         send('/eos/key/update', [0.0]);
-        await wait(KEY_GAP_MS);
+        await wait(limits.keyGapMs);
         send('/eos/key/shift', [0.0]);
       }
       // The event comes a tenth of a second after Update goes down, so it is here before the keys are released.

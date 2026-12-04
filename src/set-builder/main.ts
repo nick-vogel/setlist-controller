@@ -877,14 +877,20 @@ function timeoutMs(): number {
   return Number.isFinite(value) && value > 0 ? value : 15_000;
 }
 
-// How long the lights mode waits for Eos: EOS_TIMEOUT_MS for every wait for an answer when it is a positive number, and
-// EOS_SETTLE_MS for the wait after a Go To Cue when it is a number of 0 or more, both for the tests and not a user
-// setting, like PCO_TIMEOUT_MS; else Eos's own limits.
+// How long the lights mode waits for Eos: EOS_TIMEOUT_MS for every wait for an answer when it is a positive number,
+// EOS_SETTLE_MS for the wait after a Go To Cue and EOS_KEY_GAP_MS for the gap between the key messages of a save when
+// each is a number of 0 or more, all for the tests and not a user setting, like PCO_TIMEOUT_MS; else Eos's own limits.
 function eosLimits(): EosLimits {
   const value = Number(process.env.EOS_TIMEOUT_MS);
-  const settle = Number(process.env.EOS_SETTLE_MS ?? '');
-  const settleMs = process.env.EOS_SETTLE_MS?.trim() && Number.isFinite(settle) && settle >= 0 ? settle : EOS_LIMITS.settleMs;
-  return Number.isFinite(value) && value > 0 ? { answerMs: value, savedMs: value, settleMs } : { ...EOS_LIMITS, settleMs };
+  const settleMs = nonNegative(process.env.EOS_SETTLE_MS) ?? EOS_LIMITS.settleMs;
+  const keyGapMs = nonNegative(process.env.EOS_KEY_GAP_MS) ?? EOS_LIMITS.keyGapMs;
+  return Number.isFinite(value) && value > 0 ? { answerMs: value, savedMs: value, settleMs, keyGapMs } : { ...EOS_LIMITS, settleMs, keyGapMs };
+}
+
+// The number an environment value gives when it is 0 or more, else undefined.
+function nonNegative(text: string | undefined): number | undefined {
+  const value = Number(text ?? '');
+  return text?.trim() && Number.isFinite(value) && value >= 0 ? value : undefined;
 }
 
 // How long a request of the lights mode to ProPresenter waits for its answer: PROPRESENTER_TIMEOUT_MS when it is a
@@ -897,8 +903,7 @@ function proPresenterTimeout(): number {
 // How long the lights mode waits before it asks ProPresenter for a picture again: PROPRESENTER_AGAIN_MS when it is a
 // number of 0 or more, for the tests and not a user setting, like EOS_SETTLE_MS; else ProPresenter's own second.
 function proPresenterAgain(): number {
-  const value = Number(process.env.PROPRESENTER_AGAIN_MS ?? '');
-  return process.env.PROPRESENTER_AGAIN_MS?.trim() && Number.isFinite(value) && value >= 0 ? value : PROPRESENTER_AGAIN_MS;
+  return nonNegative(process.env.PROPRESENTER_AGAIN_MS) ?? PROPRESENTER_AGAIN_MS;
 }
 
 // The transitions of a typed command: each flag's, a --gap giving none.

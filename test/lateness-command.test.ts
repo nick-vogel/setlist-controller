@@ -1,11 +1,11 @@
-import { spawn } from 'node:child_process';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { measured, text, TWO_SUNDAYS } from './lateness-fixture.ts';
+import { runScript, type ScriptResult } from './package-script.ts';
 
-// `pnpm lateness` as the operator runs it, through the package.json script, with pnpm's own output
-// silenced, in Chicago's time zone. Every log it reads is a fixture in the worktree's dist, never the
+// `pnpm lateness` as the operator runs it, as pnpm runs the package.json script (test/package-script.ts),
+// in Chicago's time zone. Every log it reads is a fixture in the worktree's dist, never the
 // server's log in ~/Library.
 
 const REPO_ROOT = resolve(import.meta.dirname, '..');
@@ -23,16 +23,8 @@ async function logPath(): Promise<string> {
   return join(logDir, 'cue-lateness.log');
 }
 
-function run(args: string[]): Promise<{ code: number | null; stdout: string; stderr: string }> {
-  const child = spawn('pnpm', ['--silent', 'lateness', ...args], { cwd: REPO_ROOT, env: { ...process.env, TZ: 'America/Chicago' } });
-  return new Promise((done, reject) => {
-    let stdout = '';
-    let stderr = '';
-    child.stdout.on('data', (chunk) => (stdout += chunk));
-    child.stderr.on('data', (chunk) => (stderr += chunk));
-    child.on('error', reject);
-    child.on('close', (code) => done({ code, stdout, stderr }));
-  });
+function run(args: string[]): Promise<ScriptResult> {
+  return runScript('lateness', args, { env: { TZ: 'America/Chicago' } });
 }
 
 // The printed summary read back by its labels: the day headings, and for a day, target and cause,
