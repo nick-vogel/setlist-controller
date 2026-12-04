@@ -11,7 +11,8 @@ import { dirname, resolve } from 'node:path';
 // A missing file is no pick, logged. An unreadable file, or one of another shape, is no pick,
 // logged as an error and never thrown, and so is a write that fails. A write goes to a temporary
 // file in the same folder, then a rename, so a crash never leaves half a file. It loads no native
-// package, so the set builder can read it too.
+// package, so the set builder can read it too: the lights step reads it with a log that drops every
+// line, so its own lines stay as they are, and never writes it (setlist-controller#105).
 
 // The file's name in the settings folder.
 export const LIGHTS_PICKS_FILE = 'lights-picks.json';
@@ -26,7 +27,15 @@ export type LightsPicksStore = {
   save(configPath: string, mac: string): Promise<void>;
 };
 
-export function lightsPicksStore(path: string): LightsPicksStore {
+// Where the store's lines go: the server's log, by default, or nowhere for the set builder.
+export type LightsPicksLog = { info(line: string): void; error(line: string, error: unknown): void };
+
+const SERVER_LOG: LightsPicksLog = {
+  info: (line) => console.log(line),
+  error: (line, error) => console.error(line, error),
+};
+
+export function lightsPicksStore(path: string, log: LightsPicksLog = SERVER_LOG): LightsPicksStore {
   // The Mac's name by the absolute path of its connections config file.
   let picks: Record<string, string> = {};
   // Writes go one at a time, in order, so the file holds the last.
@@ -41,7 +50,7 @@ export function lightsPicksStore(path: string): LightsPicksStore {
       await writeFile(temporary, text);
       await rename(temporary, path);
     } catch (error) {
-      console.error(`Setlist server: could not keep the lights' Mac pick in ${path}`, error);
+      log.error(`Setlist server: could not keep the lights' Mac pick in ${path}`, error);
     }
   };
 
@@ -51,14 +60,14 @@ export function lightsPicksStore(path: string): LightsPicksStore {
       try {
         text = await readFile(path, 'utf8');
       } catch (error) {
-        if ((error as NodeJS.ErrnoException).code === 'ENOENT') console.log(`Setlist server: no lights' Mac pick kept yet in ${path}, so the lights start on the first Mac`);
-        else console.error(`Setlist server: could not read the lights' Mac pick in ${path}, so the lights start on the first Mac`, error);
+        if ((error as NodeJS.ErrnoException).code === 'ENOENT') log.info(`Setlist server: no lights' Mac pick kept yet in ${path}, so the lights start on the first Mac`);
+        else log.error(`Setlist server: could not read the lights' Mac pick in ${path}, so the lights start on the first Mac`, error);
         return;
       }
       try {
         picks = parse(JSON.parse(text));
       } catch (error) {
-        console.error(`Setlist server: the lights' Mac pick in ${path} could not be read, so the lights start on the first Mac`, error);
+        log.error(`Setlist server: the lights' Mac pick in ${path} could not be read, so the lights start on the first Mac`, error);
       }
     },
     get(configPath) {

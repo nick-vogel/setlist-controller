@@ -4404,8 +4404,8 @@ Nothing else of the build command goes on it: no song name, no `--plan`, `--serv
 The lights mode stops on each of those with exit 2.
 Show what the lights mode printed, and by its exit code:
 0: the lights step is done.
-Show the lines as printed: one line per song, with its cue and its colour as hue and as red, green and blue, then the background file the colour came from, or `template colour` and why; then one line for each cue of a song's chain, `Cue <list>/<cue> is in the chain of cue <list>/<cue> (song <n>, <title>), and is coloured as that song is.`; then one line for each cue that is a copy, `Cue <list>/<cue> (song <n>, <title>) is a copy of cue <list>/<cue> (song <n>, <title>).`, and after it, when Eos copied a follow or a hang with the cue, `Cue <list>/<cue> does not keep <the follow or the hang> of cue <list>/<cue>: the lights step took it off.`; then each warning, `Warning: channel <n> is at intensity 0 in cue <list>/<cue> (song <n>, <title>), so the song's colour will not show on it.`; and last the path of the show file the save made.
-Say that this last path is the file Nick AirDrops to the production computer.
+Show the lines as printed: one line per song, with its cue and its colour as hue and as red, green and blue, then the background file the colour came from, or `template colour` and why; then one line for each cue of a song's chain, `Cue <list>/<cue> is in the chain of cue <list>/<cue> (song <n>, <title>), and is coloured as that song is.`; then one line for each cue that is a copy, `Cue <list>/<cue> (song <n>, <title>) is a copy of cue <list>/<cue> (song <n>, <title>).`, and after it, when Eos copied a follow or a hang with the cue, `Cue <list>/<cue> does not keep <the follow or the hang> of cue <list>/<cue>: the lights step took it off.`; then each warning, `Warning: channel <n> is at intensity 0 in cue <list>/<cue> (song <n>, <title>), so the song's colour will not show on it.`; then, when the lights follow a named Mac, `Eos on <name> at <host>:<port> saved the show:`, the Mac whose ETCnomad saved it; and last the path of the show file the save made.
+Say that this last path is the file Nick AirDrops to the production computer, or, after the Mac line, to each Mac in the `hosts` of the `eos` section that the Mac line does not name, since the Mac it names saved the file.
 A warning stops nothing: pass it on, since it names a colour light that is dark in that song's cue.
 ```
 
@@ -4572,7 +4572,8 @@ Pins:
 ```
 1: the lights step is not done, and one line on stderr says why.
 Show the line and what fixes it, by Another show open, The playlist question or Every other problem.
-On exit 1 with the two weekly show file lines on stdout, nothing was written to Eos, and the line on stderr, after `The lights step is not done:`, reads `the show open in Eos is <path>, not the weekly show file for <date>. Open the weekly show file, then run the lights step again.` or `the weekly show file for <date> was made just now, so it is not the show open in Eos. Open it, then run the lights step again.`
+Where a line below quotes `<Eos>`, the line reads `Eos`, or `Eos on <name> at <host>:<port>` when the lights follow a named Mac, the one the producer picked last, and then a line about the cue list or a song's chain starts with `in the show open in <Eos>,` and names the Mac whose open show needs the fix.
+On exit 1 with the two weekly show file lines on stdout, nothing was written to Eos, and the line on stderr, after `The lights step is not done:`, reads `the show open in <Eos> is <path>, not the weekly show file for <date>. Open the weekly show file, then run the lights step again.` or `the weekly show file for <date> was made just now, so it is not the show open in <Eos>. Open it, then run the lights step again.`
 Show the line, then the file and the three steps again, as printed, and wait for Nick's word.
 The file can be a newer one than the build printed, after a rebuild or a save in Eos, so show the one printed now.
 On his word, run the same lights command again.
@@ -4683,7 +4684,7 @@ Every other exit 1 prints one line on stderr, and nothing on stdout but where a 
 The line starts `The lights step is not done:`, or `config/lights.json` for a lights config problem.
 After a fix, run the same lights command again on Nick's word, with no new yes.
 Show the line, and after it what fixes it, by the rest of the line:
-`Eos at <host>:<port> did not answer.`: ETCnomad is closed, or it is not at the address the `eos` section of the connections config names.
+`Eos at <host>:<port> did not answer.` or `Eos on <name> at <host>:<port> did not answer.`: ETCnomad is closed on that Mac, the one the producer picked last when the line names it, or it is not at the address the `eos` section of the connections config names for it.
 Nick opens ETCnomad, and the weekly show file in it by the three steps, or corrects the address by section 9 of `docs/install.md`.
 ```
 
@@ -4756,7 +4757,7 @@ Pins:
 Once Nick says it is fixed, run the lights command, as The lights command gives it, with no new yes.
 With no weekly show file for the date, the lights mode makes one from the template show file, prints the two lines for it, and stops with exit 1, by Another show open.
 On his word, run the lights mode at once, from this repo's root: `pnpm build-set --lights --date <YYYY-MM-DD>`, with the date of the date line the build was shown with, even when the build command named no date.
-On exit 1 with the two weekly show file lines on stdout, nothing was written to Eos, and the line on stderr, after `The lights step is not done:`, reads `the show open in Eos is <path>, not the weekly show file for <date>. Open the weekly show file, then run the lights step again.` or `the weekly show file for <date> was made just now, so it is not the show open in Eos. Open it, then run the lights step again.`
+On exit 1 with the two weekly show file lines on stdout, nothing was written to Eos, and the line on stderr, after `The lights step is not done:`, reads `the show open in <Eos> is <path>, not the weekly show file for <date>. Open the weekly show file, then run the lights step again.` or `the weekly show file for <date> was made just now, so it is not the show open in <Eos>. Open it, then run the lights step again.`
 Show the line, then the file and the three steps again, as printed, and wait for Nick's word.
 ```
 
@@ -4977,8 +4978,8 @@ Any answer that says the file is open is his word: "it's open", "open", "done", 
 On his word, run the lights mode at once, from this repo's root: `pnpm build-set --lights --date <YYYY-MM-DD>`, with the date of the date line the build was shown with, even when the build command named no date.
 Show what the lights mode printed, and by its exit code:
 0: the lights step is done.
-Show the lines as printed: one line per song, with its cue and its colour as hue and as red, green and blue, then the background file the colour came from, or `template colour` and why; then one line for each cue of a song's chain, `Cue <list>/<cue> is in the chain of cue <list>/<cue> (song <n>, <title>), and is coloured as that song is.`; then one line for each cue that is a copy, `Cue <list>/<cue> (song <n>, <title>) is a copy of cue <list>/<cue> (song <n>, <title>).`, and after it, when Eos copied a follow or a hang with the cue, `Cue <list>/<cue> does not keep <the follow or the hang> of cue <list>/<cue>: the lights step took it off.`; then each warning, `Warning: channel <n> is at intensity 0 in cue <list>/<cue> (song <n>, <title>), so the song's colour will not show on it.`; and last the path of the show file the save made.
-Say that this last path is the file Nick AirDrops to the production computer.
+Show the lines as printed: one line per song, with its cue and its colour as hue and as red, green and blue, then the background file the colour came from, or `template colour` and why; then one line for each cue of a song's chain, `Cue <list>/<cue> is in the chain of cue <list>/<cue> (song <n>, <title>), and is coloured as that song is.`; then one line for each cue that is a copy, `Cue <list>/<cue> (song <n>, <title>) is a copy of cue <list>/<cue> (song <n>, <title>).`, and after it, when Eos copied a follow or a hang with the cue, `Cue <list>/<cue> does not keep <the follow or the hang> of cue <list>/<cue>: the lights step took it off.`; then each warning, `Warning: channel <n> is at intensity 0 in cue <list>/<cue> (song <n>, <title>), so the song's colour will not show on it.`; then, when the lights follow a named Mac, `Eos on <name> at <host>:<port> saved the show:`, the Mac whose ETCnomad saved it; and last the path of the show file the save made.
+Say that this last path is the file Nick AirDrops to the production computer, or, after the Mac line, to each Mac in the `hosts` of the `eos` section that the Mac line does not name, since the Mac it names saved the file.
 A chain line stops nothing either: it names a cue the song cue runs on into by a follow or a hang, such as a build or a hit, and that cue now holds its song's colour.
 A line that says a copy does not keep a follow or a hang stops nothing: the copy is the cue of a song past the song cues the show has, and such a cue runs on into nothing.
 ```
@@ -5495,7 +5496,7 @@ Reason: fix advice for a lights problem: what Nick changes in ETCnomad, ProPrese
 Sentence: When it repeats, the status and the path name the request ProPresenter refuses, and nothing in the set or the lights command fixes that.
 Reason: fix advice for a lights problem: what Nick changes in ETCnomad, ProPresenter, the connections config, the show folder or the lights config, and no listing, command or question depends on it
 
-Sentence: `the command line in Eos does not read LIVE, it reads "<line>". Put Eos in Live, then run the lights step again.`: Eos is in Blind, in Patch or on another display, where the lights mode writes nothing.
+Sentence: `the command line in <Eos> does not read LIVE, it reads "<line>". Put Eos in Live, then run the lights step again.`: Eos is in Blind, in Patch or on another display, where the lights mode writes nothing.
 Reason: a fix line for a lights problem, which no trace runs into; test/build-set-skill-quotes.test.ts checks the line it quotes
 
 Sentence: Nick presses Live in ETCnomad.
@@ -5525,7 +5526,7 @@ Reason: a fix line for a lights problem, which no trace runs into; test/build-se
 Sentence: Nick renumbers the cue after it in the open show, so a number between the two is free.
 Reason: fix advice for a lights problem: what Nick changes in ETCnomad, ProPresenter, the connections config, the show folder or the lights config, and no listing, command or question depends on it
 
-Sentence: `channel <n> has no red, green and blue in Eos, so it is no colour light. Check colourChannels in config/lights.json.`: the line names its fix.
+Sentence: `channel <n> has no red, green and blue in <Eos>, so it is no colour light. Check colourChannels in config/lights.json.`: the line names its fix.
 Reason: a fix line for a lights problem, which no trace runs into; test/build-set-skill-quotes.test.ts checks the line it quotes
 
 Sentence: A line that says Eos `rejected the command "<command>", and its command line reads "<line>"`: Eos would not take a command the lights mode sent, and its command line says why.

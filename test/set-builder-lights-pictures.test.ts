@@ -1,20 +1,26 @@
 import { spawn } from 'node:child_process';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { CHURCH_SHOW, type FakeEos } from './fake-eos.ts';
-import { type FakeProPresenter } from './fake-propresenter.ts';
-import { lightsPaths, snapshotFolder } from './set-builder-harness.ts';
+import { CHURCH_SHOW, startFakeEos, type FakeEos } from './fake-eos.ts';
+import { startFakeProPresenter, type FakeProPresenter } from './fake-propresenter.ts';
+import { addTemplateShow, addWeeklyShow, lightsPaths, snapshotFolder } from './set-builder-harness.ts';
 import {
   appWith,
   BACK,
   colourOf,
   each,
   expectColour,
+  fakes,
   FRONT,
   ordinary,
   problemLine,
   run,
+  showBytes,
   SIX,
   songLines,
+  stage,
+  stages,
   TEMPLATE_LEVELS,
   templateLines,
   THREE_PICTURES,
@@ -29,8 +35,8 @@ import {
 import { outputOf, type ScriptResult } from './package-script.ts';
 
 // The lights mode of the set builder, `pnpm build-set --lights` (test/set-builder-lights-harness.ts): the colour
-// channels and saturation, a ProPresenter that does not answer, the songs' pictures and playlists, and a show that is
-// not saved or a command Eos rejects.
+// channels and saturation, a ProPresenter that does not answer, the songs' pictures and playlists, a show that is not
+// saved or a command Eos rejects, and the Mac the producer picked.
 
 useLightsWorkspace();
 
@@ -676,5 +682,229 @@ describe('pnpm build-set --lights, a show that is not saved', { timeout: 60_000 
     expect(eos.received.filter((message) => message.address.startsWith('/eos/key/'))).toEqual([]);
     expect(eos.levels()).toEqual(before);
     expect(eos.saves()).toBe(0);
+  });
+});
+
+// The Mac the producer picked for the lights (setlist-controller#105). With the release_lights_failover flag on and two
+// or more Macs in the eos section's "hosts", the lights step talks to the Mac kept for its connections config in
+// lights-picks.json in the settings folder, by the name rule, or to the first Mac with no pick kept or a stale one, as
+// the server does (setlist-controller#104). With the flag off, or one Mac, it talks to the first and reads no pick. It
+// never writes the store. The summary names the Mac in the line before the saved show file, and each problem line that
+// speaks of Eos names it, only with the flag on and a Mac that has a name.
+describe('pnpm build-set --lights, the Mac the producer picked', { timeout: 60_000 }, () => {
+  const FAILOVER_ON = { release_lights_failover: true };
+  const pickOf = (mac: string) => (config: string) => `${JSON.stringify({ picks: { [config]: mac } }, null, 2)}\n`;
+
+  // A stage for the set of three songs with pictures: its weekly show open on one fake Eos per Mac, each holding the
+  // template's levels, a fake ProPresenter, and a connections config in the workspace. "two" lists two Macs in "hosts",
+  // the iMac first and the Production Mac second; "host" gives the one Mac in the "host" form. `features` is the
+  // config's features block, none when null; `refusing` is the Mac whose fake refuses the connection. `prepare` changes
+  // each fake once its weekly show is open, given the fake and its place in "hosts". With `weekly` false the show folder
+  // holds the template show file and no weekly show file, so the run makes one. HOME is a folder of the stage's own,
+  // whose settings folder holds lights-picks.json as `picks` writes it for the config, when given. After the run, the
+  // settings folder is byte for byte as it was: the lights step never writes the store.
+  async function pickedRun({
+    macs = 'two',
+    features = FAILOVER_ON,
+    picks,
+    refusing,
+    prepare = () => {},
+    weekly: hasWeekly = true,
+  }: {
+    macs?: 'two' | 'host';
+    features?: Record<string, unknown> | null;
+    picks?: (config: string) => string;
+    refusing?: number;
+    prepare?: (eos: FakeEos, at: number) => void;
+    weekly?: boolean;
+  } = {}) {
+    const workspace = stage();
+    const weekly = hasWeekly
+      ? await addWeeklyShow(workspace, THREE_PICTURES, '2026-10-15 20-00-00', showBytes('the weekly show file'))
+      : await addTemplateShow(workspace, '2026-11-10 09-00-00', showBytes('the template show file'));
+    const eoses: FakeEos[] = [];
+    for (let at = 0; at < (macs === 'two' ? 2 : 1); at += 1) {
+      const eos = await startFakeEos({ refusing: refusing === at });
+      fakes.push(eos);
+      eos.setShow(CHURCH_SHOW);
+      eos.setShowPath(weekly);
+      eos.setLevels(TEMPLATE_LEVELS);
+      prepare(eos, at);
+      eoses.push(eos);
+    }
+    const pro = await startFakeProPresenter();
+    fakes.push(pro);
+    pro.serveNovember12();
+    const [first, second] = eoses as [FakeEos, FakeEos | undefined];
+    const eos =
+      second === undefined
+        ? { host: '127.0.0.1', port: first.port, cueList: 1 }
+        : { hosts: [{ name: 'iMac', host: '127.0.0.1', port: first.port }, { name: 'Production Mac', host: '127.0.0.1', port: second.port }], cueList: 1 };
+    const config = join(workspace.dir, `connections two Macs ${stages}.json`);
+    await writeFile(config, `${JSON.stringify({ targets: { eos, propresenter: { host: '127.0.0.1', port: pro.port } }, ...(features === null ? {} : { features }) }, null, 2)}\n`);
+    const home = join(workspace.dir, `home ${stages}`);
+    const settings = join(home, 'Library', 'Application Support', 'setlist-controller');
+    await mkdir(settings, { recursive: true });
+    if (picks !== undefined) await writeFile(join(settings, 'lights-picks.json'), picks(config));
+    const before = await snapshotFolder(settings);
+
+    const result = await run(['--lights', '--date', THREE_PICTURES, ...lightsPaths(workspace, config)], { HOME: home });
+
+    expect(await snapshotFolder(settings)).toEqual(before);
+    return { result, first, second: second!, config };
+  }
+
+  // The run wrote to `eos` as the ordinary run wrote to its one fake: the three titles on the song cues, each song cue
+  // and the cue after the last with the ordinary run's colours, one save, and the songs' lines; and sent `other`
+  // nothing, with no connection taken.
+  async function expectWrittenTo(eos: FakeEos, other: FakeEos | undefined, result: ScriptResult): Promise<void> {
+    const ordinaryEnd = await ordinary();
+    expect(result.stderr).toBe('');
+    expect(result.code).toBe(0);
+    expect(eos.cues()).toEqual(ordinaryEnd.eos.cues());
+    expect(eos.cues().map(({ label }) => label)).toEqual(['Walk-in', 'This Is Amazing Grace', 'Yes and Amen', 'I Speak Jesus', 'Closing', 'Meet and greet', 'Speaker', 'Walk-out']);
+    expect(eos.levels()).toEqual(ordinaryEnd.levels);
+    expect(eos.saves()).toBe(1);
+    expect(songLines(result.stdout)).toEqual(ordinaryEnd.songs);
+    if (other !== undefined) {
+      expect(other.accepted()).toBe(0);
+      expect(other.received).toEqual([]);
+      expect(other.saves()).toBe(0);
+    }
+  }
+
+  it.each([
+    { name: 'as kept', kept: 'Production Mac' },
+    { name: 'by the name rule, in another letter case and spacing', kept: ' production  MAC ' },
+  ])('labels, colours and saves on the second Mac only, with the flag on and its pick kept for the config $name', async ({ kept }) => {
+    const { result, first, second } = await pickedRun({ picks: pickOf(kept) });
+
+    await expectWrittenTo(second, first, result);
+  });
+
+  it.each([
+    { name: 'no store file', picks: undefined },
+    { name: 'a store that keeps a pick for another connections config only', picks: () => `${JSON.stringify({ picks: { '/Users/nick/elsewhere/connections-dev.json': 'Production Mac' } })}\n` },
+    { name: 'a stale pick, a name no Mac in "hosts" has', picks: pickOf('Old Mac') },
+    { name: 'a store that is not JSON', picks: () => '{ "picks": ' },
+  ])('labels, colours and saves on the first Mac only, and prints nothing more, with the flag on and $name', async ({ picks }) => {
+    const { result, first, second } = await pickedRun({ picks });
+
+    await expectWrittenTo(first, second, result);
+  });
+
+  it('names the Mac it wrote to and its address in the line before the saved show file, the picked one and with no pick the first', async () => {
+    const picked = await pickedRun({ picks: pickOf('Production Mac') });
+    expect(picked.result.code).toBe(0);
+    expect(picked.result.stdout.split('\n')).toHaveLength(6);
+    expect(picked.result.stdout.split('\n').slice(3)).toEqual([`Eos on Production Mac at 127.0.0.1:${picked.second.port} saved the show:`, picked.second.showPath(), '']);
+
+    const first = await pickedRun();
+    expect(first.result.code).toBe(0);
+    expect(first.result.stdout.split('\n').slice(3)).toEqual([`Eos on iMac at 127.0.0.1:${first.first.port} saved the show:`, first.first.showPath(), '']);
+  });
+
+  it('names the picked Mac in the one problem line when it does not answer, exit 1, and does not try the first', async () => {
+    const { result, first, second } = await pickedRun({ picks: pickOf('Production Mac'), refusing: 1 });
+
+    expect(problemLine(result)).toBe(`The lights step is not done: Eos on Production Mac at 127.0.0.1:${second.port} did not answer.`);
+    expect(result.code).toBe(1);
+    expect(result.stdout).toBe('');
+    expect(first.accepted()).toBe(0);
+    expect(first.received).toEqual([]);
+  });
+
+  // Every problem line that speaks of Eos names the picked Mac and its address in place of the bare word, as the epic's
+  // Implementation Decisions ask of the lights step's problem lines (setlist-controller#98).
+  const ANOTHER_SHOW = '/Users/nick/Documents/ETC/Another show.esf3d';
+  it.each([
+    {
+      name: 'another show is open on it',
+      prepare: (eos: FakeEos) => eos.setShowPath(ANOTHER_SHOW),
+      line: (mac: string) => `the show open in ${mac} is ${ANOTHER_SHOW}, not the weekly show file for 2026-11-15. Open the weekly show file, then run the lights step again.`,
+    },
+    {
+      name: 'its command line does not read LIVE',
+      prepare: (eos: FakeEos) => eos.setCommandLine('BLIND: Cue  1 / : Cue 1 / Back From First Wrap #'),
+      line: (mac: string) => `the command line in ${mac} does not read LIVE, it reads "BLIND: Cue  1 / : Cue 1 / Back From First Wrap #". Put Eos in Live, then run the lights step again.`,
+    },
+    {
+      name: 'it rejects the first command',
+      prepare: (eos: FakeEos) => eos.rejectCommands(),
+      line: (mac: string) => `${mac} rejected the command "Go_To_Cue 1 / 1 Time 0#", and its command line reads "LIVE: Cue   : Go To Cue 1 / 1 Time 0 - Error: Syntax Error".`,
+    },
+  ])('names the picked Mac and its address in the one problem line when $name, exit 1, and does not try the first', async ({ prepare, line }) => {
+    const { result, first, second } = await pickedRun({ picks: pickOf('Production Mac'), prepare: (eos, at) => (at === 1 ? prepare(eos) : undefined) });
+
+    expect(problemLine(result)).toBe(`The lights step is not done: ${line(`Eos on Production Mac at 127.0.0.1:${second.port}`)}`);
+    expect(result.code).toBe(1);
+    expect(second.saves()).toBe(0);
+    expect(first.accepted()).toBe(0);
+    expect(first.received).toEqual([]);
+  });
+
+  it('names the picked Mac and its address in the one problem line when the weekly show file was made just now, exit 1', async () => {
+    const { result, first, second } = await pickedRun({ picks: pickOf('Production Mac'), weekly: false });
+
+    expect(problemLine(result)).toBe(
+      `The lights step is not done: the weekly show file for 2026-11-15 was made just now, so it is not the show open in Eos on Production Mac at 127.0.0.1:${second.port}. Open it, then run the lights step again.`,
+    );
+    expect(result.code).toBe(1);
+    expect(first.accepted()).toBe(0);
+    expect(second.accepted()).toBe(0);
+  });
+
+  // A line about the cue list or a song's chain says whose open show it read, since the fix is in that Mac's show.
+  it.each([
+    {
+      name: 'its cue list has no cue labelled "Song 1"',
+      show: CHURCH_SHOW.map((cue) => (cue.number === '1' ? { ...cue, label: 'Opener' } : cue)),
+      line: 'cue list 1 has no cue labelled "Song 1" (song 1, This Is Amazing Grace).',
+    },
+    {
+      name: "a song's chain runs on into the next song's cue",
+      show: CHURCH_SHOW.map((cue) => (cue.number === '11' ? { ...cue, follow: 3000 } : cue)),
+      line: "the chain of cue 1/11 (song 2, Yes and Amen) runs on into cue 1/22, the cue of song 3, I Speak Jesus. A song's chain has to end before another song's cue.",
+    },
+    {
+      name: 'a song cue runs on by a link to a cue in another cue list',
+      show: CHURCH_SHOW.map((cue) => (cue.number === '22' ? { ...cue, follow: 3000, link: '99/1' } : cue)),
+      line: 'cue 1/22 (song 3, I Speak Jesus) runs on by a link to "99/1", which is no cue of cue list 1.',
+    },
+  ])('names the picked Mac and its address at the head of the one problem line when $name, exit 1, and writes nothing', async ({ show, line }) => {
+    const { result, first, second } = await pickedRun({ picks: pickOf('Production Mac'), prepare: (eos, at) => (at === 1 ? eos.setShow(show) : undefined) });
+
+    expect(problemLine(result)).toBe(`The lights step is not done: in the show open in Eos on Production Mac at 127.0.0.1:${second.port}, ${line}`);
+    expect(result.code).toBe(1);
+    expect(writes(second)).toEqual([]);
+    expect(second.saves()).toBe(0);
+    expect(first.accepted()).toBe(0);
+  });
+
+  it.each([
+    { name: 'no features block', features: null },
+    { name: 'the flag off', features: { release_lights_failover: false } },
+  ])('labels, colours and saves on the first Mac, names no Mac, and reads no pick, with $name and the second Mac kept', async ({ features }) => {
+    const { result, first, second } = await pickedRun({ features, picks: pickOf('Production Mac') });
+
+    await expectWrittenTo(first, second, result);
+    expect(result.stdout.split('\n')).toHaveLength(5);
+    expect(result.stdout).not.toContain('Eos on');
+  });
+
+  it('behaves as before with a "host" config, the flag on and a pick kept for it: writes to its Eos and names no Mac', async () => {
+    const { result, first } = await pickedRun({ macs: 'host', picks: pickOf('Production Mac') });
+
+    await expectWrittenTo(first, undefined, result);
+    expect(result.stdout.split('\n')).toHaveLength(5);
+    expect(result.stdout).not.toContain('Eos on');
+  });
+
+  it('says Eos at its address did not answer, word for word as before, with a "host" config, the flag on and a pick kept for it', async () => {
+    const { result, first } = await pickedRun({ macs: 'host', picks: pickOf('Production Mac'), refusing: 0 });
+
+    expect(problemLine(result)).toBe(`The lights step is not done: Eos at 127.0.0.1:${first.port} did not answer.`);
+    expect(result.code).toBe(1);
+    expect(result.stdout).toBe('');
   });
 });

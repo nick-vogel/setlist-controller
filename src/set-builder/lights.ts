@@ -1,6 +1,9 @@
+import { join } from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
+import { APP_SUPPORT } from '../server/app-support.ts';
 import { loadConnectionsConfig } from '../server/connections-config.ts';
-import { eosKind, readEosSection } from '../server/eos.ts';
+import { eosKind, readEosSection, type EosSettings } from '../server/eos.ts';
+import { LIGHTS_PICKS_FILE, lightsPicksStore, type LightsPicksLog } from '../server/lights-picks.ts';
 import { proPresenterKind } from '../server/propresenter.ts';
 import { nameKey, namesMatch } from '../shared/match-name.ts';
 import { songPresentation } from '../shared/song-presentation.ts';
@@ -33,6 +36,13 @@ import { makeWeeklyShow, newestWeeklyShow, noTemplateLine, weeklyShowLines } fro
 // leaves the show as the first did (setlist-controller#503, song-cues.ts). Everything that can stop the run comes
 // before the one file it may make, and every read of Eos and of ProPresenter before the first write to Eos. It never
 // sets an intensity, never sets a channel that is no colour channel, and fires no cue but by going to one.
+// Eos is the Mac the server's lights follow at start (setlist-controller#104, #105): with the release_lights_failover
+// flag on and two or more Macs in the eos section's "hosts", the Mac the producer picked last for the connections
+// config, kept in lights-picks.json in the settings folder, by the name rule, or the first Mac with no pick kept or one
+// no Mac has; otherwise the first Mac. The mode reads that store and never writes it. With the flag on and a Mac that
+// has a name, the summary names the Mac and its address in the line before the saved show file, each problem line
+// that speaks of Eos names it there in place of the bare word, "Eos on <name> at <host>:<port>", and a line about the
+// cue list or a song's chain starts "in the show open in Eos on <name> at <host>:<port>, ".
 
 // What a run of the mode gives the command to print: its lines for stdout, and its one problem line for stderr, with
 // exit 1, when the lights step is not done; or, when it is done, the titles it labelled the song cues with, as the built
@@ -43,7 +53,8 @@ export type LightsRun = { lines: string[]; problem: string } | { lines: string[]
 // connections config file, the Production one unless --dev or --connections-config names another, whose "eos" section
 // names Eos and whose "propresenter" section names ProPresenter, how long to wait for Eos, how long a request to
 // ProPresenter waits for its answer, how long the mode waits before it asks ProPresenter for a picture again, and, with
-// --playlist, the name of the playlist to take the songs' colours from.
+// --playlist, the name of the playlist to take the songs' colours from. The Mac the producer picked for the lights is
+// read from `lightsPicks`, by default the server's own store, lights-picks.json in the settings folder.
 export type LightsOptions = {
   date: string;
   outputRoot: string;
@@ -56,10 +67,17 @@ export type LightsOptions = {
   // When re-running lights after `build-set edit`, the previous set's song titles in order so
   // cues already labelled by an earlier `--lights` run can be matched and updated in place.
   previousTitles?: string[] | undefined;
+  lightsPicks?: string | undefined;
 };
 
-// Eos's address and the number of the cue list the song cues are in.
-type EosSection = EosAddress & { cueList: number };
+// Eos's address, the number of the cue list the song cues are in, and the name of the Mac it is on, the one the summary
+// and the problem lines name, or null to name none: with the release_lights_failover flag off, or a Mac with no name,
+// such as the "host" form's.
+type EosSection = EosAddress & { cueList: number; name: string | null };
+
+// The store's lines dropped: a missing store is the normal first run, and the mode's stdout and its one problem line
+// carry no server log line.
+const QUIET: LightsPicksLog = { info: () => {}, error: () => {} };
 
 const NOT_DONE = 'The lights step is not done:';
 // What a run says when it stops once a copy, a label or a colour is in the open show: the mode never saves a show it
@@ -74,7 +92,18 @@ const COLOUR_TOLERANCE = 0.01;
 // The two times that make a cue run on, in the order the mode takes them off a copy.
 const TIMES: EosTime[] = ['Follow', 'Hang'];
 
-export async function lightsStep({ date, outputRoot, showFolder, connectionsConfig, limits, proPresenterTimeoutMs, proPresenterAgainMs, playlist, previousTitles }: LightsOptions): Promise<LightsRun> {
+export async function lightsStep({
+  date,
+  outputRoot,
+  showFolder,
+  connectionsConfig,
+  limits,
+  proPresenterTimeoutMs,
+  proPresenterAgainMs,
+  playlist,
+  previousTitles,
+  lightsPicks = join(APP_SUPPORT, LIGHTS_PICKS_FILE),
+}: LightsOptions): Promise<LightsRun> {
   // A lights config that is missing or broken is the mode's one problem line, as it is the build's.
   let config: LightsConfig;
   try {
@@ -84,9 +113,13 @@ export async function lightsStep({ date, outputRoot, showFolder, connectionsConf
   }
   const set = await readBuiltSet(outputRoot, date);
   if (!set.ok) return { lines: [], problem: `${NOT_DONE} ${set.problem}` };
-  const devices = await connectionSections(connectionsConfig);
+  const devices = await connectionSections(connectionsConfig, lightsPicks);
   if ('problem' in devices) return { lines: [], problem: `${NOT_DONE} the connections config file ${connectionsConfig} ${devices.problem}` };
   const { eos, proPresenter: slides } = devices;
+  // Eos as a problem line names it: the Mac and its address when the lights follow a named Mac, else the bare word.
+  const eosNamed = eos.name === null ? 'Eos' : `Eos on ${eos.name} at ${eos.host}:${eos.port}`;
+  // A line about the cue list or a song's chain speaks of no Eos, so with a named Mac it starts with whose show it read.
+  const cuesIn = eos.name === null ? '' : `in the show open in ${eosNamed}, `;
   // The weekly show file for the date: the newest one in the show folder, or, with none, one made now as the build makes
   // it. One made now cannot be the show open in Eos, so the run ends there, with the file to open and no connection.
   let weekly: string;
@@ -95,7 +128,7 @@ export async function lightsStep({ date, outputRoot, showFolder, connectionsConf
     if (found === undefined) {
       const made = await makeWeeklyShow({ showFolder, config, date });
       if (made === undefined) return { lines: [], problem: noTemplateLine(showFolder, config.templateShowName) };
-      return { lines: weeklyShowLines(made), problem: `${NOT_DONE} the weekly show file for ${date} was made just now, so it is not the show open in Eos. Open it, then run the lights step again.` };
+      return { lines: weeklyShowLines(made), problem: `${NOT_DONE} the weekly show file for ${date} was made just now, so it is not the show open in ${eosNamed}. Open it, then run the lights step again.` };
     }
     weekly = found;
   } catch (error) {
@@ -107,8 +140,10 @@ export async function lightsStep({ date, outputRoot, showFolder, connectionsConf
   const progress = { written: false };
   try {
     connection = await connectEos(eos, limits);
-    return await writeSongCues(connection, proPresenter(slides, proPresenterTimeoutMs), {
+    const run = await writeSongCues(connection, proPresenter(slides, proPresenterTimeoutMs), {
       date,
+      eosNamed,
+      cuesIn,
       weekly,
       songs: set.songs,
       config,
@@ -119,11 +154,14 @@ export async function lightsStep({ date, outputRoot, showFolder, connectionsConf
       previousTitles,
       progress,
     });
+    // The Mac that saved the show, named in the line straight before the show file the save made.
+    if (run.problem !== undefined || eos.name === null) return run;
+    return { ...run, lines: [...run.lines.slice(0, -1), `Eos on ${eos.name} at ${eos.host}:${eos.port} saved the show:`, ...run.lines.slice(-1)] };
   } catch (error) {
     const stopped = (problem: string): LightsRun => ({ lines: [], problem: `${NOT_DONE} ${problem}${progress.written ? ` ${CHANGED}` : ''}` });
-    if (error instanceof EosSilent) return stopped(`Eos at ${eos.host}:${eos.port} did not answer.`);
-    if (error instanceof EosRejected) return stopped(`${error.message}.`);
-    if (error instanceof EosNotLive) return stopped(`${error.message}.${progress.written ? '' : ' Put Eos in Live, then run the lights step again.'}`);
+    if (error instanceof EosSilent) return stopped(eos.name === null ? `Eos at ${eos.host}:${eos.port} did not answer.` : `Eos on ${eos.name} at ${eos.host}:${eos.port} did not answer.`);
+    if (error instanceof EosRejected) return stopped(`${eosNamed} rejected the command "${error.command}", and its command line reads "${error.line}".`);
+    if (error instanceof EosNotLive) return stopped(`the command line in ${eosNamed} does not read LIVE, it reads "${error.line}".${progress.written ? '' : ' Put Eos in Live, then run the lights step again.'}`);
     if (error instanceof ProPresenterSilent) return stopped(`ProPresenter at ${slides.host}:${slides.port} did not answer.`);
     if (error instanceof ProPresenterRefused) return stopped(`ProPresenter at ${slides.host}:${slides.port} answered ${error.status} to GET ${error.path}.`);
     throw error;
@@ -139,12 +177,15 @@ export async function lightsStep({ date, outputRoot, showFolder, connectionsConf
 type SongColour = { hue: number; colour: EosColour; backgroundFile: string } | { why: string; backgroundFile?: string };
 
 // The mode's conversation with Eos and ProPresenter, once connected to Eos: the checks and the reads, which write
-// nothing, then the copies, the labels, the colours and the save.
+// nothing, then the copies, the labels, the colours and the save. Its problem lines name Eos as `eosNamed` does, and a
+// line about the cue list or a song's chain starts with `cuesIn`.
 async function writeSongCues(
   eos: Eos,
   slides: ProPresenter,
   {
     date,
+    eosNamed,
+    cuesIn,
     weekly,
     songs,
     config: { songCueLabel, colourChannels, saturation },
@@ -156,6 +197,8 @@ async function writeSongCues(
     progress,
   }: {
     date: string;
+    eosNamed: string;
+    cuesIn: string;
     weekly: string;
     songs: BuiltSong[];
     config: LightsConfig;
@@ -173,7 +216,7 @@ async function writeSongCues(
   if (open !== weekly) {
     return {
       lines: weeklyShowLines(weekly),
-      problem: `${NOT_DONE} the show open in Eos is ${open}, not the weekly show file for ${date}. Open the weekly show file, then run the lights step again.`,
+      problem: `${NOT_DONE} the show open in ${eosNamed} is ${open}, not the weekly show file for ${date}. Open the weekly show file, then run the lights step again.`,
     };
   }
   // The command line must read LIVE: a console left in Blind or in Patch is not one to label cues in or save from. It is
@@ -181,7 +224,7 @@ async function writeSongCues(
   const live = () => eos.commandLine().startsWith('LIVE');
   const notLive = (): LightsRun => ({
     lines: [],
-    problem: `${NOT_DONE} the command line in Eos does not read LIVE, it reads "${eos.commandLine()}". ${progress.written ? CHANGED : 'Put Eos in Live, then run the lights step again.'}`,
+    problem: `${NOT_DONE} the command line in ${eosNamed} does not read LIVE, it reads "${eos.commandLine()}". ${progress.written ? CHANGED : 'Put Eos in Live, then run the lights step again.'}`,
   });
   if (!live()) return notLive();
   // What is still left of a write that Eos gives no answer to, read until none is left or the time limit for an answer
@@ -201,7 +244,7 @@ async function writeSongCues(
   // none leaves the show as it was.
   const cues = await eos.cues(cueList);
   const found = findSongCues(cues, songs, { songCueLabel, cueList, previousTitles });
-  if ('problem' in found) return { lines: [], problem: `${NOT_DONE} ${found.problem}` };
+  if ('problem' in found) return { lines: [], problem: `${NOT_DONE} ${cuesIn}${found.problem}` };
   const { songCues: labels, restore, reset } = found;
   const copies = labels.flatMap(({ song, cue, copyOf }) => (copyOf === undefined ? [] : [{ song, cue, copyOf }]));
 
@@ -226,7 +269,7 @@ async function writeSongCues(
     for (const channel of colourChannels) {
       const { intensity, colour } = await eos.channel(channel);
       if (colour === undefined) {
-        return { lines: [], problem: `${NOT_DONE} channel ${channel} has no red, green and blue in Eos, so it is no colour light. Check colourChannels in config/lights.json.` };
+        return { lines: [], problem: `${NOT_DONE} channel ${channel} has no red, green and blue in ${eosNamed}, so it is no colour light. Check colourChannels in config/lights.json.` };
       }
       held.set(channel, { intensity, colour });
     }
@@ -270,7 +313,7 @@ async function writeSongCues(
     });
     if (notMade.length > 0) {
       const named = notMade.map(({ cue, copyOf }) => `cue ${cueList}/${cue}, the copy of cue ${cueList}/${copyOf.cue}`);
-      return { lines: [], problem: `${NOT_DONE} Eos did not make ${listed(named, 'and')}. ${CHANGED}` };
+      return { lines: [], problem: `${NOT_DONE} ${eosNamed} did not make ${listed(named, 'and')}. ${CHANGED}` };
     }
     // The follow and the hang each copy holds in that read of the cue list, the copies in set order.
     const timesOf = (cues: EosCue[]) =>
@@ -283,7 +326,7 @@ async function writeSongCues(
     const kept = takenOff.length === 0 ? [] : await leftOf(async () => timesOf(await eos.cues(cueList)));
     if (kept.length > 0) {
       const named = kept.map(({ cue, copyOf, time }) => `the ${time.toLowerCase()} of cue ${cueList}/${cue}, the copy of cue ${cueList}/${copyOf.cue}`);
-      return { lines: [], problem: `${NOT_DONE} Eos did not take off ${listed(named, 'and')}. ${CHANGED}` };
+      return { lines: [], problem: `${NOT_DONE} ${eosNamed} did not take off ${listed(named, 'and')}. ${CHANGED}` };
     }
   }
 
@@ -302,7 +345,7 @@ async function writeSongCues(
     ];
   });
   if (unlabelled.length > 0) {
-    return { lines: [], problem: `${NOT_DONE} Eos did not take the label of ${listed(unlabelled, 'and')}, so the show is not saved.${copies.length > 0 ? ` ${CHANGED}` : ''}` };
+    return { lines: [], problem: `${NOT_DONE} ${eosNamed} did not take the label of ${listed(unlabelled, 'and')}, so the show is not saved.${copies.length > 0 ? ` ${CHANGED}` : ''}` };
   }
 
   // The colours: the mode goes to the cue, sets each colour channel through the parameter address, and records those
@@ -338,7 +381,7 @@ async function writeSongCues(
   for (const { cue, colourOf } of recordings) {
     const not = await record(cue, colourOf);
     if (not.length > 0) {
-      return { lines: [], problem: `${NOT_DONE} Eos did not take the colour of ${not.length === 1 ? 'channel' : 'channels'} ${listed(not.map(String), 'and')} for cue ${cueList}/${cue}. ${CHANGED}` };
+      return { lines: [], problem: `${NOT_DONE} ${eosNamed} did not take the colour of ${not.length === 1 ? 'channel' : 'channels'} ${listed(not.map(String), 'and')} for cue ${cueList}/${cue}. ${CHANGED}` };
     }
   }
 
@@ -368,8 +411,8 @@ async function writeSongCues(
   });
   const lines = [...songLines, ...chainLines, ...copyLines, ...warnings];
   const unsaved = (why: string): LightsRun => ({ lines, problem: `${NOT_DONE} the song cues are labelled and coloured in the open show, but ${why}. Save the show by hand in ETCnomad.` });
-  if (!live()) return unsaved(`the command line in Eos no longer reads LIVE, it reads "${eos.commandLine()}", so the show is not saved`);
-  if (!(await eos.save())) return unsaved('Eos did not say it saved the show');
+  if (!live()) return unsaved(`the command line in ${eosNamed} no longer reads LIVE, it reads "${eos.commandLine()}", so the show is not saved`);
+  if (!(await eos.save())) return unsaved(`${eosNamed} did not say it saved the show`);
   return { lines: [...lines, await eos.showPath()], labelled: songs.map((song) => song.title) };
 }
 
@@ -465,28 +508,28 @@ function oneLine(error: unknown): string {
   return (error instanceof Error ? error.message : String(error)).replace(/\s*\n\s*/g, ' ');
 }
 
-// Eos's address and cue list, from the "eos" section of the connections config file as the server reads it (its first
-// Mac's address and port), and ProPresenter's address, from its "propresenter" section, or why the file does not give
+// Eos's address and cue list, from the "eos" section of the connections config file as the server reads it, and the
+// Mac it is on: with the release_lights_failover flag on and two or more Macs, the Mac kept for this config file in the
+// store at `picksPath`, by the name rule, or the first Mac with none kept or one no Mac has; otherwise the first Mac.
+// The store is read quietly and never written, and keyed by `path`, which the command has resolved, as the server keys
+// it by its own. ProPresenter's address, from its "propresenter" section, or why the file does not give
 // one of the two, Eos first, to follow the file's path in a problem line. The file is read by the server's own reader, with the server's own check of each section, so a section
 // the server takes is one the mode takes, and one it rejects is rejected here in the server's sentences. Building the
 // server's targets for the check opens no connection and reads no file: ProPresenter's state path is never used. The
 // file's other sections are no concern of the mode's: they come back as kinds this reader does not know, and are left
 // alone.
-async function connectionSections(path: string): Promise<{ eos: EosSection; proPresenter: ProPresenterAddress } | { problem: string }> {
+async function connectionSections(path: string, picksPath: string): Promise<{ eos: EosSection; proPresenter: ProPresenterAddress } | { problem: string }> {
   const lights = eosKind();
   const slides = proPresenterKind({ statePath: '' });
-  let eos: EosSection | undefined;
+  let lightsSection: { read: EosSettings; failover: boolean } | undefined;
   let proPresenter: ProPresenterAddress | undefined;
   const config = await loadConnectionsConfig(path, {
     eos: {
       label: lights.label,
-      create(section) {
-        const made = lights.create(section);
+      create(section, flags, place) {
+        const made = lights.create(section, flags, place);
         const read = readEosSection(section);
-        if ('target' in made && 'macs' in read) {
-          const [{ host, port }] = read.macs;
-          eos = { host, port, cueList: read.cueList };
-        }
+        if ('target' in made && 'macs' in read) lightsSection = { read, failover: flags?.read('release_lights_failover') ?? false };
         return made;
       },
     },
@@ -505,7 +548,18 @@ async function connectionSections(path: string): Promise<{ eos: EosSection; proP
     const section = config.targets.find((target) => target.kind === 'disabled' && target.name === name);
     return section?.kind === 'disabled' ? section.problems.join(' ') : `it has no "${name}" section under "targets".`;
   };
-  if (eos === undefined) return { problem: `names no Eos to connect to: ${why('eos')}` };
+  if (lightsSection === undefined) return { problem: `names no Eos to connect to: ${why('eos')}` };
   if (proPresenter === undefined) return { problem: `names no ProPresenter to connect to: ${why('propresenter')}` };
-  return { eos, proPresenter };
+  const {
+    read: { macs, cueList },
+    failover,
+  } = lightsSection;
+  let mac = macs[0];
+  if (failover && macs.length > 1) {
+    const store = lightsPicksStore(picksPath, QUIET);
+    await store.load();
+    const kept = store.get(path);
+    mac = macs.find(({ name }) => name !== null && kept !== null && namesMatch(name, kept)) ?? mac;
+  }
+  return { eos: { host: mac.host, port: mac.port, cueList, name: failover ? mac.name : null }, proPresenter };
 }

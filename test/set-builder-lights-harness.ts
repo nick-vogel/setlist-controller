@@ -37,7 +37,8 @@ import { runScript, type ScriptResult } from './package-script.ts';
 // tests share the sets built in it, and each takes a show folder of its own (stage).
 export let shared: Workspace;
 export let stages = 0;
-const fakes: { close(): Promise<void> }[] = [];
+// Every fake a test starts, closed after the test. A test that starts a fake of its own, not through fakeEos, adds it here.
+export const fakes: { close(): Promise<void> }[] = [];
 
 // The Sunday of the set of two songs, a week after DATE, the Sunday of the set of three.
 export const TWO_SONGS = '2026-10-25';
