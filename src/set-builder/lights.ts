@@ -40,8 +40,9 @@ import { makeWeeklyShow, newestWeeklyShow, noTemplateLine, weeklyShowLines } fro
 // flag on and two or more Macs in the eos section's "hosts", the Mac the producer picked last for the connections
 // config, kept in lights-picks.json in the settings folder, by the name rule, or the first Mac with no pick kept or one
 // no Mac has; otherwise the first Mac. The mode reads that store and never writes it. With the flag on and a Mac that
-// has a name, the summary names the Mac and its address in the line before the saved show file, and each problem line
-// that speaks of Eos names it there in place of the bare word, "Eos on <name> at <host>:<port>".
+// has a name, the summary names the Mac and its address in the line before the saved show file, each problem line
+// that speaks of Eos names it there in place of the bare word, "Eos on <name> at <host>:<port>", and a line about the
+// cue list or a song's chain starts "in the show open in Eos on <name> at <host>:<port>, ".
 
 // What a run of the mode gives the command to print: its lines for stdout, and its one problem line for stderr, with
 // exit 1, when the lights step is not done; or, when it is done, the titles it labelled the song cues with, as the built
@@ -117,6 +118,8 @@ export async function lightsStep({
   const { eos, proPresenter: slides } = devices;
   // Eos as a problem line names it: the Mac and its address when the lights follow a named Mac, else the bare word.
   const eosNamed = eos.name === null ? 'Eos' : `Eos on ${eos.name} at ${eos.host}:${eos.port}`;
+  // A line about the cue list or a song's chain speaks of no Eos, so with a named Mac it starts with whose show it read.
+  const cuesIn = eos.name === null ? '' : `in the show open in ${eosNamed}, `;
   // The weekly show file for the date: the newest one in the show folder, or, with none, one made now as the build makes
   // it. One made now cannot be the show open in Eos, so the run ends there, with the file to open and no connection.
   let weekly: string;
@@ -140,6 +143,7 @@ export async function lightsStep({
     const run = await writeSongCues(connection, proPresenter(slides, proPresenterTimeoutMs), {
       date,
       eosNamed,
+      cuesIn,
       weekly,
       songs: set.songs,
       config,
@@ -173,13 +177,15 @@ export async function lightsStep({
 type SongColour = { hue: number; colour: EosColour; backgroundFile: string } | { why: string; backgroundFile?: string };
 
 // The mode's conversation with Eos and ProPresenter, once connected to Eos: the checks and the reads, which write
-// nothing, then the copies, the labels, the colours and the save. Its problem lines name Eos as `eosNamed` does.
+// nothing, then the copies, the labels, the colours and the save. Its problem lines name Eos as `eosNamed` does, and a
+// line about the cue list or a song's chain starts with `cuesIn`.
 async function writeSongCues(
   eos: Eos,
   slides: ProPresenter,
   {
     date,
     eosNamed,
+    cuesIn,
     weekly,
     songs,
     config: { songCueLabel, colourChannels, saturation },
@@ -192,6 +198,7 @@ async function writeSongCues(
   }: {
     date: string;
     eosNamed: string;
+    cuesIn: string;
     weekly: string;
     songs: BuiltSong[];
     config: LightsConfig;
@@ -237,7 +244,7 @@ async function writeSongCues(
   // none leaves the show as it was.
   const cues = await eos.cues(cueList);
   const found = findSongCues(cues, songs, { songCueLabel, cueList, previousTitles });
-  if ('problem' in found) return { lines: [], problem: `${NOT_DONE} ${found.problem}` };
+  if ('problem' in found) return { lines: [], problem: `${NOT_DONE} ${cuesIn}${found.problem}` };
   const { songCues: labels, restore, reset } = found;
   const copies = labels.flatMap(({ song, cue, copyOf }) => (copyOf === undefined ? [] : [{ song, cue, copyOf }]));
 

@@ -2678,6 +2678,33 @@ describe('pnpm build-set --lights, the Mac the producer picked', { timeout: 60_0
     expect(second.accepted()).toBe(0);
   });
 
+  // A line about the cue list or a song's chain says whose open show it read, since the fix is in that Mac's show.
+  it.each([
+    {
+      name: 'its cue list has no cue labelled "Song 1"',
+      show: CHURCH_SHOW.map((cue) => (cue.number === '1' ? { ...cue, label: 'Opener' } : cue)),
+      line: 'cue list 1 has no cue labelled "Song 1" (song 1, This Is Amazing Grace).',
+    },
+    {
+      name: "a song's chain runs on into the next song's cue",
+      show: CHURCH_SHOW.map((cue) => (cue.number === '11' ? { ...cue, follow: 3000 } : cue)),
+      line: "the chain of cue 1/11 (song 2, Yes and Amen) runs on into cue 1/22, the cue of song 3, I Speak Jesus. A song's chain has to end before another song's cue.",
+    },
+    {
+      name: 'a song cue runs on by a link to a cue in another cue list',
+      show: CHURCH_SHOW.map((cue) => (cue.number === '22' ? { ...cue, follow: 3000, link: '99/1' } : cue)),
+      line: 'cue 1/22 (song 3, I Speak Jesus) runs on by a link to "99/1", which is no cue of cue list 1.',
+    },
+  ])('names the picked Mac and its address at the head of the one problem line when $name, exit 1, and writes nothing', async ({ show, line }) => {
+    const { result, first, second } = await pickedRun({ picks: pickOf('Production Mac'), prepare: (eos, at) => (at === 1 ? eos.setShow(show) : undefined) });
+
+    expect(problemLine(result)).toBe(`The lights step is not done: in the show open in Eos on Production Mac at 127.0.0.1:${second.port}, ${line}`);
+    expect(result.code).toBe(1);
+    expect(writes(second)).toEqual([]);
+    expect(second.saves()).toBe(0);
+    expect(first.accepted()).toBe(0);
+  });
+
   it.each([
     { name: 'no features block', features: null },
     { name: 'the flag off', features: { release_lights_failover: false } },
