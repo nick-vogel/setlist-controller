@@ -1,0 +1,13 @@
+diff --git a/src/server/playback-controller.ts b/src/server/playback-controller.ts
+index fd2da5d..1d6afdc 100644
+--- a/src/server/playback-controller.ts
++++ b/src/server/playback-controller.ts
+@@ -487,7 +487,7 @@ export function startPlaybackController(
+       }
+       const address = { song: target.song, section: target.section };
+       if (cueJump(address, section)) return true;
+-      const parks = across && !playing && !stopWait && !startSent && !countIn;
++      const parks = across && !stopWait && !startSent && !countIn;
+       const landings = parked?.landings ?? [];
+       jumpTo(address, section);
+       if (parks) parked = { beat: section.time, start: section.time, landings: [...landings, section.time] };
