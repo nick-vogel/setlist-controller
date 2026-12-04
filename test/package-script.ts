@@ -2,10 +2,11 @@ import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
-// Starts a package.json script with node itself, as pnpm runs it, since pnpm adds a few tenths of a second to each start
-// (setlist-controller#227). pnpm runs a script from the repository root and gives it the two variables the commands read
-// a relative path by: npm_lifecycle_event, the script's name, and INIT_CWD, the folder it was run in. Its own output is
-// what `pnpm --silent` leaves, nothing. test/package-script.test.ts holds this to pnpm.
+// Starts a package.json script with node itself, as pnpm runs it, since pnpm adds about 0.2 s to each start (0.36 s
+// against 0.13 s for node on a 14-CPU Mac, setlist-controller#227). pnpm runs a script from the repository root and
+// gives it the two variables the commands read a relative path by: npm_lifecycle_event, the script's name, and
+// INIT_CWD, the folder it was run in. Its own output is what `pnpm --silent` leaves, nothing.
+// test/package-script.test.ts holds this to pnpm.
 
 export type ScriptResult = { code: number | null; stdout: string; stderr: string };
 

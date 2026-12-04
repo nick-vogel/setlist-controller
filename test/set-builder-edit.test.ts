@@ -1,4 +1,4 @@
-import { spawn, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { chmod, cp, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -49,7 +49,7 @@ import {
   writeConnectionsConfig,
   type Workspace,
 } from './set-builder-harness.ts';
-import { outputOf, runScript, type ScriptResult } from './package-script.ts';
+import { runScript, type ScriptResult } from './package-script.ts';
 
 const fakes: { close(): Promise<void> }[] = [];
 let rig: Rig | undefined;
@@ -62,7 +62,7 @@ afterEach(async () => {
 });
 
 function run(args: string[], env: NodeJS.ProcessEnv = {}): Promise<ScriptResult> {
-  return outputOf(spawn(process.execPath, ['src/set-builder/main.ts', ...args], { cwd: REPO_ROOT, env: { ...process.env, ...env } }));
+  return runScript('build-set', args, { env });
 }
 
 const buildPaths = (workspace: Workspace) => [

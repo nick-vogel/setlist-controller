@@ -4,9 +4,9 @@ import { describe, expect, it } from 'vitest';
 import { outputOf, runScript, scriptEntry } from './package-script.ts';
 import { REPO_ROOT } from './set-builder-harness.ts';
 
-// The tests start a package.json script with node, as pnpm would run it, since pnpm adds a few tenths of a second to each
-// start (setlist-controller#227). These hold that start to what pnpm itself does, from a folder other than the root, where
-// a relative path is read from the folder the command was run in.
+// The tests start a package.json script with node, as pnpm would run it, since pnpm adds about 0.2 s to each start
+// (test/package-script.ts). These hold that start to what pnpm itself does, from a folder other than the root, where a
+// relative path is read from the folder the command was run in.
 
 describe('runScript', () => {
   const from = join(REPO_ROOT, 'test');

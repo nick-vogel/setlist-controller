@@ -1,4 +1,3 @@
-import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { readFile, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -14,6 +13,7 @@ import type { SetCharts, SetManifest } from '../src/shared/set-manifest.ts';
 import type { Snapshot } from '../src/shared/snapshot.ts';
 import { CHURCH_SHOW, startFakeEos } from './fake-eos.ts';
 import { startFakeProPresenter } from './fake-propresenter.ts';
+import { runScript, type ScriptResult } from './package-script.ts';
 import { loaded, readSetup, startRig, type Rig } from './harness.ts';
 import {
   addPad,
@@ -36,7 +36,6 @@ import {
   readSetXml,
   readStemMap,
   removeWorkspaces,
-  REPO_ROOT,
   setPath,
   snapshotFolder,
   STEM_MAP_PATH,
@@ -62,19 +61,8 @@ afterEach(async () => {
   await removeWorkspaces();
 });
 
-function run(args: string[], env: NodeJS.ProcessEnv = {}): Promise<{ code: number | null; stdout: string; stderr: string }> {
-  return output(spawn(process.execPath, ['src/set-builder/main.ts', ...args], { cwd: REPO_ROOT, env: { ...process.env, ...env } }));
-}
-
-function output(child: ChildProcessWithoutNullStreams): Promise<{ code: number | null; stdout: string; stderr: string }> {
-  return new Promise((resolve, reject) => {
-    let stdout = '';
-    let stderr = '';
-    child.stdout.on('data', (chunk) => (stdout += chunk));
-    child.stderr.on('data', (chunk) => (stderr += chunk));
-    child.on('error', reject);
-    child.on('close', (code) => resolve({ code, stdout, stderr }));
-  });
+function run(args: string[], env: NodeJS.ProcessEnv = {}): Promise<ScriptResult> {
+  return runScript('build-set', args, { env });
 }
 
 const buildPaths = (workspace: Workspace) => [

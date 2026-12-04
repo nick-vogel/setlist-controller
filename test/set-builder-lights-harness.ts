@@ -197,14 +197,13 @@ export function expectColour(held: FakeEosLevels | undefined, colour: number[], 
 }
 
 // The one line a run with a problem prints on stderr, with no stack.
-export function problemLine(result: Result): string {
+export function problemLine(result: ScriptResult): string {
   expect(result.stderr).not.toMatch(/^\s+at /m);
   const lines = result.stderr.trimEnd().split('\n');
   expect(lines, result.stderr).toHaveLength(1);
   return lines[0] ?? '';
 }
 
-export type Result = ScriptResult;
 
 // The command as pnpm runs the package.json script (test/package-script.ts). `env` is added to its environment. HOME is
 // the workspace, so a default the command took from the home folder would be a path in the workspace too.
@@ -213,7 +212,7 @@ export type Result = ScriptResult;
 // once.
 // PROPRESENTER_AGAIN_MS is 0: the mode waits a second before it asks ProPresenter for a picture again, and the fake
 // gives the next answer at once.
-export function run(args: string[], env: NodeJS.ProcessEnv = {}): Promise<Result> {
+export function run(args: string[], env: NodeJS.ProcessEnv = {}): Promise<ScriptResult> {
   return runScript('build-set', args, { env: { HOME: shared.dir, EOS_SETTLE_MS: '0', EOS_KEY_GAP_MS: '0', PROPRESENTER_AGAIN_MS: '0', ...env } });
 }
 
@@ -255,7 +254,7 @@ export async function titlesInSet(date: string, workspace = shared): Promise<str
 }
 
 // What a run of the mode leaves that a test compares with another run's: the levels of every cue, and the songs' lines.
-type End = { levels: ReturnType<FakeEos['levels']>; songs: SongLine[]; result: Result; eos: FakeEos; workspace: Workspace; weekly: string; before: ReturnType<FakeEos['levels']> };
+type End = { levels: ReturnType<FakeEos['levels']>; songs: SongLine[]; result: ScriptResult; eos: FakeEos; workspace: Workspace; weekly: string; before: ReturnType<FakeEos['levels']> };
 
 // The set of three songs with pictures, run on the church show with the template's levels, or with the levels given.
 export async function threePictures(prepare: (fakes: { eos: FakeEos; pro: FakeProPresenter }) => void = () => {}, template = TEMPLATE_LEVELS): Promise<End> {
@@ -295,7 +294,7 @@ export const stateOf = (eos: FakeEos) => ({ cues: eos.cues(), levels: eos.levels
 // A second run of the mode on the show the first run wrote and saved. The fake Eos saves no file, it only changes its
 // show path, so the test writes the file Eos's own save would have made, which the second run then finds as the newest
 // weekly show file, the one open in Eos.
-export async function secondRun(eos: FakeEos, lights: () => Promise<Result>): Promise<Result> {
+export async function secondRun(eos: FakeEos, lights: () => Promise<ScriptResult>): Promise<ScriptResult> {
   await writeFile(eos.showPath()!, showBytes('the weekly show file as Eos saved it'));
   return lights();
 }

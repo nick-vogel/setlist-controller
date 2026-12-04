@@ -12,7 +12,6 @@ import {
   FRONT,
   ordinary,
   problemLine,
-  type Result,
   run,
   SIX,
   songLines,
@@ -27,7 +26,7 @@ import {
   withShowOpen,
   writes,
 } from './set-builder-lights-harness.ts';
-import { outputOf } from './package-script.ts';
+import { outputOf, type ScriptResult } from './package-script.ts';
 
 // The lights mode of the set builder, `pnpm build-set --lights` (test/set-builder-lights-harness.ts): the colour
 // channels and saturation, a ProPresenter that does not answer, the songs' pictures and playlists, and a show that is
@@ -496,7 +495,7 @@ describe('pnpm build-set --lights, a playlist the mode cannot choose', { timeout
     };
   }
   // The run ended as an ordinary run of the set of three does.
-  async function expectOrdinary(result: Result, eos: FakeEos) {
+  async function expectOrdinary(result: ScriptResult, eos: FakeEos) {
     const usual = await ordinary();
     expect(result.stderr).toBe('');
     expect(result.code).toBe(0);
