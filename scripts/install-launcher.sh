@@ -3,7 +3,8 @@
 # folder, the server's two launchd job definitions beside it, one for each choice of connections, and the applet in
 # ~/Applications that asks which connections to use when it opens, loads the matching job, and removes it when it quits.
 # It copies the stage config from the repository's config folder beside them, after pnpm check:config passes
-# (install-config.sh).
+# (install-config.sh). It writes the leader secret, the producer secret and the Planning Center token file from the
+# maintainer's SOPS file when there is one, and skips them with one line when there is none (install-secrets.sh).
 # The Production job and the applet run the release at releases/current, never the checkout, so a change reaches the
 # stage only through a new install from main; the Dev job runs the checkout. It never starts the server, and login never
 # loads either job. Run it from the main checkout, never a linked git worktree, with the app quit. Run it again after a
@@ -78,6 +79,10 @@ if [[ ! -d "$RELEASE" ]]; then
   mv "$RELEASE_BUILD" "$RELEASE"
   RELEASE_BUILD=""
 fi
+
+# After every refusal and the build, and before the stop, so a failed step leaves the server and releases/current as
+# they were. It checks every value before it writes any file.
+"$REPO_ROOT/scripts/install-secrets.sh"
 
 # The next open of the app loads a new definition.
 stop_job || true

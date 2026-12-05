@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { appletSource, CANCEL_BUTTON, DEV_BUTTON, KEEP_RUNNING_BUTTON, PRODUCTION_BUTTON, STOP_BUTTON } from '../src/install/applet.ts';
 import { SERVER_JOB_LABEL, serverErrorLogPath, serverJob, serverJobPath, type ServerJob } from '../src/install/server-job.ts';
 import { fakeRig, REPO_ROOT, type FakeRig } from './fake-launchctl.ts';
+import { fakeSops } from './fake-sops.ts';
 
 const HOME = '/Users/operator';
 const NODE = '/opt/homebrew/bin/node';
@@ -116,7 +117,7 @@ describe.skipIf(process.platform !== 'darwin')('the install and uninstall script
 
   type Scratch = Awaited<ReturnType<typeof scratchCheckout>>;
   // Every file the scripts run.
-  const SCRIPT_FILES = ['scripts/install-launcher.sh', 'scripts/install-config.sh', 'scripts/uninstall-launcher.sh', 'scripts/launcher-common.sh', 'src/install', 'src/launcher', 'src/check-config', 'src/server', 'src/shared', 'config'];
+  const SCRIPT_FILES = ['scripts/install-launcher.sh', 'scripts/install-config.sh', 'scripts/install-secrets.sh', 'scripts/uninstall-launcher.sh', 'scripts/launcher-common.sh', 'src/install', 'src/launcher', 'src/check-config', 'src/server', 'src/shared', 'src/set-builder', 'config'];
 
   async function copyScriptFiles(to: string) {
     for (const file of SCRIPT_FILES) {
@@ -418,6 +419,46 @@ describe.skipIf(process.platform !== 'darwin')('the install and uninstall script
 
     expect(existsSync(join(settings(rig.home), 'connections.json'))).toBe(false);
     expect(readFileSync(join(settings(rig.home), 'connections-dev.json'), 'utf8')).toBe(readFileSync(join(REPO_ROOT, 'config/connections-dev.json'), 'utf8'));
+  });
+
+  // The secrets step with a SOPS file under SOPS_ENV_DIR and the fake sops first on PATH, which exports the file's lines.
+  async function withSopsFile(rig: FakeRig, scratch: Scratch, text: string) {
+    const sops = await fakeSops(dirname(rig.home));
+    const envs = join(dirname(rig.home), 'envs');
+    await mkdir(join(envs, 'setlist-controller'), { recursive: true });
+    await writeFile(join(envs, 'setlist-controller/local.env'), text);
+    scratch.env = { ...scratch.env, ...sops.env, PATH: `${sops.bin}:${scratch.env.PATH ?? ''}`, SOPS_ENV_DIR: envs };
+  }
+  const SOPS_TEXT = 'LEADER_SECRET=0f1e2d3c4b5a69788796a5b4c3d2e1f0\nPRODUCER_SECRET=a1b2c3d4e5f60718293a4b5c6d7e8f90\nPCO_CLIENT_ID=client-id-5e7a9c\nPCO_SECRET=pco-secret-3b8d1f\n';
+
+  it('writes the leader and producer secrets and the token file from the SOPS file through its secrets step', async ({ onTestFinished }) => {
+    const rig = await fakeRig(onTestFinished, 'install-launcher');
+    const scratch = await scratchCheckout(rig);
+    await withSopsFile(rig, scratch, SOPS_TEXT);
+
+    await run(scratch, 'scripts/install-launcher.sh', rig);
+
+    expect(readFileSync(join(settings(rig.home), 'leader-secret'), 'utf8')).toBe('0f1e2d3c4b5a69788796a5b4c3d2e1f0\n');
+    expect(readFileSync(join(settings(rig.home), 'producer-secret'), 'utf8')).toBe('a1b2c3d4e5f60718293a4b5c6d7e8f90\n');
+    expect(readFileSync(join(rig.home, '.config/setlist-controller/pco.env'), 'utf8')).toBe('PCO_CLIENT_ID=client-id-5e7a9c\nPCO_SECRET=pco-secret-3b8d1f\n');
+  });
+
+  it('leaves current, the running server and the secrets as they were when the secrets step fails after the build', async ({ onTestFinished }) => {
+    const rig = await fakeRig(onTestFinished, 'install-launcher');
+    const { scratch, before } = await installedAndRunning(rig);
+    await scratch.commit();
+    await withSopsFile(rig, scratch, SOPS_TEXT.replace('PRODUCER_SECRET=a1b2', 'PRODUCER_SECRET=A1B2'));
+
+    const result = await failedRun(scratch, rig);
+
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain('PRODUCER_SECRET is not 32 lowercase hex characters.');
+    // The build ran, and no stop of the running server.
+    expect(result.recorded).toEqual(['pnpm install --frozen-lockfile', 'pnpm build']);
+    expect(currentRelease(rig.home)).toBe(scratch.first);
+    expect(readFileSync(jobFile(rig.home, 'production'), 'utf8')).toBe(before.production);
+    expect(existsSync(rig.loaded)).toBe(true);
+    expect(existsSync(join(settings(rig.home), 'leader-secret'))).toBe(false);
   });
 
   it("installs the repository's three config files with the release", async ({ onTestFinished }) => {

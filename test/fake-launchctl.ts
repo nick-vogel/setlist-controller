@@ -81,6 +81,10 @@ export async function fakeRig(onTestFinished: TestContext['onTestFinished'], nam
   await writeFile(record, '');
   const env: NodeJS.ProcessEnv = { ...process.env, HOME: home, PATH: `${bin}:${process.env.PATH ?? ''}`, FAKE_RECORD: record, FAKE_LOADED: loaded };
   delete env.SETLIST_NODE;
+  // So no command finds the real secrets repo, and the install's secrets step never runs the real sops, or the token file
+  // another PCO_ENV names.
+  delete env.SOPS_ENV_DIR;
+  delete env.PCO_ENV;
   return {
     home,
     loaded,

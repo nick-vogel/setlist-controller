@@ -55,7 +55,16 @@ The setup screen at `http://localhost:8080/setup` on the laptop shows the QR cod
 
 The leader page's URL ends in a secret, such as `http://192.0.2.20:8080/leader/3f9c...`, so only a device given that URL can control Live. A phone that types `/leader` alone gets the view-only page. The server makes the secret on its first start and keeps it in `~/Library/Application Support/setlist-controller/leader-secret`, beside the pedal config, so it stays the same across restarts and updates. Each playback Mac makes its own secret, so on a new install, bookmark the leader page on the iPad from the setup screen's leader QR code; an old bookmark from another install does not work.
 
-To change the secret, such as when a device that should no longer control Live has the URL, delete the file and restart the server:
+On the maintainer's Mac, the install script writes both secrets from one SOPS file, `setlist-controller/local.env` in the private secrets repo, cloned at `~/.config/sops/envs` (or wherever `SOPS_ENV_DIR` names), along with the Planning Center token file (section 8). So a new or replaced Mac gets the same two secrets at its first install, and the old bookmarks keep working. To change a secret there, such as when a device that should no longer control Live has the URL, put a new value in `LEADER_SECRET` or `PRODUCER_SECRET`, 32 lowercase hex characters such as `openssl rand -hex 16` prints, then commit, push, and run the install script (section 4):
+
+```sh
+cd ~/.config/sops/envs
+sops edit setlist-controller/local.env
+```
+
+The install stops the server, so the app's next open starts it with the new secret. Where the SOPS file exists, a secret changed by hand, as below, is replaced at the next install.
+
+In a clone with no secrets repo, the server's own secret is the one in use. To change it, delete the file and restart the server:
 
 ```sh
 rm ~/Library/Application\ Support/setlist-controller/leader-secret
@@ -67,7 +76,7 @@ Every old leader bookmark then stops working: its page stays on "Connecting to t
 
 The producer page's URL ends in its own secret, such as `http://192.0.2.20:8080/producer/7a1e...`. It guards the producer page, which has every leader control plus the Connections panel that arms, disarms and fires the connection targets. A device that types `/producer` alone gets the view-only page. The server makes this secret on its first start too, and keeps it in `~/Library/Application Support/setlist-controller/producer-secret`, beside `leader-secret`. The two secrets are independent, so the leader URL never opens the producer page and the producer URL never opens the leader page. On a new install, bookmark the producer page on the producer's iPad from the setup screen's producer QR code.
 
-To change the producer secret, delete its file and restart the server:
+To change the producer secret with the SOPS file, put a new value in `PRODUCER_SECRET` as for the leader secret, commit, push, and install. In a clone with no secrets repo, delete its file and restart the server:
 
 ```sh
 rm ~/Library/Application\ Support/setlist-controller/producer-secret
@@ -91,6 +100,8 @@ The script installs a release: a copy of the checkout's current commit, built on
 
 The script installs the stage config too. `connections-production.json`, `connections-dev.json` and `pedal.json` live in the repository's `config` folder, and the script copies each one to `~/Library/Application Support/setlist-controller`, replacing the file there, once it has stopped the server. It prints one line for each file whose content changed, and none for a file that did not. So a change to the config is an edit in the repository, merged to `main` through a pull request, and then an install. A hand edit of an installed file is replaced at the next install.
 
+The script installs the secrets too, when the maintainer's SOPS file exists: `setlist-controller/local.env` under `SOPS_ENV_DIR`, or under `~/.config/sops/envs`, the secrets repo's clone, when `SOPS_ENV_DIR` is unset. It holds four names, `LEADER_SECRET`, `PRODUCER_SECRET`, `PCO_CLIENT_ID` and `PCO_SECRET`. The script runs `sops exec-env` on the file, which decrypts it into the environment of one fixed command, and that command writes the leader and producer secrets to `~/Library/Application Support/setlist-controller` (section 3) and the Planning Center token file to `~/.config/setlist-controller/pco.env` (section 8), each readable by you alone. It prints one line for each of the three files, saying whether it changed, and never a value. A file that already holds its value, readable by you alone, is left as it is. With no SOPS file, as in a contributor's clone, the script prints one line that says so, writes no secret, and the server makes its own secrets as before.
+
 The releases live in `~/Library/Application Support/setlist-controller/releases`, one folder per commit, named for the commit's full sha. `releases/current` is a link to the release in use. The Production job runs the server from `releases/current`, and the app runs its start and stop from there too. Nothing the stage runs comes from the checkout, so a `git pull`, a branch switch or a `pnpm build` in the checkout changes nothing the stage runs, even on a restart after a crash in the middle of a service. A change reaches the stage only through a new install from `main`.
 
 The Dev job runs the server from the checkout, as it did before, since it is for work away from the stage. It runs the dependencies and the web app the checkout last installed and built, so run `pnpm install` and `pnpm build` in the checkout before you open the app with Dev. `pnpm build-set`, `pnpm dev`, `pnpm dev:server` and the tests run from the checkout too.
@@ -101,6 +112,11 @@ The script refuses, and changes nothing, in four cases:
 - The checkout has changes: an edited file, or a new one that is not committed. It lists them. The release is the commit alone, so commit the changes through a pull request to `main`, or remove them, and run the script again.
 - It cannot fetch `origin`, so it cannot tell whether the commit is on `main`. Connect to the internet and run the script again.
 - The checkout's commit is not on `origin/main` after the fetch, such as a branch's commit, or one not pushed. Check out `main`, pull, and run the script again.
+
+The secrets step can stop the script too, after the build and before it stops the server, so the running server and `releases/current` stay as they were and no secret is written. It checks all four values before it writes any file:
+
+- A name is missing from the SOPS file or empty, or `LEADER_SECRET` or `PRODUCER_SECRET` is not 32 lowercase hex characters, or a token value holds a character the token file cannot keep. It names the name, never the value. Fix it with `sops edit`, commit, push, and run the script again.
+- The SOPS file exists but `sops` is not on `PATH`. Install `sops`, and run the script again.
 
 Otherwise it copies the commit's files (`git archive`) to a new folder inside `releases`, then runs `pnpm install --frozen-lockfile` and `pnpm build` there. The server serves the web app from the release's own `dist/web`. Only a build that finishes becomes `releases/<sha>`. If the build fails, the script prints the build's error and stops, and `releases/current` and the running server stay as they were. A release that already exists for the commit is used again, with no new build. The script then stops the server, if it runs, and moves `releases/current` to the release in one step, so the link always names a whole release.
 
@@ -391,7 +407,24 @@ The server reads the slide timing file with the set and the presentations, and a
 
 ## 8. The Planning Center token file
 
-`pnpm build-set --plan` reads the week's plan from Planning Center with a personal access token, kept in a file only you can read. Make it once.
+`pnpm build-set --plan` reads the week's plan from Planning Center with a personal access token, kept in a file only you can read, `~/.config/setlist-controller/pco.env`.
+
+On the maintainer's Mac, the install script writes this file from the SOPS file in the secrets repo, `setlist-controller/local.env`, with its `PCO_CLIENT_ID` and `PCO_SECRET` (section 4). To change the token there, make a new one in Planning Center (step 1 below), put its two values in the SOPS file, commit, push, and run the install script:
+
+```sh
+cd ~/.config/sops/envs
+sops edit setlist-controller/local.env
+```
+
+Where the SOPS file exists, a token file changed by hand is replaced at the next install. To move the secrets this Mac holds today into a new SOPS file once, with no value typed or shown, run this from the repository:
+
+```sh
+pnpm secrets:seed
+```
+
+It reads the leader and producer secrets and this token file, and pipes the four values to `sops encrypt`, which writes `setlist-controller/local.env` in the secrets repo. It refuses when that file exists already, and when a secret or a token value is missing or one the install would refuse. Commit the new file in the secrets repo, push, and run the install script.
+
+In a clone with no secrets repo, make the token file by hand, once:
 
 1. Sign in to Planning Center with the account that can see the Sunday plan in Services, and open your developer account at https://api.planningcenteronline.com/personal_access_tokens. Create a new personal access token there. Planning Center shows it as two values, an application ID and a secret. The token works as your own account, so never share it or post it anywhere (Planning Center's [authentication docs](https://api.planningcenteronline.com/docs/overview/authentication)).
 2. Create the folder and the file, and open the file in TextEdit:
