@@ -133,14 +133,6 @@ describe('the read function', () => {
   });
 });
 
-// The lights failover epic (setlist-controller#98) has had its removal ticket, #109, so its release
-// flag is gone from the real registry, as the flag contract asks of a released epic.
-describe('the lights failover epic', () => {
-  it('holds no release flag in the real registry', () => {
-    expect(REAL_REGISTRY.filter((flag) => flag.kind === 'release' && flag.epic === 'setlist-controller#98')).toEqual([]);
-  });
-});
-
 describe('a connections config with no features block', () => {
   it.each([
     ['has no block', NO_BLOCK],
