@@ -33,11 +33,10 @@ import type { Target, TargetReport } from './target.ts';
 // form is a list of one Mac with no name. The lights follow the first Mac. Each of these disables
 // the lights alone: an empty "hosts" list, an entry with no name or no host, two entries whose names
 // match by the shared name rule, a port out of range, and a section with both "host" and "hosts".
-// With the release_lights_failover flag on, the row names the Mac the lights follow, as its first
-// line, and each problem line names it by name and address; with the flag off, or a Mac with no
-// name, nothing names it.
+// When the Mac the lights follow has a name, the row names it, as its first line, and each problem
+// line names it by name and address; the "host" form's one Mac has no name, so nothing names it.
 //
-// With the flag on and two or more Macs, the row offers the Macs as a pick, labelled "Mac", each
+// With two or more Macs, the row offers the Macs as a pick, labelled "Mac", each
 // choice a Mac's name, the one followed picked, and the pick does not depend on the set, so the
 // producer can make it offline and with no set known. Each choice carries the question the page asks
 // before it sends it, which names the Mac and asks the producer to move the Gadget II and open the
@@ -48,16 +47,16 @@ import type { Target, TargetReport } from './target.ts';
 // same connect, ping and reconnect, and they report the move, which pauses them, naming the Mac,
 // until the producer arms them, so nothing fires on a show nobody has checked. The new Mac's active
 // cue on connect is never judged a change by hand, since the old one's live cue is forgotten. The
-// set their last check held is kept. A pick of the Mac they follow changes nothing. With one Mac, or
-// the flag off, the row offers no pick.
+// set their last check held is kept. A pick of the Mac they follow changes nothing. With one Mac, the
+// row offers no pick.
 //
 // Given a store (`statePath`, lights-picks.ts), the pick survives a restart: each pick of another
 // Mac is kept by its name, per connections config file, so the dev and production configs keep
 // picks of their own, and at start the lights follow the kept Mac when its name is in the "hosts"
 // list by the shared name rule, and the first Mac otherwise. A start on the kept Mac is not a move:
 // it does not pause the lights. A missing, unreadable or malformed store, or a failed write, is no
-// pick, logged, and never stops the server. With one Mac, or the flag off, the lights neither read
-// nor write the store, so a kept pick is ignored. With no store, as in the set build, nothing is
+// pick, logged, and never stops the server. With one Mac, the lights neither read nor write the
+// store, so a kept pick is ignored. With no store, as in the set build, nothing is
 // kept.
 //
 // Its target pauses on a Fade out, and on a cue fired at the console: a fire event that answers
@@ -86,16 +85,12 @@ import type { Target, TargetReport } from './target.ts';
 export function eosKind({ clock = realClock, statePath }: { clock?: Pick<Clock, 'every' | 'now'>; statePath?: string } = {}): TargetKind {
   return {
     label: LABEL,
-    create(section, flags, place) {
+    create(section, _flags, place) {
       const read = readEosSection(section);
       if ('problems' in read) return read;
-      // The Mac the lights follow is named on the row only with the failover flag on, and only when
-      // it has a name, so the "host" form shows none either way; the row offers the Macs as a pick
-      // only with the flag on, too.
-      const failover = flags?.read('release_lights_failover') ?? false;
       // The pick is kept only with a store and the config file the section came from, which keys it.
       const keep = statePath !== undefined && place !== undefined ? { store: lightsPicksStore(statePath), configPath: place.configPath } : null;
-      return { target: eosTarget(clock, read, failover, keep) };
+      return { target: eosTarget(clock, read, keep) };
     },
   };
 }
@@ -273,18 +268,18 @@ type Read = { done: Promise<boolean>; count: number | null; answered: Set<number
 // after each.
 type Own = { cue: string; handed: Cue } | 'go' | 'back';
 
-// `failover` is the release_lights_failover flag: on, the row names the Mac the lights follow, when
-// it has a name, and offers the Macs as a pick when there are two or more. `keep` is the store the
-// pick is kept in, with the connections config file it is kept for, or null to keep none.
-function eosTarget(clock: Pick<Clock, 'every' | 'now'>, { macs, cueList }: EosSettings, failover: boolean, keep: { store: LightsPicksStore; configPath: string } | null): Target {
+// `keep` is the store the pick is kept in, with the connections config file it is kept for, or null
+// to keep none.
+function eosTarget(clock: Pick<Clock, 'every' | 'now'>, { macs, cueList }: EosSettings, keep: { store: LightsPicksStore; configPath: string } | null): Target {
   // The Mac the lights follow, and connect, ping and reconnect to: the kept Mac, or the first, until
   // the producer picks another.
   let mac: EosMac = macs[0];
-  // Whether the row offers the Macs as a pick, which the producer can move the lights with.
-  const offersPick = failover && macs.length > 1;
+  // Whether the row offers the Macs as a pick, which the producer can move the lights with: only
+  // with two or more.
+  const offersPick = macs.length > 1;
   // The name of the Mac the lights follow as the row and the problem lines show it, or null to show
-  // none.
-  const macName = (): string | null => (failover ? mac.name : null);
+  // none, as for the "host" form's one Mac, which has no name.
+  const macName = (): string | null => mac.name;
   // The row's first line while the lights name the Mac they follow, before the live cue.
   const macLines = (): string[] => {
     const name = macName();
@@ -1030,7 +1025,7 @@ function eosTarget(clock: Pick<Clock, 'every' | 'now'>, { macs, cueList }: EosSe
       if (id === 'go') sendOwn(`/eos/cues/${cueList}/fire`, 'go');
       if (id === 'back') sendOwn(`/eos/cues/${cueList}/stop`, 'back');
     },
-    // The producer's pick of a Mac, offered only with the flag on and two or more Macs: a pick of
+    // The producer's pick of a Mac, offered only with two or more Macs: a pick of
     // another Mac moves the lights there (moveTo), then keeps it in the store, if any, unawaited, so
     // a write that fails never holds up or undoes the move; a pick of the Mac they follow, or of a
     // name that is no Mac, changes and keeps nothing. The set is ignored, since the pick does not

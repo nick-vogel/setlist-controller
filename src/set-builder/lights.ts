@@ -36,13 +36,13 @@ import { makeWeeklyShow, newestWeeklyShow, noTemplateLine, weeklyShowLines } fro
 // leaves the show as the first did (setlist-controller#503, song-cues.ts). Everything that can stop the run comes
 // before the one file it may make, and every read of Eos and of ProPresenter before the first write to Eos. It never
 // sets an intensity, never sets a channel that is no colour channel, and fires no cue but by going to one.
-// Eos is the Mac the server's lights follow at start (setlist-controller#104, #105): with the release_lights_failover
-// flag on and two or more Macs in the eos section's "hosts", the Mac the producer picked last for the connections
-// config, kept in lights-picks.json in the settings folder, by the name rule, or the first Mac with no pick kept or one
-// no Mac has; otherwise the first Mac. The mode reads that store and never writes it. With the flag on and a Mac that
-// has a name, the summary names the Mac and its address in the line before the saved show file, each problem line
-// that speaks of Eos names it there in place of the bare word, "Eos on <name> at <host>:<port>", and a line about the
-// cue list or a song's chain starts "in the show open in Eos on <name> at <host>:<port>, ".
+// Eos is the Mac the server's lights follow at start (setlist-controller#104, #105): with two or more Macs in the eos
+// section's "hosts", the Mac the producer picked last for the connections config, kept in lights-picks.json in the
+// settings folder, by the name rule, or the first Mac with no pick kept or one no Mac has; otherwise the first Mac. The
+// mode reads that store and never writes it. With a Mac that has a name, the summary names the Mac and its address in
+// the line before the saved show file, each problem line that speaks of Eos names it there in place of the bare word,
+// "Eos on <name> at <host>:<port>", and a line about the cue list or a song's chain starts "in the show open in Eos on
+// <name> at <host>:<port>, ".
 
 // What a run of the mode gives the command to print: its lines for stdout, and its one problem line for stderr, with
 // exit 1, when the lights step is not done; or, when it is done, the titles it labelled the song cues with, as the built
@@ -71,8 +71,7 @@ export type LightsOptions = {
 };
 
 // Eos's address, the number of the cue list the song cues are in, and the name of the Mac it is on, the one the summary
-// and the problem lines name, or null to name none: with the release_lights_failover flag off, or a Mac with no name,
-// such as the "host" form's.
+// and the problem lines name, or null to name none: a Mac with no name, such as the "host" form's.
 type EosSection = EosAddress & { cueList: number; name: string | null };
 
 // The store's lines dropped: a missing store is the normal first run, and the mode's stdout and its one problem line
@@ -509,8 +508,8 @@ function oneLine(error: unknown): string {
 }
 
 // Eos's address and cue list, from the "eos" section of the connections config file as the server reads it, and the
-// Mac it is on: with the release_lights_failover flag on and two or more Macs, the Mac kept for this config file in the
-// store at `picksPath`, by the name rule, or the first Mac with none kept or one no Mac has; otherwise the first Mac.
+// Mac it is on: with two or more Macs, the Mac kept for this config file in the store at `picksPath`, by the name rule,
+// or the first Mac with none kept or one no Mac has; otherwise the first Mac.
 // The store is read quietly and never written, and keyed by `path`, which the command has resolved, as the server keys
 // it by its own. ProPresenter's address, from its "propresenter" section, or why the file does not give
 // one of the two, Eos first, to follow the file's path in a problem line. The file is read by the server's own reader, with the server's own check of each section, so a section
@@ -521,7 +520,7 @@ function oneLine(error: unknown): string {
 async function connectionSections(path: string, picksPath: string): Promise<{ eos: EosSection; proPresenter: ProPresenterAddress } | { problem: string }> {
   const lights = eosKind();
   const slides = proPresenterKind({ statePath: '' });
-  let lightsSection: { read: EosSettings; failover: boolean } | undefined;
+  let lightsSection: { read: EosSettings } | undefined;
   let proPresenter: ProPresenterAddress | undefined;
   const config = await loadConnectionsConfig(path, {
     eos: {
@@ -529,7 +528,7 @@ async function connectionSections(path: string, picksPath: string): Promise<{ eo
       create(section, flags, place) {
         const made = lights.create(section, flags, place);
         const read = readEosSection(section);
-        if ('target' in made && 'macs' in read) lightsSection = { read, failover: flags?.read('release_lights_failover') ?? false };
+        if ('target' in made && 'macs' in read) lightsSection = { read };
         return made;
       },
     },
@@ -552,14 +551,13 @@ async function connectionSections(path: string, picksPath: string): Promise<{ eo
   if (proPresenter === undefined) return { problem: `names no ProPresenter to connect to: ${why('propresenter')}` };
   const {
     read: { macs, cueList },
-    failover,
   } = lightsSection;
   let mac = macs[0];
-  if (failover && macs.length > 1) {
+  if (macs.length > 1) {
     const store = lightsPicksStore(picksPath, QUIET);
     await store.load();
     const kept = store.get(path);
     mac = macs.find(({ name }) => name !== null && kept !== null && namesMatch(name, kept)) ?? mac;
   }
-  return { eos: { host: mac.host, port: mac.port, cueList, name: failover ? mac.name : null }, proPresenter };
+  return { eos: { host: mac.host, port: mac.port, cueList, name: mac.name }, proPresenter };
 }

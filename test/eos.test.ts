@@ -3771,7 +3771,6 @@ describe('the lights on a list of named Macs', () => {
     other = undefined;
   });
 
-  const ON = { release_lights_failover: true };
   // The eos section with a "hosts" list of the iMac, then the Production Mac, on these fakes.
   const hostsOn = (first: FakeEos, second: FakeEos) => ({
     eos: {
@@ -3784,18 +3783,16 @@ describe('the lights on a list of named Macs', () => {
   });
 
   // A rig with the lights on the eos section `targets` gives for two fake Eos, the first (refusing
-  // at first when `refusing`, silent from the start when `silent`) and the second, with the
-  // connections config's "features" block `features`, none when left out, and the server's real
-  // flag registry. The lights run on a manual clock of their own, and a producer is connected once
-  // it sees the set.
-  async function macsRig({ targets = hostsOn, features, refusing = false, silent = false }: { targets?: (first: FakeEos, second: FakeEos) => Record<string, unknown>; features?: Record<string, unknown>; refusing?: boolean; silent?: boolean } = {}) {
+  // at first when `refusing`, silent from the start when `silent`) and the second. The lights run on
+  // a manual clock of their own, and a producer is connected once it sees the set.
+  async function macsRig({ targets = hostsOn, refusing = false, silent = false }: { targets?: (first: FakeEos, second: FakeEos) => Record<string, unknown>; refusing?: boolean; silent?: boolean } = {}) {
     const first = await startFakeEos({ refusing });
     eos = first;
     if (silent) first.silence();
     const second = await startFakeEos();
     other = second;
     const clock = manualClock();
-    const path = await configs.write(targets(first, second), features);
+    const path = await configs.write(targets(first, second));
     rig = await startRig(SET, { playing: false, position: 0 }, { connectionsConfig: path, targetKinds: { eos: eosKind({ clock }) } });
     const producer = await rig.connectProducer();
     await producer.snapshot(loaded);
@@ -3834,7 +3831,7 @@ describe('the lights on a list of named Macs', () => {
   const stoppedOn = (port: number) => `Eos on iMac stopped answering the lights at 127.0.0.1:${port}.`;
 
   it('come online on the first Mac only, and name it on the row', async () => {
-    const { first, second, shows, latest } = await macsRig({ features: ON });
+    const { first, second, shows, latest } = await macsRig();
 
     await shows(['Mac: iMac', 'Live cue 8', ...RECORDED_LIST]);
 
@@ -3845,7 +3842,7 @@ describe('the lights on a list of named Macs', () => {
 
   it('name the Mac and its address in the problem line of a refused connect and of a closed connection', async () => {
     const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
-    const { first, second, comesOnline, latest } = await macsRig({ features: ON, refusing: true });
+    const { first, second, comesOnline, latest } = await macsRig({ refusing: true });
 
     await vi.waitFor(() => expect(latest()).toEqual(expect.objectContaining({ connection: 'offline', problems: [refusedOn(first.port)] })));
     expect(logged).toHaveBeenCalledWith(`Setlist server: ${refusedOn(first.port)}`);
@@ -3863,7 +3860,7 @@ describe('the lights on a list of named Macs', () => {
 
   it('name the Mac and its address in the problem line of a connect with no answer and of a connection gone silent', async () => {
     const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
-    const { first, second, clock, comesOnline, latest, shows } = await macsRig({ features: ON, silent: true });
+    const { first, second, clock, comesOnline, latest, shows } = await macsRig({ silent: true });
     await vi.waitFor(() => expect(pings(first)).toHaveLength(1));
 
     clock.advance(CONNECT_TIMEOUT_MS);
@@ -3888,7 +3885,7 @@ describe('the lights on a list of named Macs', () => {
   });
 
   it('name the Mac as soon as they are online, before the cue list is read', async () => {
-    const { first, comesOnline, shows, latest } = await macsRig({ features: ON, refusing: true });
+    const { first, comesOnline, shows, latest } = await macsRig({ refusing: true });
     // An Eos with no cue fired names no live cue on connect, and its read never answers yet.
     first.setShow(SONG_SHOW);
     first.holdReads();
@@ -3905,32 +3902,9 @@ describe('the lights on a list of named Macs', () => {
   // The row's lines in every snapshot the producer received, so a test can tell no snapshot named a Mac.
   const everyLine = (producer: { received: ProducerSnapshot[] }) => producer.received.flatMap((snapshot) => [...(rowOf(snapshot, 'eos')?.state ?? []), ...(rowOf(snapshot, 'eos')?.list ?? [])]);
   const refusedAt = (port: number) => `The lights could not connect to Eos at 127.0.0.1:${port}: connect ECONNREFUSED 127.0.0.1:${port}.`;
-  const FLAG_OFF = [
-    { flag: 'no "features" block', features: undefined },
-    { flag: 'release_lights_failover off', features: { release_lights_failover: false } },
-  ];
-
-  it.each(FLAG_OFF)('with $flag, come online on the first Mac only, and name no Mac on the row', async ({ features }) => {
-    const { first, second, shows, latest, producer } = await macsRig({ features });
-
-    await shows(['Live cue 8', ...RECORDED_LIST]);
-
-    expect(latest()).toEqual(expect.objectContaining({ configured: true, connection: 'online', problems: [] }));
-    expect(first.accepted()).toBeGreaterThanOrEqual(1);
-    expect(second.accepted()).toBe(0);
-    expect(everyLine(producer).filter((line) => line.startsWith('Mac'))).toEqual([]);
-  });
-
-  it.each(FLAG_OFF)('with $flag, name no Mac in the problem line of a refused connect', async ({ features }) => {
-    const { first, second, latest } = await macsRig({ features, refusing: true });
-
-    await vi.waitFor(() => expect(latest()).toEqual(expect.objectContaining({ connection: 'offline', problems: [refusedAt(first.port)] })));
-    expect(second.accepted()).toBe(0);
-  });
-
-  it('read a "host" config with the flag on as before: no Mac on the row or in its problem lines', async () => {
+  it('read a "host" config as before: no Mac on the row or in its problem lines', async () => {
     const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
-    const { first, comesOnline, shows, latest, producer } = await macsRig({ targets: (first) => ({ eos: { host: '127.0.0.1', port: first.port, cueList: 1 } }), features: ON, refusing: true });
+    const { first, comesOnline, shows, latest, producer } = await macsRig({ targets: (first) => ({ eos: { host: '127.0.0.1', port: first.port, cueList: 1 } }), refusing: true });
     await vi.waitFor(() => expect(latest()).toEqual(expect.objectContaining({ configured: true, connection: 'offline', problems: [refusedAt(first.port)] })));
 
     await first.accept();
@@ -3992,7 +3966,7 @@ describe('the lights on a list of named Macs', () => {
     const fake = await startFakeEos();
     eos = fake;
     const other = fakeTarget({ name: 'fake', label: 'Fake' });
-    const path = await configs.write({ fake: { port: 4031 }, eos: section(fake.port) }, ON);
+    const path = await configs.write({ fake: { port: 4031 }, eos: section(fake.port) });
     rig = await startRig(SET, {}, { connectionsConfig: path, targetKinds: { fake: fakeKind(other), eos: eosKind({ clock: manualClock() }) } });
 
     const status = await rig.connectionsStatus((status) => status.connections.some((row) => row.name === 'fake' && row.connection === 'online'));
@@ -4013,7 +3987,6 @@ describe('the lights picking a Mac', () => {
     other = undefined;
   });
 
-  const ON = { release_lights_failover: true };
   const MACS = [
     { id: 'iMac', label: 'iMac', question: 'Move the lights to iMac? Move the Gadget II and open the show file there first.' },
     { id: 'Production Mac', label: 'Production Mac', question: 'Move the lights to Production Mac? Move the Gadget II and open the show file there first.' },
@@ -4036,13 +4009,11 @@ describe('the lights picking a Mac', () => {
 
   // A rig with Live playing SET from `position` (stopped at 0 when not `playing`), with the lights on
   // the eos section `targets` gives for two fake Eos, the iMac (refusing at first when `refusing`)
-  // with `show` and the Production Mac with `secondShow`, the connections config's "features" block
-  // `features` (the flag on by default), and the server's real flag registry. The lights run on a
-  // manual clock of their own, and a leader and a producer are connected once they see the set.
+  // with `show` and the Production Mac with `secondShow`. The lights run on a manual clock of their
+  // own, and a leader and a producer are connected once they see the set.
   // Given a lateness log, the server writes it there.
   async function pickRig({
     targets = hostsOn,
-    features = ON,
     refusing = false,
     show = IMAC_SHOW,
     secondShow = PRODUCTION_SHOW,
@@ -4051,7 +4022,6 @@ describe('the lights picking a Mac', () => {
     latenessLog,
   }: {
     targets?: (first: FakeEos, second: FakeEos) => Record<string, unknown>;
-    features?: Record<string, unknown>;
     refusing?: boolean;
     show?: FakeEosCue[];
     secondShow?: FakeEosCue[];
@@ -4066,7 +4036,7 @@ describe('the lights picking a Mac', () => {
     other = second;
     second.setShow(secondShow);
     const clock = manualClock();
-    const path = await configs.write(targets(first, second), features);
+    const path = await configs.write(targets(first, second));
     const started = await startRig(SET, { playing, position }, { connectionsConfig: path, targetKinds: { eos: eosKind({ clock }) }, latenessLog });
     rig = started;
     const producer = await started.connectProducer();
@@ -4237,7 +4207,7 @@ describe('the lights picking a Mac', () => {
     expect(fires(first)).toEqual([]);
   });
 
-  it('offer the pick only with the flag on and two Macs, and take no pick sent anyway with one Mac or the flag off', async () => {
+  it('offer the pick only with two Macs, and take no pick sent anyway with one Mac', async () => {
     // Closes the rig and both fakes, so the next config starts afresh.
     const restart = async () => {
       await rig?.close();
@@ -4252,19 +4222,16 @@ describe('the lights picking a Mac', () => {
     await restart();
 
     const oneMac = (first: FakeEos) => ({ eos: { hosts: [{ name: 'iMac', host: '127.0.0.1', port: first.port }], cueList: 1 } });
-    for (const config of [{ targets: oneMac, features: ON }, { targets: hostsOn, features: {} }]) {
-      const { first, second, latest, pick, producer } = await pickRig(config);
-      await producer.snapshot((snapshot) => rowOf(snapshot, 'eos')?.connection === 'online' && rowOf(snapshot, 'eos')?.check.kind !== 'not-checked');
-      const accepted = first.accepted();
+    const { first, second, latest, pick, producer } = await pickRig({ targets: oneMac });
+    await producer.snapshot((snapshot) => rowOf(snapshot, 'eos')?.connection === 'online' && rowOf(snapshot, 'eos')?.check.kind !== 'not-checked');
+    const accepted = first.accepted();
 
-      await pick('Production Mac');
+    await pick('Production Mac');
 
-      expect(latest()?.pick).toBeNull();
-      expect(first.accepted()).toBe(accepted);
-      expect(first.open()).toBe(1);
-      expect(second.accepted()).toBe(0);
-      await restart();
-    }
+    expect(latest()?.pick).toBeNull();
+    expect(first.accepted()).toBe(accepted);
+    expect(first.open()).toBe(1);
+    expect(second.accepted()).toBe(0);
   });
 });
 
@@ -4279,8 +4246,6 @@ describe('the lights pick across a restart', () => {
     if (stateDir) await rm(stateDir, { recursive: true, force: true });
     stateDir = undefined;
   });
-
-  const ON = { release_lights_failover: true };
 
   // The iMac and the Production Mac, kept across every restart of a test.
   async function twoFakes() {
@@ -4345,7 +4310,7 @@ describe('the lights pick across a restart', () => {
 
   it('start on the Mac picked before a restart on the same config, online on the second fake, and not paused', async () => {
     const { first, second } = await twoFakes();
-    const config = await configs.write(hostsOn(first, second), ON);
+    const config = await configs.write(hostsOn(first, second));
     const statePath = await storePath();
     const before = await serve(config, statePath);
     await before.onlineOn('iMac');
@@ -4366,7 +4331,7 @@ describe('the lights pick across a restart', () => {
   it('start on the first Mac when the kept name is no longer in the list, and log it', async () => {
     const logged = vi.spyOn(console, 'log').mockImplementation(() => {});
     const { first, second } = await twoFakes();
-    const config = await configs.write(hostsOn(first, second), ON);
+    const config = await configs.write(hostsOn(first, second));
     const statePath = await storePath();
     await writeFile(statePath, JSON.stringify({ picks: { [config]: 'Old Mac' } }));
 
@@ -4381,7 +4346,7 @@ describe('the lights pick across a restart', () => {
 
   it('start on the kept Mac when its name differs from the list only in case and spacing, by the name rule', async () => {
     const { first, second } = await twoFakes();
-    const config = await configs.write(hostsOn(first, second), ON);
+    const config = await configs.write(hostsOn(first, second));
     const statePath = await storePath();
     await writeFile(statePath, JSON.stringify({ picks: { [config]: '  production   MAC ' } }));
 
@@ -4394,8 +4359,8 @@ describe('the lights pick across a restart', () => {
 
   it('keep a pick per connections config file, so a pick with one file leaves the Mac another starts on', async () => {
     const { first, second } = await twoFakes();
-    const configA = await configs.write(hostsOn(first, second), ON);
-    const configB = await configs.write(hostsOn(first, second), ON);
+    const configA = await configs.write(hostsOn(first, second));
+    const configB = await configs.write(hostsOn(first, second));
     const statePath = await storePath();
     const onA = await serve(configA, statePath);
     await onA.onlineOn('iMac');
@@ -4430,7 +4395,7 @@ describe('the lights pick across a restart', () => {
   it.each(unreadable)('start on the first Mac, log the store, and keep serving when the store is %s', async (_, make, method) => {
     const logged = vi.spyOn(console, method).mockImplementation(() => {});
     const { first, second } = await twoFakes();
-    const config = await configs.write(hostsOn(first, second), ON);
+    const config = await configs.write(hostsOn(first, second));
     const statePath = await storePath();
     await make(statePath, config);
 
@@ -4450,7 +4415,7 @@ describe('the lights pick across a restart', () => {
   it('take a pick and move the lights when the store cannot be written, and log the failed write', async () => {
     const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
     const { first, second } = await twoFakes();
-    const config = await configs.write(hostsOn(first, second), ON);
+    const config = await configs.write(hostsOn(first, second));
     // The store's folder is a file, so it can be neither read nor written.
     const blocker = await storePath();
     await writeFile(blocker, '');
@@ -4466,27 +4431,5 @@ describe('the lights pick across a restart', () => {
     // The read at start logged too; the line after the pick is the failed write.
     await vi.waitFor(() => expect(logged).toHaveBeenCalledWith(expect.stringContaining(statePath), expect.anything()));
     logged.mockRestore();
-  });
-
-  it('ignore a kept pick with the flag off, and write nothing on a pick sent anyway, where with the flag on they start on it', async () => {
-    const { first, second } = await twoFakes();
-    const on = await configs.write(hostsOn(first, second), ON);
-    const off = await configs.write(hostsOn(first, second), {});
-    const statePath = await storePath();
-    const kept = `${JSON.stringify({ picks: { [on]: 'Production Mac', [off]: 'Production Mac' } })}\n`;
-    await writeFile(statePath, kept);
-    const withFlag = await serve(on, statePath);
-    await withFlag.onlineOn('Production Mac');
-    const firstAccepted = first.accepted();
-    const secondAccepted = second.accepted();
-
-    const { producer, latest, pick } = await serve(off, statePath);
-    await producer.snapshot((snapshot) => rowOf(snapshot, 'eos')?.connection === 'online');
-    await pick('Production Mac');
-
-    expect(latest()?.pick).toBeNull();
-    expect(first.accepted()).toBe(firstAccepted + 1);
-    expect(second.accepted()).toBe(secondAccepted);
-    expect(await readFile(statePath, 'utf8')).toBe(kept);
   });
 });

@@ -15,8 +15,5 @@
       "pro": 2,
       "camera": 1
     }
-  },
-  "features": {
-    "release_lights_failover": true
   }
 }
