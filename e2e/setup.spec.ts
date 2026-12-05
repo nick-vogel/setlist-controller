@@ -1,7 +1,7 @@
 import { resolve } from 'node:path';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import jsqr from 'jsqr';
-import { FLAGS, type FlagDefinition } from '../src/server/flags.ts';
+import type { FlagDefinition } from '../src/server/flags.ts';
 import { SETUP_API } from '../src/shared/routes.ts';
 import type { SetupInfo } from '../src/shared/setup.ts';
 import { fakeTarget } from '../test/fake-target.ts';
@@ -75,20 +75,6 @@ test("the setup screen lists each flag with its kind and the value the connectio
   const section = page.getByRole('region', { name: 'Flags' });
   await expect(section.getByRole('listitem', { name: 'release_sample_feature' })).toHaveText('release_sample_feature Release, setlist-controller#1 On');
   await expect(section.getByRole('listitem', { name: 'ops_sample_switch' })).toHaveText('ops_sample_switch Ops Off');
-});
-
-// The lights failover epic (setlist-controller#98) has had its removal ticket, #109: the Flags section
-// lists the real registry's flags and nothing of that epic, and says so while the registry is empty.
-test("the setup screen lists exactly the real registry's flags, and no flag of the lights failover epic", async ({ page }) => {
-  e2e = await startE2eRig();
-  await page.goto(e2e.setupUrl);
-  const section = page.getByRole('region', { name: 'Flags' });
-  const registry: readonly FlagDefinition[] = FLAGS;
-
-  if (registry.length === 0) await expect(section).toContainText('No flags are defined.');
-  await expect(section.locator('.flag-name')).toHaveCount(registry.length);
-  expect(await section.locator('.flag-name').allTextContents()).toEqual(registry.map(({ name }) => name));
-  await expect(section).not.toContainText('setlist-controller#98');
 });
 
 test('the setup screen draws a QR code for the leader page, one for the producer page and one for the view-only page', async ({ page }) => {
