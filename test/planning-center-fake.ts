@@ -34,13 +34,18 @@ export type Fixture = { path: string; status: number; body: unknown };
 // The keys a made-up chart is typed in, one picked by the arrangement's id.
 const MADE_UP_KEYS = ['C', 'D', 'E', 'F', 'G', 'A', 'Bb'];
 
+// A heading for every locator name the fixture songs hold but Count Off, so a made-up chart leaves no section of any of
+// them without its heading, and --plan --list warns of none.
+export const MADE_UP_HEADINGS = ['INTRO', 'VERSE 1', 'PRE CHORUS', 'CHORUS', 'VERSE 2', 'VERSE 3', 'BREAKDOWN', 'BRIDGE', 'INTERLUDE', 'INSTRUMENTAL', 'VAMP', 'TAG', 'OUTRO', 'ENDING'];
+
 // A made-up chord chart for the arrangement with id `id`, as Planning Center's Arrangement holds one in its chord_chart
-// and chord_chart_key attributes: two headings, each over a line of words with chords in square brackets, the words
-// naming the id, so each arrangement's chart differs from every other's. The recorded fixtures hold no real chart, since
-// the scrub removes them.
-export function madeUpChart(id: string): { chord_chart: string; chord_chart_key: string } {
+// and chord_chart_key attributes: each of `headings` over a line of words with chords in square brackets, the first
+// line's words naming the id, so each arrangement's chart differs from every other's. The recorded fixtures hold no real
+// chart, since the scrub removes them.
+export function madeUpChart(id: string, headings: readonly string[] = MADE_UP_HEADINGS): { chord_chart: string; chord_chart_key: string } {
   const key = MADE_UP_KEYS[Number(id) % MADE_UP_KEYS.length] ?? 'C';
-  return { chord_chart: `VERSE\n[${key}]Made up words for arrangement ${id}\n\nCHORUS\nA made up [${key}]chorus line`, chord_chart_key: key };
+  const sections = headings.map((heading, index) => `${heading}\n${index === 0 ? `[${key}]Made up words for arrangement ${id}` : `A made up [${key}]line`}`);
+  return { chord_chart: sections.join('\n\n'), chord_chart_key: key };
 }
 
 // The body with madeUpChart laid onto each Arrangement record in its `data` and `included` that has no chord_chart

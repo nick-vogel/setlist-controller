@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { CHARTS_API } from '../src/shared/routes.ts';
 import { parseSetManifest, SET_MANIFEST_FILE, type ManifestSong, type SetCharts, type SetManifest } from '../src/shared/set-manifest.ts';
 import { readSetup, startRig, type Rig } from './harness.ts';
-import { madeUpChart, readFixtures, requestKey, startPlanningCenter, type PlanningCenter } from './planning-center-fake.ts';
+import { MADE_UP_HEADINGS, madeUpChart, readFixtures, requestKey, startPlanningCenter, type PlanningCenter } from './planning-center-fake.ts';
 import { addPad, addPadTrack, copySongAs, createWorkspace, GOODNESS, GRACE, GREAT_ARE, noTemplateLine, projectFolder, REPO_ROOT, removeWorkspaces, setPath, type Workspace } from './set-builder-harness.ts';
 import { runScript, type ScriptResult } from './package-script.ts';
 
@@ -194,11 +194,22 @@ const PHASE_0_LISTING = [
 const NO_CHART = 'Warning: song 2, "Yes And Amen", has no chart text in Planning Center, so the chart view shows "No chart for this song".';
 const NO_CHORDS = 'Warning: song 3, "Fall Like Rain", has chart text in Planning Center with no chords in square brackets, so the chart view shows no chords for it.';
 
-// Yes And Amen with no chord chart, and Fall Like Rain with a chart of words alone, a bracket holding only spaces.
+// Yes And Amen with no chord chart, and Fall Like Rain with a chart of words alone, a bracket holding only spaces, under a
+// heading for each of its locators.
 function chartsMissing(items: ItemsBody): void {
   arrangement(items, YES_AND_AMEN_ARRANGEMENT).attributes.chord_chart = null;
-  arrangement(items, FALL_LIKE_RAIN_ARRANGEMENT).attributes.chord_chart = 'VERSE\nMade up words with no chords [ ]\n\nCHORUS\nA made up chorus line';
+  arrangement(items, FALL_LIKE_RAIN_ARRANGEMENT).attributes.chord_chart = MADE_UP_HEADINGS.map((heading) => `${heading}\nMade up words with no chords [ ]`).join('\n\n');
 }
+
+// WELCOME HOME, made from This Is Amazing Grace, with no OUTRO heading for its Outro, and Fall Like Rain, made from
+// Goodness of God, with no BRIDGE heading for its two Bridges and no TAG for its Tag.
+function headingsMissing(items: ItemsBody): void {
+  const without = (...left: string[]) => MADE_UP_HEADINGS.filter((heading) => !left.includes(heading));
+  arrangement(items, WELCOME_HOME_ARRANGEMENT).attributes.chord_chart = madeUpChart(WELCOME_HOME_ARRANGEMENT, without('OUTRO')).chord_chart;
+  arrangement(items, FALL_LIKE_RAIN_ARRANGEMENT).attributes.chord_chart = madeUpChart(FALL_LIKE_RAIN_ARRANGEMENT, without('BRIDGE', 'TAG')).chord_chart;
+}
+const NO_OUTRO = 'Warning: song 1, "WELCOME HOME", has no heading in its Planning Center chart for Outro, so the chart view shows it with no chords.';
+const NO_BRIDGE_OR_TAG = 'Warning: song 3, "Fall Like Rain", has no heading in its Planning Center chart for Bridge and Tag, so the chart view shows them with no chords.';
 
 describe('pnpm build-set --plan --list and the charts', { timeout: 30_000 }, () => {
   it('warns for a song with no chart text and for one whose chart has no chords in square brackets, after the BPM and meter warnings, and exits 0 as it does with every chart', async () => {
@@ -230,6 +241,17 @@ describe('pnpm build-set --plan --list and the charts', { timeout: 30_000 }, () 
     expect(charted.stdout).not.toContain('chart');
     expect(result.code).toBe(1);
     expect(result.stdout.split('\n').slice(-3)).toEqual([NO_CHART, NO_CHORDS, '']);
+  });
+
+  it('warns for each song whose chart has no heading for one of its locators, naming each such locator once, after the other chart warnings', async () => {
+    const workspace = await phase0Workspace();
+    const token = await tokenFile(workspace);
+
+    const result = await run(['--plan', '--list', '--date', PHASE_0, ...listPaths(workspace)], await planningCenter(headingsMissing), token);
+
+    expect(result.stderr).toBe('');
+    expect(result.stdout).toBe(`${[...PHASE_0_LISTING, NO_OUTRO, NO_BRIDGE_OR_TAG].join('\n')}\n`);
+    expect(result.code).toBe(0);
   });
 
   it('prints no chart warning in a build\'s summary', async () => {

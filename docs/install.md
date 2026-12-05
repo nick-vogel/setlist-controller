@@ -458,7 +458,7 @@ Read the plan before the service, while the Mac is on a network with the interne
 
 The chart view on the band's phones takes each song's lyrics and chords from the set manifest, `~/Library/Application Support/setlist-controller/set-manifest.json`, beside the leader secret. `pnpm build-set` writes it each time it builds a set, so there is nothing to make by hand. The server the app starts reads it there with no flag; `--set-manifest <path>` names another file, as `--pedal-config` does.
 
-It holds the set's songs in set order, each with its title, the key of its stems, its starting meter, which the chart view counts the bars of every block but the current one in (4/4 for a song with none), and, for a song with a chart, the chart's key and its text as typed in Planning Center (section 12). A song with no chart has no `chartKey` and no `chartText`. A build by song names, with no `--plan`, writes every song with no chart, so last week's charts never show on this week's set; `pnpm build-set --plan --list` warns for each plan song with no chart text, and for chart text with no chords in square brackets, before the build:
+It holds the set's songs in set order, each with its title, the key of its stems, its starting meter, which the chart view counts the bars of every block but the current one in (4/4 for a song with none), and, for a song with a chart, the chart's key and its text as typed in Planning Center (section 12). A song with no chart has no `chartKey` and no `chartText`. A build by song names, with no `--plan`, writes every song with no chart, so last week's charts never show on this week's set; `pnpm build-set --plan --list` warns for each plan song with no chart text, and for chart text with no chords in square brackets, and names each locator the chart has no heading for, before the build:
 
 ```json
 {
@@ -783,7 +783,7 @@ The chart view shows each song's words and chords under the locator they belong 
 4. Under each heading, type that section's words. Type each chord in square brackets right before the syllable it falls on: `[G]Amazing [D]grace`. Never put a chord in brackets on a heading line, since Planning Center moves it to the line above.
 5. Set the Original Key dropdown to the key the chords are typed in, then save.
 
-A locator the skeleton leaves out, such as Outro, is named in a note after the skeletons. It has no heading yet, so the chart view shows it with its name and bar count.
+A locator the skeleton leaves out, such as Post Chorus, is named in a note after the skeletons. It has no heading yet, so the chart view shows it with its name and bar count.
 
 ### Before the service: the Charts check
 
