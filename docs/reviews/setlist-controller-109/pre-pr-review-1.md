@@ -188,3 +188,19 @@ Tests deleted by the branch, all of the flag's off state or of the flag itself: 
 
 ## Verdict
 Ready, with follow-ups. No finding gates the pull request: zero CRITICAL, zero HIGH, zero MEDIUM, four LOW. Findings 2 and 3 and the comment lines are small enough to take before the merge if wanted. Finding 1 turns on a decision that is the maintainer's: delete the eight pins as the rule says, or keep them and write the repo rule that says so. The rest of the doc-pin files and `AGENTS.md` are follow-up tickets.
+
+## Remediation, 2026-12-05
+Scope: the default, CRITICAL, HIGH and MEDIUM (eng-pipeline#34). This review confirmed none at that level, so no finding was worked and no code changed. All four findings are LOW and stay unfixed as the deferred tail, for Nick to take or leave at the pull request's second opinion gate. No typecheck or suite ran this round, since nothing but this doc changed; the checks in "What was verified and how" stand at `cbdc714`.
+
+| Finding | Commit | Proof | Comments added | Verify verdict |
+| --- | --- | --- | --- | --- |
+| 1 (LOW) | deferred | n/a | n/a | not in scope: LOW tail; also turns on the maintainer's decision recorded in Approach decisions |
+| 2 (LOW) | deferred | n/a | n/a | not in scope: LOW tail |
+| 3 (LOW) | deferred | n/a | n/a | not in scope: LOW tail |
+| 4 (LOW, comment hygiene) | deferred | n/a | n/a | not in scope: LOW tail |
+
+### Known regressions, deferred
+- None. This round made no code change.
+
+### Rework briefs
+- None. No fix was made, so none was verified or reworked.
