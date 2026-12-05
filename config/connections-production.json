@@ -1,7 +1,14 @@
 {
   "targets": {
     "propresenter": { "host": "192.168.10.111" },
-    "eos": { "host": "192.168.10.111", "cueList": 1 },
+    "eos": {
+      "hosts": [
+        { "name": "iMac", "host": "192.168.10.113" },
+        { "name": "Production Mac", "host": "192.168.10.111" }
+      ],
+      "cueList": 1
+    },
     "atem": { "host": "192.168.10.240", "pro": 2, "camera": 1 }
-  }
+  },
+  "features": { "release_lights_failover": true }
 }
