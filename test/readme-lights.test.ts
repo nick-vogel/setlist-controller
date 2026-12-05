@@ -105,11 +105,10 @@ describe("the install doc's hosts list", () => {
     expect(config).toContain('The `host` form keeps working, as a list of one Mac with no name and no pick.');
   });
 
-  it('says the pick needs release_lights_failover on, and that with it off the lights use the first Mac and name none', async () => {
+  it('says the row offers the pick with two or more Macs, and that with one the lights use it and offer none', async () => {
     const config = await subsection("### The lights' section of the connections config");
 
-    expect(config).toContain('The pick of a Mac needs the `release_lights_failover` flag on in the same file (section 7, "The features block").');
-    expect(config).toContain("With the flag off, the lights use the first Mac, the row names no Mac and offers no pick, and a kept pick is ignored. Production runs with the flag off until the failover is released.");
+    expect(config).toContain('With two or more Macs in `hosts`, the Lights row offers the pick of a Mac (failing over to the other Mac, below). With one Mac, the lights use it, the row offers no pick, and a kept pick is ignored.');
   });
 
   it('lists the problems of the hosts form that disable the lights alone', async () => {
@@ -118,10 +117,10 @@ describe("the install doc's hosts list", () => {
     expect(config).toContain('In the `hosts` form, an empty or missing list, a Mac with no `name` or no `host`, a Mac\'s `port` out of range, two Macs whose names match by the name rule, or a section with both `host` and `hosts` disables the lights alone too.');
   });
 
-  it("names the Mac in the problem lines with the flag on, and runs the ping to each Mac, the standby included", async () => {
+  it("names the Mac in the problem lines with a hosts list, and runs the ping to each Mac, the standby included", async () => {
     const config = await subsection("### The lights' section of the connections config");
 
-    expect(config).toContain('With `release_lights_failover` on and a `hosts` list, each problem line names the Mac by its name and address, such as "Eos on Production Mac stopped answering the lights at 192.0.2.22:3032."');
+    expect(config).toContain('With a `hosts` list, each problem line names the Mac by its name and address, such as "Eos on Production Mac stopped answering the lights at 192.0.2.22:3032."');
     expect(config).toContain('With a `hosts` list, run the ping to each Mac in it, the standby Mac included: `ping -c 60 -i 0.5 <the standby Mac\'s IP>`.');
   });
 });
@@ -353,13 +352,13 @@ describe("the install doc's weekly routine with a hosts list", () => {
     const routine = await subsection('### The weekly routine');
     const before = routine.slice(0, routine.indexOf('\n1. '));
 
-    expect(before).toContain("With `release_lights_failover` on and two or more Macs in `hosts`, the lights step talks to the Mac the producer picked last on the Lights row for the connections config file it reads, or to the first Mac when none is kept or the one kept is no longer in `hosts`. It reads the pick and never changes it.");
+    expect(before).toContain("With two or more Macs in `hosts`, the lights step talks to the Mac the producer picked last on the Lights row for the connections config file it reads, or to the first Mac when none is kept or the one kept is no longer in `hosts`. It reads the pick and never changes it.");
   });
 
   it('names the Mac that saved the show in the line before the saved path', async () => {
     const steps = await routineSteps();
 
-    expect(steps[2]).toContain('With `release_lights_failover` on and a `hosts` list, the line before the path reads `Eos on <name> at <host>:<port> saved the show:`, naming the Mac whose ETCnomad saved it.');
+    expect(steps[2]).toContain('With a `hosts` list, the line before the path reads `Eos on <name> at <host>:<port> saved the show:`, naming the Mac whose ETCnomad saved it.');
   });
 
   it('sends the saved file to each Mac the Mac line does not name, so the weekly show file is on both Macs', async () => {
@@ -372,13 +371,13 @@ describe("the install doc's weekly routine with a hosts list", () => {
 describe("the install doc's failover", () => {
   const failover = () => subsection('### Failing over to the other Mac');
 
-  it('says what the failover is, behind the flag: a pick on the Lights row with no restart, and no automatic failover', async () => {
+  it('says what the failover is: a pick on the Lights row with no restart, and no automatic failover', async () => {
     const text = await failover();
 
-    expect(text).toContain('With `release_lights_failover` on and two or more Macs in `hosts` (the lights\' section of the connections config, above), the producer page\'s Lights row names the Mac the lights follow on its first line, `Mac: <name>`, and offers the Macs as a pick, labelled "Mac", each choice a Mac\'s name.');
+    expect(text).toContain('With two or more Macs in `hosts` (the lights\' section of the connections config, above), the producer page\'s Lights row names the Mac the lights follow on its first line, `Mac: <name>`, and offers the Macs as a pick, labelled "Mac", each choice a Mac\'s name.');
     expect(text).toContain('A pick moves the lights to the other Mac with no restart, online or offline, armed or not.');
     expect(text).toContain('There is no automatic failover and no Eos Backup role: the server talks to one Mac at a time and does not watch the standby.');
-    expect(text).toContain('With the flag off, or one Mac, the row offers no pick and the lights stay on the first Mac.');
+    expect(text).toContain('With one Mac, the row offers no pick.');
   });
 
   it('makes the standby Mac ready before the service: the show file, ETCnomad, a reservation, and the ping', async () => {
@@ -557,12 +556,12 @@ describe("the README's lights pick", () => {
     return readFile(join(REPO_ROOT, 'README.md'), 'utf8');
   }
 
-  it("describes the Lights row's Mac pick behind the flag, its question, the pause, Arm and Fire again", async () => {
+  it("describes the Lights row's Mac pick, its question, the pause, Arm and Fire again", async () => {
     const text = await readme();
 
-    expect(text).toContain('With the connections config\'s `release_lights_failover` on and two or more Macs in the `hosts` list of its `eos` section, the Lights row\'s first line names the Mac the lights follow, `Mac: <name>`, and the row has a "Mac" select listing the Macs by name, which works offline too and with no set known.');
+    expect(text).toContain('With two or more Macs in the `hosts` list of the connections config\'s `eos` section, the Lights row\'s first line names the Mac the lights follow, `Mac: <name>`, and the row has a "Mac" select listing the Macs by name, which works offline too and with no set known.');
     expect(text).toContain('Picking another Mac asks "Move the lights to <name>? Move the Gadget II and open the show file there first."; on OK the lights move to that Mac with no restart. Armed or paused lights pause, and the row reads "Paused: moved to <name>. Arm to follow the set." until Arm, which fires nothing; disarmed lights stay "Disarmed". Fire again then fires the song cue of the song playing on that Mac.');
-    expect(text).toContain('With the flag off, or one Mac, the row offers no pick and the lights follow the first Mac.');
+    expect(text).toContain('With one Mac, the row offers no pick and the lights follow it.');
     expect(text).toContain('The pick is kept per connections config file, in `lights-picks.json` beside `propresenter-picks.json`, so it survives a restart, and `docs/install.md`, section 9, gives the failover procedure.');
     expect(text).not.toContain('\u2014');
   });
@@ -570,14 +569,14 @@ describe("the README's lights pick", () => {
   it('says the lights step talks to the Mac the producer picked last for that connections config, and never changes the pick', async () => {
     const text = await readme();
 
-    expect(text).toContain('Eos is the first Mac of the `eos` section, or, with the connections config\'s `release_lights_failover` on and two or more Macs in its `hosts`, the Mac the producer picked last for that connections config, and the lights step never changes the pick.');
-    expect(text).toContain('Eos is the first Mac of the `eos` section, or, with `release_lights_failover` on and two or more Macs in `hosts`, the Mac the producer picked last on the Lights row for that connections config, kept in `lights-picks.json` in the same folder, with the first Mac when none is kept or the one kept is no longer listed; the lights step reads that pick and never changes it.');
+    expect(text).toContain('Eos is the first Mac of the `eos` section, or, with two or more Macs in its `hosts`, the Mac the producer picked last for that connections config, and the lights step never changes the pick.');
+    expect(text).toContain('Eos is the first Mac of the `eos` section, or, with two or more Macs in `hosts`, the Mac the producer picked last on the Lights row for that connections config, kept in `lights-picks.json` in the same folder, with the first Mac when none is kept or the one kept is no longer listed; the lights step reads that pick and never changes it.');
   });
 
   it("puts the Mac line before the saved path in the lights step's summary", async () => {
     const text = await readme();
 
-    expect(text).toContain('then, with `release_lights_failover` on and a `hosts` list, `Eos on <name> at <host>:<port> saved the show:`, naming the Mac whose ETCnomad saved it, and, last, the path of the show file the save made:');
+    expect(text).toContain('then, with a `hosts` list, `Eos on <name> at <host>:<port> saved the show:`, naming the Mac whose ETCnomad saved it, and, last, the path of the show file the save made:');
     expect(text).toContain('Eos on <name> at <host>:<port> saved the show:\n<show folder>/<weekly show name prefix> <date> <time of the save>.esf3d\n```');
   });
 });

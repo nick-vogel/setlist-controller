@@ -186,7 +186,7 @@ describe('the lights', () => {
       { name: 'iMac', host: '127.0.0.1', port: iMac.port },
       { name: 'Production Mac', host: '127.0.0.1', port: productionMac.port },
     ];
-    await writeFile(config, JSON.stringify({ targets: { eos: { hosts, cueList: 1 } }, features: { release_lights_failover: true } }));
+    await writeFile(config, JSON.stringify({ targets: { eos: { hosts, cueList: 1 } } }));
     // Named relative to the working folder, as a command line may, so the key is the resolved path.
     const { server, appSupport } = await start({}, ['--connections-config', relative(process.cwd(), config)]);
 
