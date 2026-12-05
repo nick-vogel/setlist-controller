@@ -21,7 +21,8 @@
     "build": "vite build",
     "start": "node src/server/main.ts --connections-config \"$HOME/Library/Application Support/setlist-controller/connections-production.json\"",
     "build-set": "node src/set-builder/main.ts",
-    "lateness": "node src/lateness/main.ts"
+    "lateness": "node src/lateness/main.ts",
+    "secrets:seed": "node src/install/seed-secrets.ts"
   },
   "dependencies": {
     "@julusian/midi": "3.8.1",
