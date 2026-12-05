@@ -1,3 +1,4 @@
+import { existsSync, readFileSync } from 'node:fs';
 import { chmod, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -42,9 +43,10 @@ describe('the seed command', () => {
     return { rig, sops, envs, env };
   }
 
-  async function seed({ env }: Setup, extra: NodeJS.ProcessEnv = {}) {
+  async function seed({ env, rig }: Setup, extra: NodeJS.ProcessEnv = {}) {
     const result = await runScript('secrets:seed', [], { env: { ...env, ...extra } });
-    for (const value of VALUES) {
+    const held = [leaderFile(rig), producerFile(rig)].filter((file) => existsSync(file)).map((file) => readFileSync(file, 'utf8').trim()).filter((value) => value.length >= 8);
+    for (const value of [...VALUES, ...held]) {
       expect(result.stdout).not.toContain(value);
       expect(result.stderr).not.toContain(value);
     }

@@ -1,4 +1,5 @@
 import { spawnSync } from 'node:child_process';
+import { existsSync, readFileSync } from 'node:fs';
 import { chmod, cp, mkdir, readdir, readFile, stat, symlink, utimes, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -49,9 +50,12 @@ describe.skipIf(process.platform !== 'darwin')('the secrets step of the install 
     await writeFile(sopsFile(envs), text);
   }
 
-  function step({ root, rig, env }: Setup, extra: NodeJS.ProcessEnv = {}) {
+  function step({ root, rig, env, envs }: Setup, extra: NodeJS.ProcessEnv = {}) {
     const result = spawnSync(join(root, 'scripts/install-secrets.sh'), [], { env: { ...env, ...extra }, cwd: rig.home, encoding: 'utf8' });
-    for (const value of VALUES) {
+    const held = existsSync(sopsFile(envs))
+      ? readFileSync(sopsFile(envs), 'utf8').split('\n').filter((line) => line.includes('=')).map((line) => line.slice(line.indexOf('=') + 1)).filter((value) => value.length >= 8)
+      : [];
+    for (const value of [...VALUES, ...held]) {
       expect(result.stdout).not.toContain(value);
       expect(result.stderr).not.toContain(value);
     }
