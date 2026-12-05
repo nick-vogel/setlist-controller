@@ -6,7 +6,7 @@ import { nameKey } from './name-rule.ts';
 // heading rule reads (chartHeading) goes in once, by the set builder's name rule (nameKey), in first-played order, in
 // upper case, as Planning Center's chord chart asks headings to be typed. Count Off, which no chart holds, and a
 // locator whose name is blank, as MultiTracks marks a song's end, are left out without a word. Every other name, such
-// as Outro or Pre Chorus, is no heading the chart view can read, so it is left out too, once each in first-played
+// as Post Chorus, is no heading the chart view can read, so it is left out too, once each in first-played
 // order, for a note that names it.
 
 // One song's skeleton: its headings, and the locator names it leaves out with a note.

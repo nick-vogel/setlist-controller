@@ -750,7 +750,7 @@ The chart view shows each song's words and chords under the locator they belong 
 4. Under each heading, type that section's words. Type each chord in square brackets right before the syllable it falls on: `[G]Amazing [D]grace`. Never put a chord in brackets on a heading line, since Planning Center moves it to the line above.
 5. Set the Original Key dropdown to the key the chords are typed in, then save.
 
-A locator the skeleton leaves out, such as Outro, is named in a note after the skeletons. It has no heading yet, so the chart view shows it with its name and bar count.
+A locator the skeleton leaves out, such as Post Chorus, is named in a note after the skeletons. It has no heading yet, so the chart view shows it with its name and bar count.
 
 ### Before the service: the Charts check
 

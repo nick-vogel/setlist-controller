@@ -4315,7 +4315,7 @@ Last line: `ENDING`
 
 Command: no command
 Date line: none
-Question: none: the skill shows the skeleton as printed, passes on the two notes, on WELCOME HOME's Outro and on Yes And Amen's Pre Chorus, Breakdown and Outro, and points Nick to section 12 of the install doc
+Question: none: the skill shows the skeleton as printed, with no note to pass on, since every locator of the three songs is a chart heading, and points Nick to section 12 of the install doc
 
 Pins:
 
@@ -4323,7 +4323,7 @@ Pins:
 When Nick asks for the chart skeleton, the headings to type each song's chord chart under in Planning Center, run it without asking, since it writes nothing.
 For the plan's songs, such as "the chart skeleton for Sunday's plan", run `pnpm build-set --plan --skeleton`, with any `--date`, `--service-type`, `--plan-id` or `--skip` he names, by the mapping.
 Show the output as printed: each song's number and title, then its headings, one per line.
-Pass on each `Note:` line on stderr, which names the locators a song's skeleton leaves out, such as Outro, since the chart view shows each of those with its name and bar count.
+Pass on each `Note:` line on stderr, which names the locators a song's skeleton leaves out, such as Post Chorus, since the chart view shows each of those with its name and bar count.
 Then point Nick to section 12 of `docs/install.md`: he pastes each song's headings, not its number and title line, into its arrangement's Lyrics & Chords editor, and types each chord in square brackets right before the syllable it falls on.
 ```
 

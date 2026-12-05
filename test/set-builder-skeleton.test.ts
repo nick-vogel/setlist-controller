@@ -13,6 +13,7 @@ import {
   GRACE,
   GREAT_ARE,
   libraryFile,
+  nameBlankLocator,
   removeWorkspaces,
   setSongVersion,
   snapshotFolder,
@@ -45,9 +46,9 @@ describe('the chart skeleton of a song', { timeout: 30_000 }, () => {
   });
 
   it('leaves out every other name the heading rule does not read, once each, in first-played order', () => {
-    const names = ['Count Off', 'Intro', 'Pre Chorus', 'Chorus', 'Breakdown', 'Outro', 'Pre Chorus', 'Outro', 'Ending', ' '];
+    const names = ['Count Off', 'Intro', 'Post Chorus', 'Chorus', 'Solo', 'Post  Chorus', 'Solo', 'Ending', ' '];
 
-    expect(songSkeleton(names)).toEqual({ headings: ['INTRO', 'CHORUS', 'ENDING'], leftOut: ['Pre Chorus', 'Breakdown', 'Outro'] });
+    expect(songSkeleton(names)).toEqual({ headings: ['INTRO', 'CHORUS', 'ENDING'], leftOut: ['Post Chorus', 'Solo'] });
   });
 
   it('gives an empty skeleton for a song with no locators', () => {
@@ -66,11 +67,11 @@ describe('the skeleton as printed', { timeout: 30_000 }, () => {
   });
 
   it('names the locators a song leaves out in one note', () => {
-    expect(leftOutNote('Great Are You Lord', ['Pre Chorus', 'Breakdown', 'Outro'])).toBe(
-      'Note: "Great Are You Lord" has the locators Pre Chorus, Breakdown and Outro, which are no chart heading, so the skeleton leaves them out. The chart view shows each with its name and bar count.',
+    expect(leftOutNote('Great Are You Lord', ['Post Chorus', 'Solo', 'Coda'])).toBe(
+      'Note: "Great Are You Lord" has the locators Post Chorus, Solo and Coda, which are no chart heading, so the skeleton leaves them out. The chart view shows each with its name and bar count.',
     );
-    expect(leftOutNote('This Is Amazing Grace', ['Outro'])).toBe(
-      'Note: "This Is Amazing Grace" has the locator Outro, which is no chart heading, so the skeleton leaves it out. The chart view shows it with its name and bar count.',
+    expect(leftOutNote('This Is Amazing Grace', ['Solo'])).toBe(
+      'Note: "This Is Amazing Grace" has the locator Solo, which is no chart heading, so the skeleton leaves it out. The chart view shows it with its name and bar count.',
     );
   });
 
@@ -96,13 +97,11 @@ const YES_AND_AMEN = 'Yes And Amen-Jesus Culture-G-72.00bpm';
 const FALL_LIKE_RAIN = 'Fall Like Rain-Passion-E-70.00bpm';
 
 // Each fixture song's skeleton, from the locators of its MultiTrack.als in time order.
-const GRACE_HEADINGS = ['INTRO', 'VERSE 1', 'CHORUS', 'VERSE 2', 'BRIDGE', 'ENDING'];
+const GRACE_HEADINGS = ['INTRO', 'VERSE 1', 'CHORUS', 'VERSE 2', 'BRIDGE', 'OUTRO', 'ENDING'];
 const GOODNESS_HEADINGS = ['INTRO', 'VERSE 1', 'CHORUS', 'VERSE 2', 'BRIDGE', 'INTERLUDE', 'VAMP', 'TAG', 'ENDING'];
-const GREAT_ARE_HEADINGS = ['INTRO', 'VERSE 1', 'CHORUS', 'INTERLUDE', 'VERSE 2', 'BRIDGE', 'ENDING'];
+const GREAT_ARE_HEADINGS = ['INTRO', 'VERSE 1', 'PRE CHORUS', 'CHORUS', 'INTERLUDE', 'VERSE 2', 'BREAKDOWN', 'BRIDGE', 'OUTRO', 'ENDING'];
 const TRUST_HEADINGS = ['INTRO', 'VERSE 1', 'CHORUS', 'VERSE 2', 'VAMP', 'BRIDGE', 'INSTRUMENTAL', 'VERSE 3', 'ENDING'];
 
-const note = (title: string, names: string) =>
-  `Note: "${title}" has the locators ${names}, which are no chart heading, so the skeleton leaves them out. The chart view shows each with its name and bar count.`;
 const noteOne = (title: string, name: string) =>
   `Note: "${title}" has the locator ${name}, which is no chart heading, so the skeleton leaves it out. The chart view shows it with its name and bar count.`;
 
@@ -136,11 +135,12 @@ async function planEnv(workspace: Workspace, fake: PlanningCenter): Promise<Reco
 describe('pnpm build-set --skeleton', { timeout: 30_000 }, () => {
   it('prints the skeleton of each song named, in the order named, each locator name once in first-played order, and the note on stderr', async () => {
     const workspace = await createWorkspace();
+    await nameBlankLocator(workspace, GRACE, 'Post Chorus');
 
     const result = await run(['--skeleton', 'grace', 'lord', '--library', workspace.library], workspace);
 
     expect(result.stdout).toBe(lines('1. This Is Amazing Grace', ...GRACE_HEADINGS, '', '2. Great Are You Lord', ...GREAT_ARE_HEADINGS));
-    expect(result.stderr).toBe(lines(noteOne('This Is Amazing Grace', 'Outro'), note('Great Are You Lord', 'Pre Chorus, Breakdown and Outro')));
+    expect(result.stderr).toBe(lines(noteOne('This Is Amazing Grace', 'Post Chorus')));
     expect(result.code).toBe(0);
   });
 
@@ -270,7 +270,7 @@ describe('pnpm build-set --plan --skeleton', { timeout: 30_000 }, () => {
     const result = await run(['--plan', '--skeleton', '--date', PHASE_0, '--library', workspace.library], workspace, env);
 
     expect(result.stdout).toBe(lines('1. WELCOME HOME', ...GRACE_HEADINGS, '', '2. Yes And Amen', ...GREAT_ARE_HEADINGS, '', '3. Fall Like Rain', ...GOODNESS_HEADINGS));
-    expect(result.stderr).toBe(lines(noteOne('WELCOME HOME', 'Outro'), note('Yes And Amen', 'Pre Chorus, Breakdown and Outro')));
+    expect(result.stderr).toBe('');
     expect(result.code).toBe(0);
     expect(await snapshotFolder(workspace.dir)).toEqual(before);
     expect(fake.requests.every(({ method }) => method === 'GET')).toBe(true);
@@ -285,7 +285,7 @@ describe('pnpm build-set --plan --skeleton', { timeout: 30_000 }, () => {
     const result = await run(['--plan', '--skeleton', '--date', PHASE_0, '--library', workspace.library], workspace, await planEnv(workspace, fake));
 
     expect(result.stdout).toBe(lines('1. WELCOME HOME', ...GRACE_HEADINGS, '', '3. Fall Like Rain', ...GOODNESS_HEADINGS));
-    expect(result.stderr).toBe(lines(noteOne('WELCOME HOME', 'Outro'), `"Yes And Amen" has no song folder in ${workspace.library}. To leave it out of the set, give --skip 2.`));
+    expect(result.stderr).toBe(lines(`"Yes And Amen" has no song folder in ${workspace.library}. To leave it out of the set, give --skip 2.`));
     expect(result.code).toBe(1);
   });
 });
@@ -300,7 +300,7 @@ describe('pnpm build-set --plan --skeleton --skip', { timeout: 30_000 }, () => {
     const result = await run(['--plan', '--skeleton', '--skip', '2', '--date', PHASE_0, '--library', workspace.library], workspace, await planEnv(workspace, fake));
 
     expect(result.stdout).toBe(lines('1. WELCOME HOME', ...GRACE_HEADINGS, '', '3. Fall Like Rain', ...GOODNESS_HEADINGS));
-    expect(result.stderr).toBe(lines(noteOne('WELCOME HOME', 'Outro')));
+    expect(result.stderr).toBe('');
     expect(result.code).toBe(0);
   });
 });
