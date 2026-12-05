@@ -6,7 +6,7 @@ import { chartHeading, SECTION_WORDS } from '../src/shared/chart-heading.ts';
 
 describe('the chart heading rule', () => {
   it('names the section words of the spec, in its order', () => {
-    expect(SECTION_WORDS).toEqual(['Intro', 'Verse', 'Pre-Chorus', 'Chorus', 'Bridge', 'Tag', 'Interlude', 'Instrumental', 'Turnaround', 'Vamp', 'Ending']);
+    expect(SECTION_WORDS).toEqual(['Intro', 'Verse', 'Pre-Chorus', 'Chorus', 'Bridge', 'Refrain', 'Tag', 'Interlude', 'Instrumental', 'Turnaround', 'Vamp', 'Ending']);
   });
 
   it.each([
@@ -16,6 +16,7 @@ describe('the chart heading rule', () => {
     ['PRE-CHORUS', { word: 'Pre-Chorus' }],
     ['Chorus', { word: 'Chorus' }],
     ['bRiDgE', { word: 'Bridge' }],
+    ['Refrain', { word: 'Refrain' }],
     ['TAG', { word: 'Tag' }],
     ['Interlude', { word: 'Interlude' }],
     ['INSTRUMENTAL', { word: 'Instrumental' }],
@@ -25,6 +26,7 @@ describe('the chart heading rule', () => {
     ['VERSE 1', { word: 'Verse', number: 1 }],
     ['Chorus 2', { word: 'Chorus', number: 2 }],
     ['  Bridge 3  ', { word: 'Bridge', number: 3 }],
+    ['REFRAIN 1', { word: 'Refrain', number: 1 }],
     ['Verse  12', { word: 'Verse', number: 12 }],
   ])('reads %j as a heading', (line, heading) => {
     expect(chartHeading(line)).toEqual(heading);

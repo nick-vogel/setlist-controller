@@ -5,7 +5,7 @@
 // skeleton and the browser's chart view read headings by this one rule, so it holds no node import.
 
 // The section words, in the spec's order.
-export const SECTION_WORDS = ['Intro', 'Verse', 'Pre-Chorus', 'Chorus', 'Bridge', 'Tag', 'Interlude', 'Instrumental', 'Turnaround', 'Vamp', 'Ending'] as const;
+export const SECTION_WORDS = ['Intro', 'Verse', 'Pre-Chorus', 'Chorus', 'Bridge', 'Refrain', 'Tag', 'Interlude', 'Instrumental', 'Turnaround', 'Vamp', 'Ending'] as const;
 
 export type SectionWord = (typeof SECTION_WORDS)[number];
 
