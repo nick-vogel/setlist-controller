@@ -877,7 +877,7 @@ When the plan gave a transition, a pad from a `Prayer` item or an overlap from a
 A transition the plan gave, a pad from a `Prayer` item or an overlap from an `overlap` note, is none Nick named, so it does not cross.
 | "the set from the plan", "from Planning Center" | `--plan`, by The plan path |
 Ask, one line per open point, and show no command until Nick has answered each, when the request holds:
-Then a line for each item that is no song, from the first song on, such as `Prayer: a pad after song 2` or `Message: no effect`, then a `Warning:` line for each song whose plan BPM or meter differs from its folder's, then one for each song whose arrangement has no chart text in Planning Center, and one for each whose chart text has no chords in square brackets.
+Then a line for each item that is no song, from the first song on, such as `Prayer: a pad after song 2` or `Message: no effect`, then a `Warning:` line for each song whose plan BPM or meter differs from its folder's, then one for each song whose arrangement has no chart text in Planning Center, one for each whose chart text has no chords in square brackets, and one for each whose chart has no heading for one of its locators, naming those locators, which the chart view shows with no chords.
 Then each item line that sits between two songs, as printed, so Nick sees an item that does or does not make a pad, then each warning as printed.
 A warning never stops the build.
 ```
@@ -4001,7 +4001,7 @@ Pins:
 ```
 When Nick asks for the set from the plan ("Sunday's set from the plan", "build it from Planning Center"), the songs, their keys and the plan's transitions come from the week's plan in Planning Center, not from his words.
 Run `pnpm build-set --plan --list` from this repo's root, without asking.
-Then a line for each item that is no song, from the first song on, such as `Prayer: a pad after song 2` or `Message: no effect`, then a `Warning:` line for each song whose plan BPM or meter differs from its folder's, then one for each song whose arrangement has no chart text in Planning Center, and one for each whose chart text has no chords in square brackets.
+Then a line for each item that is no song, from the first song on, such as `Prayer: a pad after song 2` or `Message: no effect`, then a `Warning:` line for each song whose plan BPM or meter differs from its folder's, then one for each song whose arrangement has no chart text in Planning Center, one for each whose chart text has no chords in square brackets, and one for each whose chart has no heading for one of its locators, naming those locators, which the chart view shows with no chords.
 When no song line and no song change has a problem, it then runs the build's own checks on the songs' folders, with the template, stem map, transitions and pads folder the build would use, and prints each problem the build would stop on, on stderr after the listing.
 Exit 1 with song lines that are all clean (each holds a folder name, and a `<transition>, <source>` field where one is due), and one or more problem lines on stderr after the listing: these are the build's own checks, run because no song line and no song change has a problem.
 The lines are on stderr, after the listing, word for word as the build prints them.

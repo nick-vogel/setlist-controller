@@ -1,3 +1,6 @@
+import { parseChart } from '../shared/chart.ts';
+import { matchChart } from '../shared/chart-match.ts';
+import { readFlags } from '../shared/locator-flags.ts';
 import { valueOf } from './als.ts';
 import { timeSignature } from './meter.ts';
 import type { PlanSong } from './plan-reader.ts';
@@ -47,11 +50,41 @@ export function chartWarnings(songs: PlanSong[], skipped: Skipped = NO_SKIPS): s
     if (skipped.has(index + 1)) return [];
     const song = `song ${index + 1}, "${title}"`;
     if (chartText === undefined) return [`Warning: ${song}, has no chart text in Planning Center, so the chart view shows "No chart for this song".`];
-    if (!/\[[^\]]*\S[^\]]*\]/.test(chartText)) {
+    if (!/\[[^\]]*[^\]\s][^\]]*\]/.test(chartText)) {
       return [`Warning: ${song}, has chart text in Planning Center with no chords in square brackets, so the chart view shows no chords for it.`];
     }
     return [];
   });
+}
+
+// The warnings --plan --list gives, after the chart warnings, for each song whose chart has no heading for one of its
+// locators, by the rule the server's Charts check judges a chart by (chart-match.ts), so the line names the sections the
+// Charts row would list under Cannot match. `locators` holds each song's locator names in time order, by position, or
+// undefined for a song with no folder or one that cannot be read. A locator's flags are no part of its name, and a blank
+// name, as MultiTracks marks a song's end, is no section. A song with no chart text, which chartWarnings warns of, and
+// a song --skip leaves out get none. A warning never stops the build.
+export function headingWarnings(songs: PlanSong[], locators: (string[] | undefined)[], skipped: Skipped = NO_SKIPS): string[] {
+  return songs.flatMap(({ title, chartText }, index) => {
+    const names = locators[index];
+    if (skipped.has(index + 1) || chartText === undefined || names === undefined) return [];
+    const sections = names.map((name) => ({ name: readFlags(name).name.trim() })).filter(({ name }) => name !== '');
+    const { unmatched } = matchChart(sections, parseChart(chartText));
+    const last = unmatched.at(-1);
+    if (last === undefined) return [];
+    const listed = unmatched.length === 1 ? last : `${unmatched.slice(0, -1).join(', ')} and ${last}`;
+    return [`Warning: song ${index + 1}, "${title}", has no heading in its Planning Center chart for ${listed}, so the chart view shows ${unmatched.length === 1 ? 'it' : 'them'} with no chords.`];
+  });
+}
+
+// The locator names of the song in `folder`, in time order; or undefined when the song cannot be read, which the build
+// itself reports. Never throws.
+export async function locatorNames(library: string, folder: string): Promise<string[] | undefined> {
+  try {
+    const { song } = await readSong(library, folder);
+    return song?.locators.map((locator) => valueOf(locator, 'Name'));
+  } catch {
+    return undefined;
+  }
 }
 
 // The time signature the song in `folder` starts in, as the summary writes it, `6/8`; or undefined when the song cannot
