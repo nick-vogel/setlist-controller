@@ -370,3 +370,26 @@ Tests added: 33 (19 in `test/install-secrets.test.ts`, 12 in `test/seed-secrets.
 
 ## Verdict
 **Ready with follow-ups.** No CRITICAL or HIGH finding, and the feature does what the ticket asks. The gate: fix finding 1 (MEDIUM, tests only, about eight lines in two files) before the merge. Findings 2 to 8 are LOW and can ship as follow-up tickets; 2, 3 and 4 are one small change and one test each, so taking them in the same round is cheap. After the merge, the maintainer's seed and install with the real `sops` close item A.
+
+## Remediation — 2026-12-04
+Scope: CRITICAL, HIGH and MEDIUM, which in this doc is finding 1 alone. Findings 2 to 8 are LOW and are deferred, unfixed, for Nick to triage.
+
+| Finding | Commit | Proof | Comments added | Verify verdict |
+| --- | --- | --- | --- | --- |
+| 1 (MEDIUM) | `10238b3` setlist-controller#190 pre-PR review 1 finding 1: check the output for the values the run held, not only four fixed ones | red→green: `docs/reviews/setlist-controller-190/repro/value-in-refusal-message.sh` printed `SURVIVED`, exit 1, before, and `CAUGHT` (3 tests red), exit 0, after; `pnpm exec vitest run test/install-secrets.test.ts test/seed-secrets.test.ts` 31 of 31 on the real code; `pnpm typecheck` and `eslint` on both files exit 0 | 0 | proved by execution (MEDIUM, tests only, no shared core, so no verify agent) |
+| 2 (LOW) | — deferred | — | — | LOW tail, not worked |
+| 3 (LOW) | — deferred | — | — | LOW tail, not worked |
+| 4 (LOW) | — deferred | — | — | LOW tail, not worked |
+| 5 (LOW) | — deferred | — | — | LOW tail, not worked |
+| 6 (LOW) | — deferred | — | — | LOW tail, not worked |
+| 7 (LOW) | — deferred | — | — | LOW tail, not worked |
+| 8 (LOW) | — deferred | — | — | LOW tail, not worked |
+
+### Known regressions, deferred
+- None.
+
+### Rework briefs
+- None: no verify pass ran and no rework was needed.
+
+### Approach decisions (this round)
+- Finding 1 follows the recorded decision above as written: the held values come from the SOPS file the step's test wrote and from the leader and producer files the seed read, and values under 8 characters are left out of the check so an empty or tiny value cannot match ordinary output.
