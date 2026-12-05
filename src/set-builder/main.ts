@@ -19,7 +19,7 @@ import { pickFolders, planFolders, type FolderPick } from './plan-folders.ts';
 import { existingSetLine, listingHasProblems, planListing } from './plan-list.ts';
 import { API_BASE, readPlan, readToken, tokenFilePath, type Plan, type PlanSong } from './plan-reader.ts';
 import type { OrderWarning } from './plan-order.ts';
-import { chartWarnings, planWarnings, startingMeter } from './plan-warnings.ts';
+import { chartWarnings, headingWarnings, locatorNames, planWarnings, startingMeter } from './plan-warnings.ts';
 import { keptPositions, lastKept, NO_SKIPS, transitionsWithFlags, type FlagTransition, type Skipped, type TransitionSource } from './plan-transitions.ts';
 import { DEFAULT_STEM_MAP_PATH, readRecipe, readStemMapFile, updateRecipe } from './recipe.ts';
 import { defaultSetDate } from './set-date.ts';
@@ -89,8 +89,9 @@ so does a # at the start of a line. PCO_ENV may start with ~/ for your home fold
 when its group or other users can read it, and chmod 600 <file> fixes that. The token never goes on the command
 line.
 Build while the Mac is on the internet, before it joins the stage network.
---plan --list warns, after the songs, for a song whose arrangement has no chart text in Planning Center, and for chart
-text with no chords in square brackets.
+--plan --list warns, after the songs, for a song whose arrangement has no chart text in Planning Center, for chart
+text with no chords in square brackets, and for a chart with no heading for one of the song's locators, naming each
+such locator, which the chart view shows with no chords.
 A plan build's summary and --plan --list warn, after the songs, when the plan's BPM for a song differs from the BPM
 its folder name writes, or the plan's meter from the meter the song starts in. A warning never stops the build.
 --overlap n overlaps song n into the next one: the next song's Count Off starts on song n's Ending, where song n's
@@ -533,7 +534,8 @@ async function planList(): Promise<void> {
   const { picks } = picked;
   const folders = picks.map((pick) => (pick?.ok === true ? pick.folder : undefined));
   const meters = await Promise.all(folders.map((folder) => (folder === undefined ? undefined : startingMeter(library, folder))));
-  const warnings = [...planWarnings(plan.songs, folders, meters), ...chartWarnings(plan.songs, skipped)];
+  const locators = await Promise.all(folders.map((folder) => (folder === undefined ? undefined : locatorNames(library, folder))));
+  const warnings = [...planWarnings(plan.songs, folders, meters), ...chartWarnings(plan.songs, skipped), ...headingWarnings(plan.songs, locators, skipped)];
   for (const line of planListing({ date, plan, picks, skipped, transitions, problems, sources, warnings, existingSet: existingSet(date, replace) })) console.log(line);
   if (listingHasProblems({ picks, problems })) {
     process.exitCode = 1;

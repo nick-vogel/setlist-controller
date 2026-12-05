@@ -1,7 +1,6 @@
 import { parseChart } from '../shared/chart.ts';
-import { COUNT_OFF } from '../shared/count-in.ts';
-import { nameKey, namesMatch } from '../shared/match-name.ts';
-import { matchSection } from '../shared/occurrence.ts';
+import { matchChart } from '../shared/chart-match.ts';
+import { namesMatch } from '../shared/match-name.ts';
 import { chartForSong } from '../shared/set-manifest.ts';
 import { songTitle, type SetList, type Song } from '../shared/snapshot.ts';
 import type { SetManifestFile } from './set-manifest.ts';
@@ -18,10 +17,6 @@ export type ChartsTarget = Target & {
   // The manifest changed, so the check runs again. Nothing before the target starts.
   changed(): void;
 };
-
-// The locators no chart heading is for: the count before the song, the set builder's pads after it,
-// and its End, which the set parser never makes a section but which the spec names.
-const NO_HEADING = [COUNT_OFF, 'Pad', 'Pad Out', 'End'];
 
 // The line the page shows when every song of the set has its chart.
 const PASS_TEXT = 'Every song and section matches.';
@@ -63,17 +58,8 @@ function check(set: SetList, path: string, manifest: SetManifestFile): FileCheck
       continue;
     }
     const chart = parseChart(found.chartText);
-    const reached = new Set<object>();
-    const unmatched = new Set<string>();
-    song.sections.forEach((section, index) => {
-      if (NO_HEADING.some((name) => namesMatch(name, section.name))) return;
-      const heading = matchSection(song.sections, index, chart.sections);
-      if (heading !== undefined) reached.add(heading);
-      else if (!unmatched.has(nameKey(section.name))) {
-        unmatched.add(nameKey(section.name));
-        result.unmatched.push(`${title}: ${section.name}`);
-      }
-    });
+    const { unmatched, reached } = matchChart(song.sections, chart);
+    for (const name of unmatched) result.unmatched.push(`${title}: ${name}`);
     if ((found.chartKey ?? '').trim() === '') {
       result.notes.push(found.stemsKey === null ? `${title}: no chart key and no stems key, the chords show as typed` : `${title}: no chart key, the stems key ${found.stemsKey} is used`);
     }
