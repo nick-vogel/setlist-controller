@@ -761,12 +761,13 @@ function eosTarget(clock: Pick<Clock, 'every' | 'now'>, { macs, cueList }: EosSe
     showLines();
     done.end(true);
   };
-  // The lights row's read-only lines: the live cue, once Eos has named one, as the line the row
-  // always shows, and under it each cue of the list, in list order, once a read has finished, as the
-  // list the row caps in height and scrolls, so a long cue list never hides the live cue. The live
-  // cue's line in that list is the one the row marks and keeps in view, none while it is not listed.
-  // Cue 0, the list faded out by a Back on its first cue (back-first-cue.json), shows no live cue
-  // line and marks no line, as before the first fire.
+  // The lights row's read-only lines: for one named Mac (no pick), its Mac line, followed by the
+  // live cue once Eos has named one, as the lines the row always shows, and under them each cue of
+  // the list, in list order, once a read has finished, as the list the row caps in height and
+  // scrolls, so a long cue list never hides the live cue. The live cue's line in that list is the
+  // one the row marks and keeps in view, none while it is not listed. Cue 0, the list faded out by
+  // a Back on its first cue (back-first-cue.json), shows no live cue line and marks no line, as
+  // before the first fire.
   const showLines = () => {
     const listed = listRead && cues.length > 0;
     const list = !listRead ? [] : listed ? cues.map((cue) => cueLine('Cue', cue)) : [`Cue list ${cueList} has no cues.`];

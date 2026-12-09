@@ -3764,11 +3764,14 @@ describe('how late the lights get and fire a cue', () => {
 
 
 describe('the lights on a list of named Macs', () => {
-  // The second fake Eos, the Production Mac, which the lights never connect to.
+  // Extra fake Eos instances beyond the first, which the lights never connect to.
   let other: FakeEos | undefined;
+  let third: FakeEos | undefined;
   afterEach(async () => {
     await other?.close();
     other = undefined;
+    await third?.close();
+    third = undefined;
   });
 
   // The eos section with a "hosts" list of the iMac, then the Production Mac, on these fakes.
@@ -3830,20 +3833,18 @@ describe('the lights on a list of named Macs', () => {
     `The lights could not reach Eos on iMac at 127.0.0.1:${port}: no answer within 3 seconds. Check the address, that OSC RX and TX are on, and that the OSC TCP mode is OSC 1.0.`;
   const stoppedOn = (port: number) => `Eos on iMac stopped answering the lights at 127.0.0.1:${port}.`;
 
+  // Any Mac line in any snapshot the producer received, and the pick matcher for a named Mac.
+  const macStateLines = (producer: { received: ProducerSnapshot[] }) =>
+    producer.received.flatMap((snapshot) => [...(rowOf(snapshot, 'eos')?.state ?? []), ...(rowOf(snapshot, 'eos')?.list ?? [])]).filter((line) => line.startsWith('Mac'));
+  const pickedMac = (name: string) => expect.objectContaining({ label: 'Mac', picked: { id: name, label: name } });
+
   it('come online on the first Mac only, and name it in the pick alone, not in its state lines', async () => {
     const { first, second, shows, latest, producer } = await macsRig();
 
     await shows(['Live cue 8', ...RECORDED_LIST]);
 
-    expect(latest()).toEqual(
-      expect.objectContaining({
-        configured: true,
-        connection: 'online',
-        problems: [],
-        pick: expect.objectContaining({ label: 'Mac', picked: { id: 'iMac', label: 'iMac' } }),
-      }),
-    );
-    expect(everyLine(producer).filter((line) => line.startsWith('Mac:'))).toEqual([]);
+    expect(latest()).toEqual(expect.objectContaining({ configured: true, connection: 'online', problems: [], pick: pickedMac('iMac') }));
+    expect(macStateLines(producer)).toEqual([]);
     expect(first.accepted()).toBeGreaterThanOrEqual(1);
     expect(second.accepted()).toBe(0);
   });
@@ -3902,39 +3903,34 @@ describe('the lights on a list of named Macs', () => {
     await comesOnline();
 
     expect(latest()?.state).toEqual([]);
-    expect(latest()?.pick).toEqual(expect.objectContaining({ label: 'Mac', picked: { id: 'iMac', label: 'iMac' } }));
+    expect(latest()?.pick).toEqual(pickedMac('iMac'));
     first.releaseReads();
     await vi.waitFor(() => expect(latest()?.list.length).toBeGreaterThan(0));
     expect(latest()?.state).toEqual([]);
-    expect(everyLine(producer).filter((line) => line.startsWith('Mac:'))).toEqual([]);
+    expect(macStateLines(producer)).toEqual([]);
   });
 
   it('name the Mac in the pick alone with three Macs too, with no Mac state line', async () => {
-    const third = await startFakeEos();
-    try {
-      const threeMacs = (first: FakeEos, second: FakeEos) => ({
-        eos: {
-          hosts: [
-            { name: 'iMac', host: '127.0.0.1', port: first.port },
-            { name: 'Production Mac', host: '127.0.0.1', port: second.port },
-            { name: 'Backup Mac', host: '127.0.0.1', port: third.port },
-          ],
-          cueList: 1,
-        },
-      });
-      const { shows, latest, producer } = await macsRig({ targets: threeMacs });
+    third = await startFakeEos();
+    const extra = third;
+    const threeMacs = (first: FakeEos, second: FakeEos) => ({
+      eos: {
+        hosts: [
+          { name: 'iMac', host: '127.0.0.1', port: first.port },
+          { name: 'Production Mac', host: '127.0.0.1', port: second.port },
+          { name: 'Backup Mac', host: '127.0.0.1', port: extra.port },
+        ],
+        cueList: 1,
+      },
+    });
+    const { shows, latest, producer } = await macsRig({ targets: threeMacs });
 
-      await shows(['Live cue 8', ...RECORDED_LIST]);
+    await shows(['Live cue 8', ...RECORDED_LIST]);
 
-      expect(latest()?.pick).toEqual(expect.objectContaining({ label: 'Mac', picked: { id: 'iMac', label: 'iMac' } }));
-      expect(everyLine(producer).filter((line) => line.startsWith('Mac:'))).toEqual([]);
-    } finally {
-      await third.close();
-    }
+    expect(latest()?.pick).toEqual(pickedMac('iMac'));
+    expect(macStateLines(producer)).toEqual([]);
   });
 
-  // The row's lines in every snapshot the producer received, so a test can tell no snapshot named a Mac.
-  const everyLine = (producer: { received: ProducerSnapshot[] }) => producer.received.flatMap((snapshot) => [...(rowOf(snapshot, 'eos')?.state ?? []), ...(rowOf(snapshot, 'eos')?.list ?? [])]);
   const refusedAt = (port: number) => `The lights could not connect to Eos at 127.0.0.1:${port}: connect ECONNREFUSED 127.0.0.1:${port}.`;
   it('read a "host" config as before: no Mac on the row or in its problem lines', async () => {
     const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -3947,7 +3943,7 @@ describe('the lights on a list of named Macs', () => {
     await first.refuse();
 
     await vi.waitFor(() => expect(latest()).toEqual(expect.objectContaining({ connection: 'offline', problems: ['Eos closed the connection to the lights.'] })));
-    expect(everyLine(producer).filter((line) => line.startsWith('Mac'))).toEqual([]);
+    expect(macStateLines(producer)).toEqual([]);
     logged.mockRestore();
   });
 
@@ -4095,6 +4091,18 @@ describe('the lights picking a Mac', () => {
       async shows(lines: string[]) {
         await vi.waitFor(() => expect([...(latest()?.state ?? []), ...(latest()?.list ?? [])]).toEqual(lines), { timeout: 2000, interval: 20 });
       },
+      // Moves the lights' clock past the pause before a connect again until the first fake has
+      // accepted a new connection, then waits for the lights online, as macsRig's comesOnline does.
+      async comesOnline() {
+        const before = first.accepted();
+        await vi.waitFor(
+          () => {
+            if (first.accepted() === before) clock.stall(RETRY_MS);
+            expect(latest()?.connection).toBe('online');
+          },
+          { timeout: 2000, interval: 20 },
+        );
+      },
       // Resolves with the lights row once it is online on that Mac, as the pick names it, and its
       // check has answered, so the cue list is read and the set held.
       async readOn(mac: string) {
@@ -4149,7 +4157,6 @@ describe('the lights picking a Mac', () => {
     expect(second.accepted()).toBeGreaterThanOrEqual(1);
     await vi.waitFor(() => expect(first.open()).toBe(0));
     await shows(listOf(PRODUCTION_SHOW));
-    expect(latest()?.state).toEqual([]);
   });
 
   it('move to the second Mac on a pick while the first refuses them, and drop the problem line about the first', async () => {
@@ -4185,7 +4192,7 @@ describe('the lights picking a Mac', () => {
   });
 
   it("send Go and Back to the new Mac alone after a pick, and show its cue list and check its show", async () => {
-    const { first, second, latest, readOn, pick, press, shows } = await pickRig({ playing: false, position: 0 });
+    const { first, second, readOn, pick, press, shows } = await pickRig({ playing: false, position: 0 });
     const before = await readOn('iMac');
     expect(before.check).toEqual(expect.objectContaining({ kind: 'unmatched', names: ['Great Are You Lord: no cue'] }));
 
@@ -4199,7 +4206,6 @@ describe('the lights picking a Mac', () => {
     expect(cueListMessages(first)).toEqual([]);
     // Go fired cue 1 and Back faded the list out from it, to cue 0, which shows no live cue line.
     await shows(listOf(PRODUCTION_SHOW));
-    expect(latest()?.state).toEqual([]);
   });
 
   it('change nothing on a pick of the Mac they follow: no reconnect and no pause', async () => {
@@ -4243,7 +4249,7 @@ describe('the lights picking a Mac', () => {
     expect(fires(first)).toEqual([]);
   });
 
-  it('offer the pick only with two Macs, and take no pick sent anyway with one Mac', async () => {
+  it('offer the pick and omit the Mac state line only with two Macs; with one named Mac, take no pick and name it on the row before and after the cue list is read', async () => {
     // Closes the rig and both fakes, so the next config starts afresh.
     const restart = async () => {
       await rig?.close();
@@ -4260,31 +4266,24 @@ describe('the lights picking a Mac', () => {
     await restart();
 
     const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
-    try {
-      const oneMac = (first: FakeEos) => ({ eos: { hosts: [{ name: 'iMac', host: '127.0.0.1', port: first.port }], cueList: 1 } });
-      const { first, second, latest, pick, producer, clock } = await pickRig({ targets: oneMac, refusing: true });
-      first.holdReads();
-      await first.accept();
-      await vi.waitFor(() => {
-        if (first.accepted() === 0) clock.stall(RETRY_MS);
-        expect(latest()?.connection).toBe('online');
-      });
-      // With one named Mac there is no pick, so the row still names the Mac as soon as it is online, before the cue list is read.
-      await vi.waitFor(() => expect(latest()?.state).toEqual(['Mac: iMac']));
-      first.releaseReads();
-      await producer.snapshot((snapshot) => rowOf(snapshot, 'eos')?.connection === 'online' && rowOf(snapshot, 'eos')?.check.kind !== 'not-checked');
-      const accepted = first.accepted();
+    const oneMac = (first: FakeEos) => ({ eos: { hosts: [{ name: 'iMac', host: '127.0.0.1', port: first.port }], cueList: 1 } });
+    const { first, second, latest, pick, producer, comesOnline } = await pickRig({ targets: oneMac, refusing: true });
+    first.holdReads();
+    await first.accept();
+    await comesOnline();
+    await vi.waitFor(() => expect(latest()?.state).toEqual(['Mac: iMac']));
+    first.releaseReads();
+    await producer.snapshot((snapshot) => rowOf(snapshot, 'eos')?.connection === 'online' && rowOf(snapshot, 'eos')?.check.kind !== 'not-checked');
+    const accepted = first.accepted();
 
-      await pick('Production Mac');
+    await pick('Production Mac');
 
-      expect(latest()?.pick).toBeNull();
-      expect(latest()?.state).toEqual(['Mac: iMac']);
-      expect(first.accepted()).toBe(accepted);
-      expect(first.open()).toBe(1);
-      expect(second.accepted()).toBe(0);
-    } finally {
-      logged.mockRestore();
-    }
+    expect(latest()?.pick).toBeNull();
+    expect(latest()?.state).toEqual(['Mac: iMac']);
+    expect(first.accepted()).toBe(accepted);
+    expect(first.open()).toBe(1);
+    expect(second.accepted()).toBe(0);
+    logged.mockRestore();
   });
 });
 
