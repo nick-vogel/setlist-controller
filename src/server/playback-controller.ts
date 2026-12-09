@@ -256,8 +256,10 @@ export function startPlaybackController(
   // gone to Live: a count that needs that set holds its start until Live reports the jump's move to the
   // landing, or until COUNT_IN_LANDING_MS passes (landingWait), since a set in the jump's tick may be
   // lost (abletonosc.ts setSongTime).
-  let countIn: { count: { time: number; end: number }; sent: boolean; reached: boolean; landing: number; started: boolean } | null =
-    null;
+  type CountIn = { count: { time: number; end: number }; sent: boolean; reached: boolean; landing: number; started: boolean };
+  let countIn: CountIn | null = null;
+  // Whether a count-in is held whose start has not gone to Live, which waits for its landing.
+  const startWaits = (held: CountIn | null): held is CountIn => held !== null && !held.started;
   // Stops the timer that ends a held count-in Live never reported starting, once its whole count
   // would have played, or once a Stop's report would have come, while one runs.
   let startWait: (() => void) | null = null;
@@ -841,7 +843,7 @@ export function startPlaybackController(
   // run from here, where Live's count begins.
   const startCount = () => {
     cancelLandingWait();
-    if (!countIn || countIn.started) return;
+    if (!startWaits(countIn)) return;
     countIn.started = true;
     const { landing } = countIn;
     const { time: from, end } = countIn.count;
@@ -859,8 +861,6 @@ export function startPlaybackController(
   const waitForLanding = () => {
     cancelLandingWait();
     landingWait = clock.every(COUNT_IN_LANDING_MS, () => {
-      cancelLandingWait();
-      if (!countIn || countIn.started) return;
       startCount();
       onChange(snapshot());
     });
@@ -1350,7 +1350,7 @@ export function startPlaybackController(
           if (!wrapping) enteredCountOff(before, now(position), event.beats);
           // Live has made the count-in's jump, on a tick before this report, so its start can go. A
           // report anywhere else while it waits is a move Live made before the press.
-          if (countIn && !countIn.started && !playing && near(event.beats, countIn.landing)) startCount();
+          if (startWaits(countIn) && !playing && near(event.beats, countIn.landing)) startCount();
           sendCountIn();
           followCue(previous, event.beats);
           followPlannedLoop(previous, event.beats, wrapping);
@@ -1367,7 +1367,7 @@ export function startPlaybackController(
           }
           // Live started at the laptop while a count-in's start waits: Live plays from wherever that
           // start began, and a start_playing now would restart it, so the count-in ends.
-          if (event.playing && countIn && !countIn.started) clearJump();
+          if (event.playing && startWaits(countIn)) clearJump();
           const stops = playing && !event.playing;
           playing = event.playing;
           // A stop ends a wrap, so the report after it is judged from where the playhead is.
@@ -1584,7 +1584,7 @@ export function startPlaybackController(
         case 'stop':
           // A count-in whose start still waits for its landing has started nothing, so it ends at
           // once, and the stop goes as every Stop does.
-          if (!playing && countIn && !countIn.started) {
+          if (!playing && startWaits(countIn)) {
             clearJump();
             askStop();
             break;
