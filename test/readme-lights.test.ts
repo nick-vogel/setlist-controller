@@ -542,6 +542,12 @@ describe('the install doc', () => {
   });
 });
 
+describe('the README', () => {
+  it('holds no em-dash', async () => {
+    expect(await readFile(join(REPO_ROOT, 'README.md'), 'utf8')).not.toContain('\u2014');
+  });
+});
+
 describe("the README's lights pick", () => {
   async function readme(): Promise<string> {
     return readFile(join(REPO_ROOT, 'README.md'), 'utf8');

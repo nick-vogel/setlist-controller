@@ -836,8 +836,8 @@ function eosTarget(clock: Pick<Clock, 'every' | 'now'>, { macs, cueList }: EosSe
           shown = null;
           report.problem(null);
           report.status('online');
-          // With one named Mac (no pick offered), the row names it as soon as it is online, before
-          // the first read ends; with a pick or no name, nothing is reported until then.
+          // With one named Mac (no pick offered), report its Mac line as soon as the row is online,
+          // before any cue or read arrives.
           const initial = macLines();
           if (initial.length > 0) report.state(initial, [], null);
           send(SUBSCRIBE, [{ int: 1 }]);

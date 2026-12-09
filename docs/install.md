@@ -601,7 +601,7 @@ At teardown:
 
 ### Failing over to the other Mac
 
-With two or more Macs in `hosts` (the lights' section of the connections config, above), the producer page's Lights row offers the Macs as a pick, labelled "Mac", each choice a Mac's name, and names the picked Mac as `Mac: <name>`. A pick moves the lights to the other Mac with no restart, online or offline, armed or not. There is no automatic failover and no Eos Backup role: the server talks to one Mac at a time and does not watch the standby. With one Mac in `hosts`, the row offers no pick and names it on its first line, `Mac: <name>`.
+With two or more Macs in `hosts` (the lights' section of the connections config, above), the producer page's Lights row offers the Macs as a pick, labelled "Mac", each choice a Mac's name, and names the picked Mac as `Mac: <name>`. A pick moves the lights to the other Mac with no restart, online or offline, armed or not. There is no automatic failover and no Eos Backup role: the server talks to one Mac at a time and does not watch the standby. With one Mac in `hosts`, the row offers no pick and names it on its first line while online, `Mac: <name>`.
 
 Before the service, make the standby Mac ready:
 
