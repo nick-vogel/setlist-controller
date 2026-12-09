@@ -33,11 +33,13 @@ import type { Target, TargetReport } from './target.ts';
 // form is a list of one Mac with no name. The lights follow the first Mac. Each of these disables
 // the lights alone: an empty "hosts" list, an entry with no name or no host, two entries whose names
 // match by the shared name rule, a port out of range, and a section with both "host" and "hosts".
-// When the Mac the lights follow has a name, the row names it, as its first line, and each problem
-// line names it by name and address; the "host" form's one Mac has no name, so nothing names it.
+// When the Mac the lights follow has a name, each problem line names it by name and address, and
+// with one named Mac the row names it as its first line; the "host" form's one Mac has no name, so
+// nothing names it.
 //
 // With two or more Macs, the row offers the Macs as a pick, labelled "Mac", each
-// choice a Mac's name, the one followed picked, and the pick does not depend on the set, so the
+// choice a Mac's name, the one followed picked, which names the Mac on the row in place of a state
+// line, and the pick does not depend on the set, so the
 // producer can make it offline and with no set known. Each choice carries the question the page asks
 // before it sends it, which names the Mac and asks the producer to move the Gadget II and open the
 // show file there first. A pick of another Mac moves the lights there,
@@ -277,14 +279,9 @@ function eosTarget(clock: Pick<Clock, 'every' | 'now'>, { macs, cueList }: EosSe
   // Whether the row offers the Macs as a pick, which the producer can move the lights with: only
   // with two or more.
   const offersPick = macs.length > 1;
-  // The name of the Mac the lights follow as the row and the problem lines show it, or null to show
-  // none, as for the "host" form's one Mac, which has no name.
-  const macName = (): string | null => mac.name;
-  // The row's first line while the lights name the Mac they follow, before the live cue.
-  const macLines = (): string[] => {
-    const name = macName();
-    return name === null ? [] : [`Mac: ${name}`];
-  };
+  // The row's first state line with one named Mac, before the live cue; with two or more Macs the
+  // pick names the Mac instead, and the "host" form's one Mac has no name.
+  const macLines = (): string[] => (offersPick || mac.name === null ? [] : [`Mac: ${mac.name}`]);
   // A Mac as a choice of the row's pick, by its name, which the name rule keeps unique; a Mac with
   // no name, the "host" form's one, is never offered, since one Mac offers no pick.
   const choiceOf = ({ name, host, port }: EosMac) => {
@@ -764,12 +761,13 @@ function eosTarget(clock: Pick<Clock, 'every' | 'now'>, { macs, cueList }: EosSe
     showLines();
     done.end(true);
   };
-  // The lights row's read-only lines: the live cue, once Eos has named one, as the line the row
-  // always shows, and under it each cue of the list, in list order, once a read has finished, as the
-  // list the row caps in height and scrolls, so a long cue list never hides the live cue. The live
-  // cue's line in that list is the one the row marks and keeps in view, none while it is not listed.
-  // Cue 0, the list faded out by a Back on its first cue (back-first-cue.json), shows no live cue
-  // line and marks no line, as before the first fire.
+  // The lights row's read-only lines: for one named Mac (no pick), its Mac line, followed by the
+  // live cue once Eos has named one, as the lines the row always shows, and under them each cue of
+  // the list, in list order, once a read has finished, as the list the row caps in height and
+  // scrolls, so a long cue list never hides the live cue. The live cue's line in that list is the
+  // one the row marks and keeps in view, none while it is not listed. Cue 0, the list faded out by
+  // a Back on its first cue (back-first-cue.json), shows no live cue line and marks no line, as
+  // before the first fire.
   const showLines = () => {
     const listed = listRead && cues.length > 0;
     const list = !listRead ? [] : listed ? cues.map((cue) => cueLine('Cue', cue)) : [`Cue list ${cueList} has no cues.`];
@@ -784,14 +782,8 @@ function eosTarget(clock: Pick<Clock, 'every' | 'now'>, { macs, cueList }: EosSe
   // name when they name it, and where the lights reach Eos, by the Mac's name, when they name it,
   // and its address.
   const address = () => `${mac.host}:${mac.port}`;
-  const eos = () => {
-    const name = macName();
-    return name === null ? 'Eos' : `Eos on ${name}`;
-  };
-  const reach = () => {
-    const name = macName();
-    return name === null ? `at ${address()}` : `on ${name} at ${address()}`;
-  };
+  const eos = () => (mac.name === null ? 'Eos' : `Eos on ${mac.name}`);
+  const reach = () => (mac.name === null ? `at ${address()}` : `on ${mac.name} at ${address()}`);
   const fail = (report: TargetReport, problem: string) => {
     report.problem(problem);
     if (problem === shown) return;
@@ -844,9 +836,10 @@ function eosTarget(clock: Pick<Clock, 'every' | 'now'>, { macs, cueList }: EosSe
           shown = null;
           report.problem(null);
           report.status('online');
-          // The row names the Mac as soon as it is online, before the first read ends; with no Mac
-          // to name nothing is reported, so the row shows no line until then, as before.
-          if (macLines().length > 0) report.state(macLines(), [], null);
+          // With one named Mac (no pick offered), report its Mac line as soon as the row is online,
+          // before any cue or read arrives.
+          const initial = macLines();
+          if (initial.length > 0) report.state(initial, [], null);
           send(SUBSCRIBE, [{ int: 1 }]);
           void readCues();
         }
@@ -892,7 +885,7 @@ function eosTarget(clock: Pick<Clock, 'every' | 'now'>, { macs, cueList }: EosSe
       own = [];
       read?.end(false);
       if (stopped) return;
-      fail(report, failure ?? (error !== null && !wasOnline ? `The lights could not connect to Eos ${reach()}: ${sentence(error)}` : macName() === null ? 'Eos closed the connection to the lights.' : `${eos()} at ${address()} closed the connection to the lights.`));
+      fail(report, failure ?? (error !== null && !wasOnline ? `The lights could not connect to Eos ${reach()}: ${sentence(error)}` : mac.name === null ? 'Eos closed the connection to the lights.' : `${eos()} at ${address()} closed the connection to the lights.`));
       report.status('offline');
       connectLater(report);
     });
