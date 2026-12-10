@@ -158,3 +158,18 @@ A real `src/contract/probe-require.ts` with both loaders, in a copy of the head,
 ## Verdict
 
 No break at MEDIUM or above, so nothing here blocks the merge. Two LOW breaks, both follow-ups in the lint rule that guards the boundary: finding 1 (files that are not `.ts` skip it) and finding 2 (loader calls that are not import syntax pass it). Apart from this branch, the whole suite showed one flaky test in `test/fade-out.test.ts` that also fails on the base, which is follow-up ticket material and not a gate on this ticket.
+
+## Remediation — 2026-12-09
+
+Scope: default (CRITICAL, HIGH, and MEDIUM, per eng-pipeline#34). This review confirmed zero findings at MEDIUM or above, so no code changed and no verify pass ran. Both confirmed findings are LOW and stay unfixed as the deferred tail, with their preserved repros under `docs/reviews/setlist-controller-221/repro/` kept intact. Static checks (`pnpm lint`, `pnpm typecheck`, `pnpm check:private`, `pnpm check:private --range origin/main..HEAD`) all exited 0 at `59d55a4` / `e21b2a6`.
+
+| Finding | Commit | Proof | Comments added | Verify verdict |
+| --- | --- | --- | --- | --- |
+| 1 (LOW) | — deferred | — | — | deferred: LOW tail (default scope, eng-pipeline#34) |
+| 2 (LOW) | — deferred | — | — | deferred: LOW tail (default scope, eng-pipeline#34) |
+
+### Known regressions, deferred
+- None. This round made no code change.
+
+### Rework briefs
+- None. No fix was made, so none was verified or reworked.
