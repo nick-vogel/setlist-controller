@@ -843,7 +843,7 @@ export function startPlaybackController(
   // run from here, where Live's count begins.
   const startCount = () => {
     cancelLandingWait();
-    if (!startWaits(countIn)) return;
+    if (!startWaits(countIn)) return false;
     countIn.started = true;
     const { landing } = countIn;
     const { time: from, end } = countIn.count;
@@ -854,6 +854,7 @@ export function startPlaybackController(
     const ms = ((end - from) * 60_000) / tempo;
     countOff(ms, true);
     waitForStart(ms);
+    return true;
   };
 
   // Sends the held count-in's start once COUNT_IN_LANDING_MS passes with no report of its landing. It
@@ -861,8 +862,7 @@ export function startPlaybackController(
   const waitForLanding = () => {
     cancelLandingWait();
     landingWait = clock.every(COUNT_IN_LANDING_MS, () => {
-      startCount();
-      onChange(snapshot());
+      if (startCount()) onChange(snapshot());
     });
   };
 
