@@ -4315,7 +4315,7 @@ Last line: `ENDING`
 
 Command: no command
 Date line: none
-Question: none: the skill shows the skeleton as printed, with no note to pass on, since every locator of the three songs is a chart heading, and points Nick to section 12 of the install doc
+Question: none: the skill shows the skeleton as printed, with no note to pass on, since every locator of the three songs is a chart heading, and names the pco-charts skill, which types the plan's charts from the week's PDFs and writes them to Planning Center
 
 Pins:
 
@@ -4324,7 +4324,7 @@ When Nick asks for the chart skeleton, the headings to type each song's chord ch
 For the plan's songs, such as "the chart skeleton for Sunday's plan", run `pnpm build-set --plan --skeleton`, with any `--date`, `--service-type`, `--plan-id` or `--skip` he names, by the mapping.
 Show the output as printed: each song's number and title, then its headings, one per line.
 Pass on each `Note:` line on stderr, which names the locators a song's skeleton leaves out, such as Post Chorus, since the chart view shows each of those with its name and bar count.
-Then point Nick to section 12 of `docs/install.md`: he pastes each song's headings, not its number and title line, into its arrangement's Lyrics & Chords editor, and types each chord in square brackets right before the syllable it falls on.
+Then, for the plan's songs, name the pco-charts skill, which types the charts from the week's MultiTracks PDFs in `~/Music/Charts` and writes them to Planning Center.
 ```
 
 ## 504-build-then-wait-for-the-file
@@ -5325,6 +5325,9 @@ Reason: a build's exit 2: no trace's build command exits 2, and the exit 2 of a 
 Sentence: Done when Nick has the output, and a fix for each problem.
 Reason: a step's end condition: it says when the step is done, and no listing, command or question depends on it
 
+Sentence: With a chart warning (a song whose arrangement has no chart text, no chords or no heading for a locator), name the pco-charts skill (`.claude/skills/pco-charts/SKILL.md`), which types each chart from the week's PDFs and writes it to Planning Center when Nick asks for the charts; a locator the skeleton leaves out, such as Post Chorus, keeps its warning whatever the chart holds.
+Reason: a hand-off from the plan listing to the pco-charts skill: the fake Planning Center lays a made-up chart with a heading for every locator onto each recorded arrangement, so no trace's listing prints a chart warning
+
 Sentence: `"<title>" has no song folder in <library>. To leave it out of the set, give --skip <n>.`: the library has no folder whose title is the plan's title.
 Reason: a fix line for a plan listing problem no recorded plan gives, so no trace lists it; test/build-set-skill-quotes.test.ts checks the line it quotes
 
@@ -5438,6 +5441,9 @@ Reason: a step's end condition: it says when the step is done, and no listing, c
 
 Sentence: A plan build's summary prints the warnings after its song lines, before the set's path; show them as printed.
 Reason: how a plan build's summary is shown: the traces whose plan build runs end at the run or name only its exit 1, and the recorded plans' builds are run by no trace
+
+Sentence: With a Skips line under a song, which names the sections its Planning Center order leaves out, or a warning that a song plays in file order, name the pco-charts skill, which checks each order against the song's chart PDF and writes one only on Nick's yes; a section Nick chose to leave out stays skipped.
+Reason: a hand-off from a plan build's summary to the pco-charts skill: the recorded plans' builds are run by no trace, so no trace reaches a `Skips:` line or a file-order warning
 
 Sentence: This is the one rule for it, on the Steps and The plan path alike; every other place points here.
 Reason: says where the rule lives; no listing, command or question depends on it
