@@ -4315,7 +4315,7 @@ Last line: `ENDING`
 
 Command: no command
 Date line: none
-Question: none: the skill shows the skeleton as printed, with no note to pass on, since every locator of the three songs is a chart heading, and points Nick to section 12 of the install doc
+Question: none: the skill shows the skeleton as printed, with no note to pass on, since every locator of the three songs is a chart heading, and names the pco-charts skill, which types the plan's charts from the week's PDFs and writes them to Planning Center
 
 Pins:
 
@@ -4324,7 +4324,7 @@ When Nick asks for the chart skeleton, the headings to type each song's chord ch
 For the plan's songs, such as "the chart skeleton for Sunday's plan", run `pnpm build-set --plan --skeleton`, with any `--date`, `--service-type`, `--plan-id` or `--skip` he names, by the mapping.
 Show the output as printed: each song's number and title, then its headings, one per line.
 Pass on each `Note:` line on stderr, which names the locators a song's skeleton leaves out, such as Post Chorus, since the chart view shows each of those with its name and bar count.
-Then point Nick to section 12 of `docs/install.md`: he pastes each song's headings, not its number and title line, into its arrangement's Lyrics & Chords editor, and types each chord in square brackets right before the syllable it falls on.
+Then, for the plan's songs, name the pco-charts skill, which types the charts from the week's MultiTracks PDFs in `~/Music/Charts` and writes them to Planning Center.
 ```
 
 ## 504-build-then-wait-for-the-file
