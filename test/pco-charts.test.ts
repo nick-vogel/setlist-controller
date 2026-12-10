@@ -502,12 +502,13 @@ describe('pco-charts', () => {
     });
 
     it.each([
-      ['a blank key to chart', ['chart', 'Yes And Amen', 'chart-file', '  '], /^chart needs a key, such as G or Bb\./],
-      ['a blank section to order', ['order', 'Yes And Amen', 'Intro', ' '], /^order takes section names, not blank text\./],
+      ['a blank key to chart', ['chart', 'Yes And Amen', 'chart-file', '  ', '--date', PHASE_0], /^chart needs a key, such as G or Bb\./],
+      ['a blank section to order', ['order', 'Yes And Amen', 'Intro', ' ', '--date', PHASE_0], /^order takes section names, not blank text\./],
+      ['a blank arrangement id to restore', ['restore', 'backup.json', 'Yes And Amen', ' '], /^restore takes an arrangement id, not blank text\./],
     ])('and asks nothing of Planning Center on %s, exit 2', async (_name, args, line) => {
       const { fake, run } = await setUp();
 
-      const result = await run([...args, '--date', PHASE_0]);
+      const result = await run(args);
 
       expect(result.code).toBe(2);
       expect(result.stderr).toMatch(line);

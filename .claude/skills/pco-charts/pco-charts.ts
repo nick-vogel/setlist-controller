@@ -17,8 +17,8 @@ const USAGE = `Usage, from the repo root:
   node .claude/skills/pco-charts/pco-charts.ts order "<plan song title>" <section> ... [plan options]
   node .claude/skills/pco-charts/pco-charts.ts restore <backup file> "<song title>" [<arrangement id>]
 The plan options are the build's: --date YYYY-MM-DD (the coming Sunday by default), --service-type <name or id>
-(Service by default) and --plan-id <id>. restore takes the backup's own, and an arrangement id only when the backup
-holds the song with more than one.`;
+(Service by default) and --plan-id <id>. restore takes the backup's own, and, when the backup holds the song more than
+once, an arrangement id.`;
 
 // A backup: the plan it was saved from, and each song's arrangement, by its ids, as Planning Center held it.
 type Backup = { date: string; serviceType: string; planId?: string; songs: (PlanArrangement & { title: string })[] };
@@ -38,6 +38,7 @@ if (values.date !== undefined && !isDate(values.date)) usage(`--date must be a r
 if (values['plan-id']?.trim() === '') usage("--plan-id names no plan. Give it the plan's id: --plan-id <id>.");
 if (command === 'chart' && rest[2]?.trim() === '') usage('chart needs a key, such as G or Bb.');
 if (command === 'order' && rest.slice(1).some((section) => section.trim() === '')) usage('order takes section names, not blank text.');
+if (command === 'restore' && rest[2]?.trim() === '') usage('restore takes an arrangement id, not blank text.');
 
 const [first = '', second = '', ...more] = rest;
 const backup = command === 'restore' ? await read(first) : undefined;
