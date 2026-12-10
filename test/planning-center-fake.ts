@@ -23,8 +23,9 @@ const REAL_API = 'https://api.planningcenteronline.com/services/v2';
 // A write's body comes as `body`, as sent; a read has none.
 export type RecordedRequest = { method: string; path: string; authorization: string | undefined; userAgent: string | undefined; body?: string };
 
-// The fake's answer to a PATCH, given its path and its parsed body.
-export type PatchAnswer = (path: string, body: unknown) => { status: number; body: unknown };
+// The fake's answer to a PATCH, given its path and its parsed body: a status and a body, sent as JSON, or as `raw` text
+// when it is given; or no answer at all, `hang`; or a dropped connection, `drop`.
+export type PatchAnswer = (path: string, body: unknown) => { status: number; body?: unknown; raw?: string } | { hang: true } | { drop: true };
 
 // A PATCH of an arrangement answers 200 with the attributes it was sent, as Planning Center answers a write it keeps;
 // any other PATCH 404.
@@ -120,8 +121,18 @@ export async function startPlanningCenter({
     };
     if (request.headers.authorization !== expected) return send(401, { errors: [{ status: '401', title: 'Unauthorized' }] });
     if (method === 'PATCH') {
-      const answer = answerPatch(path, JSON.parse(sent));
-      return send(answer.status, answer.body);
+      let body: unknown;
+      try {
+        body = JSON.parse(sent);
+      } catch {
+        return send(400, { errors: [{ status: '400', title: 'Bad Request' }] });
+      }
+      const answer = answerPatch(path, body);
+      if ('hang' in answer) return;
+      if ('drop' in answer) return response.socket?.destroy();
+      if (answer.raw === undefined) return send(answer.status, answer.body);
+      response.writeHead(answer.status, { 'content-type': 'application/json' });
+      return response.end(answer.raw);
     }
     const fixture = answers.get(requestKey(path));
     if (fixture === undefined) return send(404, { errors: [{ status: '404', title: 'Not Found' }] });
@@ -132,6 +143,10 @@ export async function startPlanningCenter({
   return {
     base,
     requests,
-    close: () => new Promise((done, fail) => server.close((error) => (error ? fail(error) : done()))),
+    // A PATCH the fake answers with `hang` holds its connection open, so close ends every connection first.
+    close: () => {
+      server.closeAllConnections();
+      return new Promise((done, fail) => server.close((error) => (error ? fail(error) : done())));
+    },
   };
 }
