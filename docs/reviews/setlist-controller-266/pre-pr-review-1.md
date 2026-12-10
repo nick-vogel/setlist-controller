@@ -416,3 +416,36 @@ return { title: song.title, target: song.arrangement, change: { chord_chart: cha
 ## Verdict
 
 Not ready to merge: **3 MEDIUM** breaks block the merge (#1 `restore` blocked after a second plan is added on the backup's date, #2 `restore` overwriting a moved arrangement without backing up its current state, and #3 duplicate song titles silently targeting the first arrangement), and **5 LOW** breaks (#4 parallel backup filename `EEXIST`, #5 prototype property bypass on `command in arity`, #6 post-200 dropped/timed-out write response omitting "The write may have landed", #7 `writeArrangement` accepting `attributes: []`, and #8 blank key display / blank key or section inputs) are follow-ups (or cheap to batch in the same remediation pass).
+
+## Remediation, 2026-12-10
+
+Scope: all eight findings, the three MEDIUMs and the five LOWs, as asked in the invocation.
+
+| Finding | Commit | Proof | Comments added | Verify verdict |
+| --- | --- | --- | --- | --- |
+| 1 (MEDIUM) | `9c5c7f8` a backup saved with no --plan-id could not be restored once a second plan shared its date | red→green: `pnpm vitest run test/pco-charts.test.ts` ("restores from a backup saved with no --plan-id after a second plan joins its date"); repro break-1 passes | 1 (test fixture helper) | fixed (proved by execution) |
+| 3 (MEDIUM) | `53e6210` a song in the plan twice wrote to the first one's arrangement without a word | red→green: "for a song the plan holds twice with two arrangements", "when the backup to restore holds the song with two arrangements"; repro break-3 passes | 2 (test fixture helper) | fixed (proved by execution) |
+| 2 (MEDIUM) | `0b916de` restore wrote over an arrangement the plan no longer links without saving it first | red→green: the restore test now asserts arrangement 555 is in the backup; "when the arrangement to restore ... cannot be read first"; repro break-2 passes | 3 (readArrangement's doc comment, a test constant); other edits rewrite existing comments | fixed (pr-review-finder, shared core); half the undo path was closed by the rework below |
+| 6 (LOW) | `f17bc60` a write whose 200 body dropped or stalled said Planning Center could not be reached | red→green: two new rows in "a write that fails exits 1 with one line"; repro break-6 passes | 2 net (request's doc comment, the fake's PatchAnswer comment) | fixed (pr-review-finder, shared core) |
+| 7 (LOW) | `1616ef3` a write's answer with a list for attributes, or a record that is no arrangement, read as an empty arrangement | red→green: two new rows in "a write that fails exits 1 with one line"; repro break-7 passes | 0 | fixed (pr-review-finder) |
+| 4 (LOW) | `528e0f1` two writes run at one moment could share a backup name | red→green: "names each backup for its date, its moment and the tool's process"; repro break-4 passed 3 of 3 | 0 net (save's comment rewritten) | fixed (proved by execution) |
+| 5 (LOW) | `9f2442a` toString or constructor as the command passed the check and wrote a chart | red→green: "on toString / constructor, a name every object has but no command"; repro break-5 passes | 0 | fixed (proved by execution) |
+| 8 (LOW) | `631e22a` an empty key showed as a blank, and a blank key or section was written | red→green: "shows a key Planning Center holds as empty text as none", "on a blank key to chart / a blank section to order"; repro break-8 passes | 0 | fixed (proved by execution) |
+| 2 + 3 rework | `4586822` the backup a restore of an unlinked arrangement saves could not undo it | red→green: "restores the one arrangement named after the title", "when the arrangement named after the title is none the backup holds" | 0 | fixed (scoped re-verify) |
+| rework follow-up | `b5f4dbe` a blank arrangement id to restore, and the usage line's wording | red→green: "on a blank arrangement id to restore" | 0 | one-line follow-ups from the scoped re-verify |
+
+Gates after the round: `pnpm lint`, `pnpm typecheck` and `pnpm test` (157 of 157 files) pass; all eight repros under `repro/` exit 0.
+
+### Known regressions, deferred
+- None open. The scoped re-verify's LOW test gaps stay open by choice: three-argument restore with a missing title, with the linked arrangement's id, and four positionals are traced correct but untested; readArrangement's failure paths other than a 404 (401, offline, timeout, a body that cannot be read) are covered by request's shared tests and a verifier probe, not by a pco-charts test.
+
+### Rework briefs
+- Findings 2 and 3 together: the backup a restore of an unlinked arrangement saves holds the song under one title with two arrangements, and finding 3 stops a restore of such a title, so that restore could not be undone through the tool. Achieve: restore takes an optional arrangement id after the title, which picks that entry. Preserve: two-argument restore of a title with one arrangement unchanged; a title with two arrangements and no id still stops, now saying to name one; an id the backup holds for no entry of the title writes nothing; restore still refuses plan options. Proof: the two new restore tests in test/pco-charts.test.ts.
+
+## Approach decisions
+- Plan identity in a backup: readPlan's Plan carries the id of the plan it read, and every backup saves it as planId, so restore re-reads that one plan; a backup with no planId reads the plan by date and service type as before. Mirrors the build recipe's optional planId (src/set-builder/recipe.ts, RecipePlan).
+- One title, several arrangements: chart, order and restore stop with exit 1 and name the arrangements (listed from src/set-builder/song-cues.ts) when the title matches songs or backup entries that link more than one arrangement, or one with none; restore takes an arrangement id after the title to pick one. Arrangement ids alone tell arrangements apart, as Planning Center's ids are global.
+- Reading an arrangement the plan does not link: readArrangement in plan-reader.ts, a GET of the same path writeArrangement PATCHes, parsed by the same isObject and Arrangement-type check (isObject now module level, shared with isDocument). It takes the write's advice for offline and token problems.
+- "The write may have landed": request decides it by whether it sent a PATCH body, not by purpose; purpose decides only the advice (build or write). On a PATCH, any failure after an ok status is the unreadable answer with that sentence.
+- Backup names: `<date> <ISO moment> <process id>.json`, opened with `wx`; the process id in place of the brief's random suffix, since two live processes never share one and the test can read the child's id.
+- Command and argument checks: the command table's own names only (Object.hasOwn); a blank key, section or arrangement id is a usage error, exit 2, as a blank --plan-id is.
