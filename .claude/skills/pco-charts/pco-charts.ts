@@ -35,6 +35,8 @@ if (!Object.hasOwn(arity, command) || !arity[command as keyof typeof arity]) usa
 if (command === 'restore' && Object.keys(values).length > 0) usage('restore takes the plan options of its backup, and no others.');
 if (values.date !== undefined && !isDate(values.date)) usage(`--date must be a real date written YYYY-MM-DD, not ${values.date}.`);
 if (values['plan-id']?.trim() === '') usage("--plan-id names no plan. Give it the plan's id: --plan-id <id>.");
+if (command === 'chart' && rest[2]?.trim() === '') usage('chart needs a key, such as G or Bb.');
+if (command === 'order' && rest.slice(1).some((section) => section.trim() === '')) usage('order takes section names, not blank text.');
 
 const [first = '', second = '', ...more] = rest;
 const backup = command === 'restore' ? await read(first) : undefined;
@@ -55,7 +57,7 @@ if (command === 'show') {
       continue;
     }
     const { chord_chart: chart, chord_chart_key: key, sequence } = arrangement.held;
-    console.log(`${title} | key ${key ?? 'none'} | chart ${(chart ?? '').length} characters\n  order: ${sequence.length > 0 ? sequence.join(', ') : 'none'}`);
+    console.log(`${title} | key ${key?.trim() || 'none'} | chart ${(chart ?? '').length} characters\n  order: ${sequence.length > 0 ? sequence.join(', ') : 'none'}`);
   }
 } else {
   const { title, target, change } = await writeFor();
@@ -69,7 +71,7 @@ if (command === 'show') {
   if (!result.ok) fail(result.problem);
   const kept = keeps(result.held, change);
   const { chord_chart_key: key, sequence } = result.held;
-  console.log(`${title}: ${kept ? 'kept' : 'NOT kept'} | key ${key ?? 'none'} | order ${sequence.join(', ') || 'none'}`);
+  console.log(`${title}: ${kept ? 'kept' : 'NOT kept'} | key ${key?.trim() || 'none'} | order ${sequence.join(', ') || 'none'}`);
   if (!kept) process.exitCode = 1;
 }
 

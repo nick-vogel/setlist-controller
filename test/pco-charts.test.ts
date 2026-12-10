@@ -135,6 +135,22 @@ describe('pco-charts', () => {
     expect(await backups(home)).toEqual([]);
   });
 
+  it('shows a key Planning Center holds as empty text as none', async () => {
+    const fixtures = (await readFixtures()).map((fixture) => {
+      const body = structuredClone(fixture.body) as { included?: { type: string; id: string; attributes: Record<string, unknown> }[] };
+      const arrangement = body.included?.find(({ type, id }) => type === 'Arrangement' && id === YES_AND_AMEN_ARRANGEMENT);
+      if (arrangement === undefined) return fixture;
+      Object.assign(arrangement.attributes, { chord_chart: '', chord_chart_key: '' });
+      return { ...fixture, body };
+    });
+    const { run } = await setUp(undefined, fixtures);
+
+    const result = await run(['show', '--date', PHASE_0]);
+
+    expect(result.code).toBe(0);
+    expect(result.stdout).toContain('Yes And Amen | key none | chart 0 characters\n');
+  });
+
   it("writes a chart and its key to the song's arrangement, after saving every arrangement of the plan exactly", async () => {
     const { fake, home, chart, run } = await setUp();
 
@@ -456,6 +472,19 @@ describe('pco-charts', () => {
 
       expect(result.code).toBe(2);
       expect(result.stderr).toMatch(/^--plan-id names no plan\./);
+      expect(fake.requests).toEqual([]);
+    });
+
+    it.each([
+      ['a blank key to chart', ['chart', 'Yes And Amen', 'chart-file', '  '], /^chart needs a key, such as G or Bb\./],
+      ['a blank section to order', ['order', 'Yes And Amen', 'Intro', ' '], /^order takes section names, not blank text\./],
+    ])('and asks nothing of Planning Center on %s, exit 2', async (_name, args, line) => {
+      const { fake, run } = await setUp();
+
+      const result = await run([...args, '--date', PHASE_0]);
+
+      expect(result.code).toBe(2);
+      expect(result.stderr).toMatch(line);
       expect(fake.requests).toEqual([]);
     });
 
