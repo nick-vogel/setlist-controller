@@ -2,9 +2,9 @@
 // the one module that talks to Planning Center. A write waits for a backup of every arrangement of the plan, exactly as
 // Planning Center holds it and with its ids, so restore puts an arrangement back as it was, wherever the plan points now.
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
-import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
+import { APP_SUPPORT } from '../../../src/server/app-support.ts';
 import { sameName } from '../../../src/set-builder/name-rule.ts';
 import { connect, readPlan, writeArrangement, type ArrangementChange, type ArrangementHeld, type PlanArrangement, type PlanSong } from '../../../src/set-builder/plan-reader.ts';
 import { defaultSetDate, isDate } from '../../../src/set-builder/set-date.ts';
@@ -110,7 +110,7 @@ function isBackup(value: unknown): value is Backup {
 // Saves every song's arrangement in a new file, named for the date and the moment so no save replaces another, and gives
 // its path.
 async function save(all: PlanSong[]): Promise<string> {
-  const folder = join(homedir(), 'Library/Application Support/setlist-controller/chart-backups');
+  const folder = join(APP_SUPPORT, 'chart-backups');
   await mkdir(folder, { recursive: true });
   const file = join(folder, `${plan.date} ${new Date().toISOString().replaceAll(':', '-')}.json`);
   const saved: Backup = { ...plan, songs: all.flatMap(({ title, arrangement }) => (arrangement === undefined ? [] : [{ title, ...arrangement }])) };

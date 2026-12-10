@@ -17,6 +17,7 @@ import { isKey, readPads, type Pad, type PadsReading } from './pads.ts';
 import { plannedFlags, type OrderWarning } from './plan-order.ts';
 import { buildRecipe, SET_RECIPE_FILE, writeRecipe, type RecipeExtras } from './recipe.ts';
 import { mainEvents, readSong, type Song, type SongReading } from './song.ts';
+import { isDate } from './set-date.ts';
 import { tempoAt } from './tempo.ts';
 import { readPcm } from './wav.ts';
 import { cuesTrack, sharedTargetNames, templateTargets, type Target } from './template.ts';
@@ -132,11 +133,8 @@ const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Frida
 // The set's name for its date, `<date> <weekday>`, which names both its folder and its .als: `2026-10-18 Sunday`,
 // `2026-12-24 Thursday`. The weekday is the date's own, read at midnight UTC, so the Mac's time zone never moves it.
 export function setName(date: string): string {
-  const day = new Date(`${date}T00:00:00Z`);
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(day.getTime()) || !day.toISOString().startsWith(date)) {
-    throw new Error(`${date} is not a real date written YYYY-MM-DD.`);
-  }
-  return `${date} ${WEEKDAYS[day.getUTCDay()]}`;
+  if (!isDate(date)) throw new Error(`${date} is not a real date written YYYY-MM-DD.`);
+  return `${date} ${WEEKDAYS[new Date(`${date}T00:00:00Z`).getUTCDay()]}`;
 }
 
 // The set folder for the date under the output root, `<output root>/<date> <weekday>`: where the build writes the set,
