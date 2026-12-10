@@ -245,6 +245,19 @@ describe('pco-charts', () => {
     expect(sent(fake)).toEqual([arrangementWrite({ sequence: ['Intro'] })]);
   });
 
+  it('restores the one arrangement named after the title, from a backup that holds the song with two', async () => {
+    const { fake, folder, run } = await setUp(undefined, await withArrangement555());
+    const backup = join(folder, 'two.json');
+    const held = (chart: string) => ({ chord_chart: chart, chord_chart_key: null, sequence: [] });
+    const song = (arrangementId: string) => ({ title: 'Yes And Amen', songId: '18971407', arrangementId, held: held(`VERSE 1\n[G]Saved for ${arrangementId}`) });
+    await writeFile(backup, JSON.stringify({ date: PHASE_0, serviceType: 'Service', songs: [song(YES_AND_AMEN_ARRANGEMENT), song('555')] }));
+
+    const result = await run(['restore', backup, 'Yes And Amen', '555']);
+
+    expect(result.code).toBe(0);
+    expect(sent(fake)).toEqual([{ path: ARRANGEMENT_555, body: { data: { type: 'Arrangement', id: '555', attributes: held('VERSE 1\n[G]Saved for 555') } } }]);
+  });
+
   it('takes no plan option on restore, exit 2, since the backup names its plan', async () => {
     const { fake, folder, run } = await setUp();
 
@@ -440,7 +453,20 @@ describe('pco-charts', () => {
       const result = await run(['restore', backup, 'Yes And Amen']);
 
       expect(result.code).toBe(1);
-      expect(result.stderr).toBe(`Nothing was written: ${backup} has "Yes And Amen" 2 times, with the arrangements ${YES_AND_AMEN_ARRANGEMENT} and 555.\n`);
+      expect(result.stderr).toBe(`Nothing was written: ${backup} has "Yes And Amen" 2 times, with the arrangements ${YES_AND_AMEN_ARRANGEMENT} and 555. Name one after the title.\n`);
+      expect(writes(fake)).toEqual([]);
+    });
+
+    it('when the arrangement named after the title is none the backup holds for the song', async () => {
+      const { fake, folder, run } = await setUp();
+      const backup = join(folder, 'one.json');
+      const held = { chord_chart: null, chord_chart_key: null, sequence: [] };
+      await writeFile(backup, JSON.stringify({ date: PHASE_0, serviceType: 'Service', songs: [{ title: 'Yes And Amen', songId: '18971407', arrangementId: '555', held }] }));
+
+      const result = await run(['restore', backup, 'Yes And Amen', '556']);
+
+      expect(result.code).toBe(1);
+      expect(result.stderr).toBe(`Nothing was written: ${backup} holds no arrangement 556 for "Yes And Amen".\n`);
       expect(writes(fake)).toEqual([]);
     });
 

@@ -15,9 +15,10 @@ const USAGE = `Usage, from the repo root:
   node .claude/skills/pco-charts/pco-charts.ts show [plan options]
   node .claude/skills/pco-charts/pco-charts.ts chart "<plan song title>" <chart file> <key> [plan options]
   node .claude/skills/pco-charts/pco-charts.ts order "<plan song title>" <section> ... [plan options]
-  node .claude/skills/pco-charts/pco-charts.ts restore <backup file> "<song title>"
+  node .claude/skills/pco-charts/pco-charts.ts restore <backup file> "<song title>" [<arrangement id>]
 The plan options are the build's: --date YYYY-MM-DD (the coming Sunday by default), --service-type <name or id>
-(Service by default) and --plan-id <id>. restore takes the backup's own.`;
+(Service by default) and --plan-id <id>. restore takes the backup's own, and an arrangement id only when the backup
+holds the song with more than one.`;
 
 // A backup: the plan it was saved from, and each song's arrangement, by its ids, as Planning Center held it.
 type Backup = { date: string; serviceType: string; planId?: string; songs: (PlanArrangement & { title: string })[] };
@@ -30,7 +31,7 @@ const { values, positionals } = (() => {
   }
 })();
 const [command = '', ...rest] = positionals;
-const arity = { show: rest.length === 0, chart: rest.length === 3, order: rest.length >= 2, restore: rest.length === 2 };
+const arity = { show: rest.length === 0, chart: rest.length === 3, order: rest.length >= 2, restore: rest.length === 2 || rest.length === 3 };
 if (!Object.hasOwn(arity, command) || !arity[command as keyof typeof arity]) usage(`"${positionals.join(' ')}" is no command this tool takes.`);
 if (command === 'restore' && Object.keys(values).length > 0) usage('restore takes the plan options of its backup, and no others.');
 if (values.date !== undefined && !isDate(values.date)) usage(`--date must be a real date written YYYY-MM-DD, not ${values.date}.`);
@@ -79,11 +80,13 @@ if (command === 'show') {
 // and the backup's own for restore.
 async function writeFor(): Promise<{ title: string; target: PlanArrangement; change: ArrangementChange }> {
   if (backup !== undefined) {
-    const matches = backup.songs.filter((each) => sameName(each.title, second));
+    const titled = backup.songs.filter((each) => sameName(each.title, second));
+    const [named = ''] = more;
+    const matches = more.length === 0 ? titled : titled.filter(({ arrangementId }) => arrangementId === named);
     const [was] = matches;
-    if (was === undefined) fail(`Nothing was written: ${first} holds no song "${second}".`);
+    if (was === undefined) fail(more.length === 0 || titled.length === 0 ? `Nothing was written: ${first} holds no song "${second}".` : `Nothing was written: ${first} holds no arrangement ${named} for "${titled[0]?.title}".`);
     const ids = arrangementsOf(matches);
-    if (ids.length > 1) fail(`Nothing was written: ${first} has "${was.title}" ${matches.length} times, with the arrangements ${listed(ids, 'and')}.`);
+    if (ids.length > 1) fail(`Nothing was written: ${first} has "${was.title}" ${matches.length} times, with the arrangements ${listed(ids, 'and')}. Name one after the title.`);
     return { title: was.title, target: was, change: was.held };
   }
   const matches = songs.filter((each) => sameName(each.title, first));
