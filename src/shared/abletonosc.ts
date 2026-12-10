@@ -1,7 +1,8 @@
 import type { OscOutArgument } from './osc.ts';
 
-// The AbletonOSC messages the controller sends, in one place, so the bridge and the contract check
-// send the same thing and a fix to an address fixes both.
+// The AbletonOSC messages the controller sends and the shared constants describing AbletonOSC's
+// reports, in one place, so the bridge, the controller and the contract check share the same facts
+// and a fix in one place fixes all of them.
 // https://github.com/ideoforms/AbletonOSC/tree/0ca68214bd62c9b5cb641ca34006cfd70ba94430
 // With one local patch: `"count_in_duration"` added to `properties_r` in abletonosc/song.py, which
 // neither the pin nor upstream main lists (docs/install.md section 1). A new pin must carry it again;
@@ -85,6 +86,17 @@ export const stopPlaying = (): OutMessage => ({ address: '/live/song/stop_playin
 // setlist-controller-archive#619's three-song set with a 2/4 bar, for a reason not yet known, so the
 // controller sends the jump on an earlier tick.
 export const setSongTime = (beat: number): OutMessage => ({ address: '/live/song/set/current_song_time', args: [beat] });
+
+// Live's song time is float32, so a position on a bar line or locator may arrive a hair off it.
+// Positions this close to a boundary or landing count as on it.
+export const LANDING_TOLERANCE_BEATS = 1e-4;
+
+// Live reports a jump while stopped on AbletonOSC's next tick, about 110 ms on (setlist-controller-
+// archive#619), so a count-in whose start waits for that report sends it once this long has passed
+// with none: Live already sat on the locator, which a listener does not report, or the report or the
+// jump was lost. It is more than two ticks, so the start never shares the jump's tick on a late one,
+// where Live may lose the set sent with it (setSongTime above).
+export const COUNT_IN_LANDING_MS = 250;
 
 // AbletonOSC sets each property to its argument as python-osc decodes it. The brace takes floats in
 // beats. Live's loop is a bool, which takes a Python int but not a float, so 1 and 0 go out as

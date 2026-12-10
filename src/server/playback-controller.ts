@@ -1,3 +1,4 @@
+import { COUNT_IN_LANDING_MS, LANDING_TOLERANCE_BEATS as EPSILON } from '../shared/abletonosc.ts';
 import type { Command } from '../shared/command.ts';
 import { COUNT_OFF, countInFor, countStart, isPad } from '../shared/count-in.ts';
 import { activeSong } from '../shared/safe-mode.ts';
@@ -123,9 +124,6 @@ export type ControllerOutput = {
 // The name of the locator a song counts off from, which count-in.ts keeps beside the count-in's rule.
 export { COUNT_OFF };
 
-// Live's song time is float32, so a position on a bar line may arrive a hair before it. Positions
-// this close to a boundary count as on it.
-const EPSILON = 1e-4;
 const near = (a: number, b: number) => Math.abs(a - b) < EPSILON;
 
 // A tap this close to the bar line may reach Live after it: the last report of the playhead is up to
@@ -145,13 +143,6 @@ export const LOOP_REPORT_MS = 1000;
 // reports, all within a millisecond (setlist-controller#284), so a song's meter waits this long after
 // the last of them for the rest, unless another report of Live's comes first.
 export const METER_SETTLE_MS = 50;
-
-// Live reports a jump while stopped on AbletonOSC's next tick, about 110 ms on (setlist-controller-
-// archive#619), so a count-in whose start waits for that report sends it once this long has passed
-// with none: Live already sat on the locator, which a listener does not report, or the report or the
-// jump was lost. It is more than two ticks, so the start never shares the jump's tick on a late one,
-// where Live may lose the set sent with it (abletonosc.ts setSongTime).
-export const COUNT_IN_LANDING_MS = 250;
 
 // The clock times a jump tapped while stopped, which no report of the playhead may ever clear, and a
 // loop asked for, which no report of the loop may ever answer.
