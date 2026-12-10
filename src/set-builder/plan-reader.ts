@@ -6,7 +6,8 @@ import { planKey } from './pads.ts';
 
 // The plan reader: the only module that talks to Planning Center. It reads the token from its file, and the week's plan
 // from the Services API, and returns a plain description of the plan's songs and its order of service, or the problems
-// that stop the build. It never returns or prints the token or a response body.
+// that stop the build. Its one write, writeArrangement, writes an arrangement's chart, chart key or order. It never
+// returns or prints the token or a response body.
 
 // The token's file when PCO_ENV names none.
 export const TOKEN_FILE = '~/.config/setlist-controller/pco.env';
@@ -70,16 +71,44 @@ export const USER_AGENT = 'setlist-controller (https://github.com/nick-vogel/set
 // only when it is a number above 0, since 0 is never a tempo), the text of each of its item notes, and its arrangement's
 // chord chart: its text, trimmed, when it holds any, and with it the chart's key as Planning Center holds it, trimmed and
 // not read as a note name. Its order is the arrangement's sequence, the section names the team plays it in, each
-// trimmed, an empty name left out: none when the arrangement has no sequence, or one that is not a list of names.
-export type PlanSong = { title: string; key?: string; bpm?: number; meter?: string; notes: string[]; order: string[]; chartText?: string; chartKey?: string };
+// trimmed, an empty name left out: none when the arrangement has no sequence, or one that is not a list of names. Its
+// arrangement, when the item links a song and an arrangement, is the ids writeArrangement writes it by and what it holds
+// as Planning Center holds it, for a backup that a write can put back exactly.
+export type PlanSong = {
+  title: string;
+  key?: string;
+  bpm?: number;
+  meter?: string;
+  notes: string[];
+  order: string[];
+  chartText?: string;
+  chartKey?: string;
+  arrangement?: PlanArrangement;
+};
+
+// An arrangement is written by its song's id and its own, since the plan item's arrangement path takes no write.
+export type ArrangementIds = { songId: string; arrangementId: string };
+
+export type PlanArrangement = ArrangementIds & { held: ArrangementHeld };
 
 // An entry in the plan's order of service, headers left out: a song, by its position in `songs` counted from 1, or any
 // other item, by its title ('' when it has none) and its Planning Center item type.
 export type PlanItem = { kind: 'song'; position: number } | { kind: 'item'; title: string; type: string };
 
-export type Plan = { songs: PlanSong[]; items: PlanItem[] };
+export type Plan = { id: string; songs: PlanSong[]; items: PlanItem[] };
 
 export type PlanReading = { ok: true; plan: Plan } | { ok: false; problems: string[] };
+
+// The connection the environment gives, read before any request: the token from its file (PCO_ENV names the file, or
+// TOKEN_FILE), the API base (PCO_API_BASE, for the tests and not a user setting), and how long a request waits for its
+// answer (PCO_TIMEOUT_MS when it is a positive number, for the tests too; else 15 seconds); or the token file's problem.
+export async function connect(env: NodeJS.ProcessEnv, from: string): Promise<{ ok: true; connection: Connection } | { ok: false; problem: string }> {
+  const tokenFile = tokenFilePath(env.PCO_ENV, from);
+  const token = await readToken(tokenFile);
+  if (!token.ok) return token;
+  const timeout = Number(env.PCO_TIMEOUT_MS);
+  return { ok: true, connection: { apiBase: env.PCO_API_BASE ?? API_BASE, authorization: token.authorization, tokenFile, timeoutMs: Number.isFinite(timeout) && timeout > 0 ? timeout : 15_000 } };
+}
 
 // A JSON:API link to one record.
 type ApiLink = { type: string; id: string };
@@ -128,38 +157,15 @@ export async function readPlan({
 }): Promise<PlanReading> {
   const fail = (problem: string): Problems => ({ ok: false, problems: [problem] });
   // A URL under the API base as a problem names it: its path below the base, without the query.
-  const shown = (url: string) => url.slice(apiBase.length).split('?')[0];
-  const offline = 'Build the set while this Mac is on the internet, before it joins the stage network.';
-  const late = () => fail(`Planning Center at ${apiBase} did not answer within ${timeoutMs / 1000} seconds. ${offline}`);
-  const timedOut = (error: unknown) => typeof error === 'object' && error !== null && 'name' in error && error.name === 'TimeoutError';
-  // A compressed body that will not inflate: fetch throws the same error as for a dropped connection, and only the
-  // zlib code (Z_DATA_ERROR and its kin) on its cause tells them apart.
-  const inflateFailed = (error: unknown) =>
-    error instanceof Error && typeof error.cause === 'object' && error.cause !== null && 'code' in error.cause && typeof error.cause.code === 'string' && error.cause.code.startsWith('Z_');
+  const shown = (url: string) => url.slice(apiBase.length).split('?')[0] ?? '';
+  const connection = { apiBase, authorization, tokenFile, timeoutMs };
 
-  // One request, to `url` under the API base. The timeout covers the answer's headers and its body alike.
+  // One read, of `url` under the API base, as a JSON:API document.
   const get = async (url: string): Promise<{ ok: true; document: ApiDocument } | Problems> => {
-    let response: Response;
-    try {
-      response = await fetch(url, { headers: { Authorization: authorization, Accept: 'application/json', 'User-Agent': USER_AGENT }, signal: AbortSignal.timeout(timeoutMs) });
-    } catch (error) {
-      return timedOut(error) ? late() : fail(`Cannot reach Planning Center at ${apiBase}. ${offline}`);
-    }
-    if (response.status === 401) return fail(`Planning Center refused the token in ${tokenFile}. Make a new personal access token, put it in that file, and build again.`);
-    if (!response.ok) return fail(`Planning Center answered ${response.status} to ${shown(url)}.`);
-    // An answer that arrives but cannot be read is one problem, never the body itself: a whole body that is not JSON or
-    // not a whole JSON:API document, and a compressed body that will not inflate. A body cut short on a connection that
-    // closes with no length also arrives as JSON that does not parse, so it reads the same. A body the connection drops
-    // partway through is the connection's problem, and one that stops coming the timeout's.
-    let document: unknown;
-    try {
-      document = await response.json();
-    } catch (error) {
-      if (timedOut(error)) return late();
-      if (!(error instanceof SyntaxError) && !inflateFailed(error)) return fail(`Cannot reach Planning Center at ${apiBase}. ${offline}`);
-    }
-    if (!isDocument(document)) return fail(`Planning Center sent an answer to ${shown(url)} that cannot be read.`);
-    return { ok: true, document };
+    const answer = await request(connection, 'read', url, shown(url));
+    if (!answer.ok) return fail(answer.problem);
+    if (!isDocument(answer.body)) return fail(unreadable(shown(url), 'read'));
+    return { ok: true, document: answer.body };
   };
 
   // Every page of the list at `path`, following each page's `links.next` until a page has none, or `done` says the
@@ -258,7 +264,10 @@ export async function readPlan({
       continue;
     }
     const key = related(item, 'key')?.attributes;
-    const arrangement = related(item, 'arrangement')?.attributes;
+    const arrangementRecord = related(item, 'arrangement');
+    const arrangement = arrangementRecord?.attributes;
+    const songLink = item.relationships?.song?.data;
+    const songId = songLink && !Array.isArray(songLink) ? songLink.id : undefined;
     const written = text(item.attributes.key_name) ?? (text(key?.starting_key) && `${text(key?.starting_key)}${key?.starting_minor === true ? 'm' : ''}`);
     const keyName = written ? planKey(written) : undefined;
     const bpm = arrangement?.bpm;
@@ -273,18 +282,127 @@ export async function readPlan({
       notes: notesOf.get(item.id) ?? [],
       order: sequenceOf(arrangement?.sequence),
       ...(chartText === undefined ? {} : { chartText, ...(chartKey === undefined ? {} : { chartKey }) }),
+      ...(songId === undefined || arrangementRecord === undefined ? {} : { arrangement: { songId, arrangementId: arrangementRecord.id, held: heldOf(arrangementRecord.attributes) } }),
     });
     order.push({ kind: 'song', position: songs.length });
   }
   // A plan made from its template before its songs are added: the build and the listing alike stop here, naming the plan.
   if (songs.length === 0) return fail(`The "${typeName}" plan on ${date} has no songs in Planning Center. Add them to the plan, then build again.`);
-  return { ok: true, plan: { songs, items: order } };
+  return { ok: true, plan: { id: plan.id, songs, items: order } };
+}
+
+// What an arrangement holds that a write changes, as Planning Center holds it, untrimmed: its chart text and its key, a
+// null for none, and its order, empty for none.
+export type ArrangementHeld = { chord_chart: string | null; chord_chart_key: string | null; sequence: string[] };
+
+export type ArrangementChange = Partial<ArrangementHeld>;
+
+// Writes `change` to the arrangement `ids` names, by a PATCH of /songs/<song>/arrangements/<arrangement>, whose
+// assignable attributes include chord_chart, chord_chart_key and sequence (Planning Center's OpenAPI spec,
+// services/v2/open_api/2018-11-01); the plan item's own arrangement path answered 404 on 2026-12-02. It gives what the
+// arrangement holds as Planning Center answers the write, or the one problem that stopped it.
+export async function writeArrangement({
+  ids,
+  change,
+  ...connection
+}: Connection & { ids: ArrangementIds; change: ArrangementChange }): Promise<{ ok: true; held: ArrangementHeld } | { ok: false; problem: string }> {
+  const path = `/songs/${encodeURIComponent(ids.songId)}/arrangements/${encodeURIComponent(ids.arrangementId)}`;
+  const label = `PATCH ${path}`;
+  const answer = await request(connection, 'write', `${connection.apiBase}${path}`, label, { data: { type: 'Arrangement', id: ids.arrangementId, attributes: change } });
+  if (!answer.ok) return answer;
+  const data = isObject(answer.body) ? answer.body.data : undefined;
+  const attributes = isObject(data) && data.type === 'Arrangement' ? data.attributes : undefined;
+  if (!isObject(attributes)) return { ok: false, problem: unreadable(label, 'write') };
+  return { ok: true, held: heldOf(attributes) };
+}
+
+// What the arrangement `ids` names holds now, by a GET of /songs/<song>/arrangements/<arrangement>, for a restore to
+// save before it writes, or the one problem that stopped the read.
+export async function readArrangement({ ids, ...connection }: Connection & { ids: ArrangementIds }): Promise<{ ok: true; held: ArrangementHeld } | { ok: false; problem: string }> {
+  const path = `/songs/${encodeURIComponent(ids.songId)}/arrangements/${encodeURIComponent(ids.arrangementId)}`;
+  const label = `GET ${path}`;
+  const answer = await request(connection, 'write', `${connection.apiBase}${path}`, label);
+  if (!answer.ok) return answer;
+  const data = isObject(answer.body) ? answer.body.data : undefined;
+  const attributes = isObject(data) && data.type === 'Arrangement' ? data.attributes : undefined;
+  if (!isObject(attributes)) return { ok: false, problem: unreadable(label, 'read') };
+  return { ok: true, held: heldOf(attributes) };
+}
+
+// What a request needs to reach Planning Center and to name its token file in a problem.
+export type Connection = { apiBase: string; authorization: string; tokenFile: string; timeoutMs: number };
+
+// What an answer to a request gives: its parsed body, or the one problem.
+type Answer = { ok: true; body: unknown } | { ok: false; problem: string };
+
+// Whether a request serves a build or a write of an arrangement, which a problem's advice follows.
+type Purpose = 'read' | 'write';
+
+// The problem for an answer whose body cannot be read. The answer to a PATCH, 'write', comes after Planning Center took
+// the write, so its problem says the write may have landed.
+function unreadable(label: string, purpose: Purpose): string {
+  const line = `Planning Center sent an answer to ${label} that cannot be read.`;
+  return purpose === 'write' ? `${line} The write may have landed, so read the arrangement again before writing it.` : line;
+}
+
+// One request to `url`, for `purpose`, a GET, or a PATCH of `patch` when it is given, named `label` in a problem. Every request fails
+// the same way: no answer within the timeout, which covers the headers and the body alike; no connection; a 401 for the
+// token; any other status that is not ok; and an answer that cannot be read, which is a whole body that is not JSON or a
+// compressed body that will not inflate. A body cut short on a connection that closes with no length also arrives as JSON
+// that does not parse, so it reads the same. A body the connection drops partway through is the connection's problem,
+// but on a PATCH any body that fails is an answer that cannot be read, since its ok status came after the write.
+async function request({ apiBase, authorization, tokenFile, timeoutMs }: Connection, purpose: Purpose, url: string, label: string, patch?: unknown): Promise<Answer> {
+  const offline = `${purpose === 'read' ? 'Build the set' : 'Write it'} while this Mac is on the internet, before it joins the stage network.`;
+  const late: Answer = { ok: false, problem: `Planning Center at ${apiBase} did not answer within ${timeoutMs / 1000} seconds. ${offline}` };
+  const unreachable: Answer = { ok: false, problem: `Cannot reach Planning Center at ${apiBase}. ${offline}` };
+  const timedOut = (error: unknown) => typeof error === 'object' && error !== null && 'name' in error && error.name === 'TimeoutError';
+  // fetch throws the same error for a compressed body that will not inflate as for a dropped connection, and only the
+  // zlib code (Z_DATA_ERROR and its kin) on its cause tells them apart.
+  const inflateFailed = (error: unknown) =>
+    error instanceof Error && typeof error.cause === 'object' && error.cause !== null && 'code' in error.cause && typeof error.cause.code === 'string' && error.cause.code.startsWith('Z_');
+  const headers = { Authorization: authorization, Accept: 'application/json', 'User-Agent': USER_AGENT };
+  let response: Response;
+  try {
+    response = await fetch(
+      url,
+      patch === undefined
+        ? { headers, signal: AbortSignal.timeout(timeoutMs) }
+        : { method: 'PATCH', headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify(patch), signal: AbortSignal.timeout(timeoutMs) },
+    );
+  } catch (error) {
+    return timedOut(error) ? late : unreachable;
+  }
+  if (response.status === 401) {
+    return { ok: false, problem: `Planning Center refused the token in ${tokenFile}. Make a new personal access token, put it in that file, and ${purpose === 'read' ? 'build' : 'write it'} again.` };
+  }
+  if (!response.ok) return { ok: false, problem: `Planning Center answered ${response.status} to ${label}.` };
+  try {
+    return { ok: true, body: await response.json() };
+  } catch (error) {
+    if (patch !== undefined) return { ok: false, problem: unreadable(label, 'write') };
+    if (timedOut(error)) return late;
+    if (!(error instanceof SyntaxError) && !inflateFailed(error)) return unreachable;
+    return { ok: false, problem: unreadable(label, 'read') };
+  }
+}
+
+// What an arrangement record's attributes hold that a write changes, a value of the wrong kind read as none.
+function heldOf(attributes: Record<string, unknown>): ArrangementHeld {
+  const { chord_chart: chart, chord_chart_key: key, sequence } = attributes;
+  return {
+    chord_chart: typeof chart === 'string' ? chart : null,
+    chord_chart_key: typeof key === 'string' ? key : null,
+    sequence: Array.isArray(sequence) && sequence.every((name) => typeof name === 'string') ? sequence : [],
+  };
+}
+
+function isObject(item: unknown): item is Record<string, unknown> {
+  return typeof item === 'object' && item !== null && !Array.isArray(item);
 }
 
 // Whether `value` is a JSON:API document as far as the reader looks into it: a list of records in `data`, and in
 // `included` when it is there, each with a string type and id and an attributes object.
 function isDocument(value: unknown): value is ApiDocument {
-  const isObject = (item: unknown): item is Record<string, unknown> => typeof item === 'object' && item !== null && !Array.isArray(item);
   const isRecords = (items: unknown) =>
     Array.isArray(items) && items.every((item) => isObject(item) && typeof item.type === 'string' && typeof item.id === 'string' && isObject(item.attributes));
   return isObject(value) && isRecords(value.data) && (value.included === undefined || isRecords(value.included));

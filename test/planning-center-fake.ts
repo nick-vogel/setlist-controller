@@ -20,7 +20,25 @@ export const PLANNING_CENTER_FIXTURES_2026_10_22 = resolve(import.meta.dirname, 
 // comes back to the fake.
 const REAL_API = 'https://api.planningcenteronline.com/services/v2';
 
-export type RecordedRequest = { method: string; path: string; authorization: string | undefined; userAgent: string | undefined };
+// A write's body comes as `body`, as sent; a read has none.
+export type RecordedRequest = { method: string; path: string; authorization: string | undefined; userAgent: string | undefined; body?: string };
+
+// The fake's answer to a PATCH, given its path and its parsed body: a status and a body, sent as JSON, or as `raw` text
+// when it is given; or no answer at all, `hang`; or a dropped connection, `drop`; or a 200 and the start of a body, then
+// the connection dropped or held open, `partial`.
+export type PatchAnswer = (
+  path: string,
+  body: unknown,
+) => { status: number; body?: unknown; raw?: string } | { hang: true } | { drop: true } | { partial: 'drop' | 'hang' };
+
+// A PATCH of an arrangement answers 200 with the attributes it was sent, as Planning Center answers a write it keeps;
+// any other PATCH 404.
+const keepEveryWrite: PatchAnswer = (path, body) => {
+  const arrangement = /^\/songs\/[^/]+\/arrangements\/([^/?]+)$/.exec(path);
+  if (arrangement === null) return { status: 404, body: { errors: [{ status: '404', title: 'Not Found' }] } };
+  const attributes = (body as { data?: { attributes?: unknown } } | undefined)?.data?.attributes ?? {};
+  return { status: 200, body: { data: { type: 'Arrangement', id: arrangement[1], attributes } } };
+};
 
 export type PlanningCenter = {
   // The base URL the command is pointed at by PCO_API_BASE.
@@ -79,20 +97,53 @@ export async function readFixtures(folder = PLANNING_CENTER_FIXTURES): Promise<F
 // Starts the fake. A known path gets its fixture's status and body as JSON, each Arrangement with a made-up chart unless
 // it has a chord_chart of its own (madeUpChart), an unknown one 404, and a request whose Authorization is not
 // `Basic base64(clientId:secret)` 401, before any lookup. `fixtures` replaces the recorded ones, for a test that derives
-// a case from them.
-export async function startPlanningCenter({ clientId, secret, fixtures }: { clientId: string; secret: string; fixtures?: Fixture[] }): Promise<PlanningCenter> {
+// a case from them. A PATCH gets `answerPatch`'s answer, which by default keeps every write to an arrangement.
+export async function startPlanningCenter({
+  clientId,
+  secret,
+  fixtures,
+  answerPatch = keepEveryWrite,
+}: {
+  clientId: string;
+  secret: string;
+  fixtures?: Fixture[];
+  answerPatch?: PatchAnswer;
+}): Promise<PlanningCenter> {
   const answers = new Map((fixtures ?? (await readFixtures())).map((fixture) => [requestKey(fixture.path), { ...fixture, body: withMadeUpCharts(fixture.body) }]));
   const expected = `Basic ${Buffer.from(`${clientId}:${secret}`).toString('base64')}`;
   const requests: RecordedRequest[] = [];
   let base = '';
-  const server = createServer((request, response) => {
+  const server = createServer(async (request, response) => {
     const path = request.url ?? '/';
-    requests.push({ method: request.method ?? '', path, authorization: request.headers.authorization, userAgent: request.headers['user-agent'] });
+    const method = request.method ?? '';
+    let sent = '';
+    for await (const chunk of request) sent += String(chunk);
+    requests.push({ method, path, authorization: request.headers.authorization, userAgent: request.headers['user-agent'], ...(method === 'GET' ? {} : { body: sent }) });
     const send = (status: number, body: unknown) => {
       response.writeHead(status, { 'content-type': 'application/json' });
       response.end(JSON.stringify(body).replaceAll(REAL_API, base));
     };
     if (request.headers.authorization !== expected) return send(401, { errors: [{ status: '401', title: 'Unauthorized' }] });
+    if (method === 'PATCH') {
+      let body: unknown;
+      try {
+        body = JSON.parse(sent);
+      } catch {
+        return send(400, { errors: [{ status: '400', title: 'Bad Request' }] });
+      }
+      const answer = answerPatch(path, body);
+      if ('hang' in answer) return;
+      if ('drop' in answer) return response.socket?.destroy();
+      if ('partial' in answer) {
+        response.writeHead(200, { 'content-type': 'application/json' });
+        response.write('{"data":{"type":"Arrangement"');
+        if (answer.partial === 'drop') setTimeout(() => response.socket?.destroy(), 50);
+        return;
+      }
+      if (answer.raw === undefined) return send(answer.status, answer.body);
+      response.writeHead(answer.status, { 'content-type': 'application/json' });
+      return response.end(answer.raw);
+    }
     const fixture = answers.get(requestKey(path));
     if (fixture === undefined) return send(404, { errors: [{ status: '404', title: 'Not Found' }] });
     send(fixture.status, fixture.body);
@@ -102,6 +153,10 @@ export async function startPlanningCenter({ clientId, secret, fixtures }: { clie
   return {
     base,
     requests,
-    close: () => new Promise((done, fail) => server.close((error) => (error ? fail(error) : done()))),
+    // A PATCH the fake answers with `hang` holds its connection open, so close ends every connection first.
+    close: () => {
+      server.closeAllConnections();
+      return new Promise((done, fail) => server.close((error) => (error ? fail(error) : done())));
+    },
   };
 }

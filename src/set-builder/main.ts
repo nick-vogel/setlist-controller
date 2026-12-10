@@ -17,12 +17,12 @@ import { readLightsConfig, type LightsConfig } from './lights-config.ts';
 import { isKey, KEY_GRAMMAR } from './pads.ts';
 import { pickFolders, planFolders, type FolderPick } from './plan-folders.ts';
 import { existingSetLine, listingHasProblems, planListing } from './plan-list.ts';
-import { API_BASE, readPlan, readToken, tokenFilePath, type Plan, type PlanSong } from './plan-reader.ts';
+import { connect, readPlan, type Plan, type PlanSong } from './plan-reader.ts';
 import type { OrderWarning } from './plan-order.ts';
 import { chartWarnings, headingWarnings, locatorNames, planWarnings, startingMeter } from './plan-warnings.ts';
 import { keptPositions, lastKept, NO_SKIPS, transitionsWithFlags, type FlagTransition, type Skipped, type TransitionSource } from './plan-transitions.ts';
 import { DEFAULT_STEM_MAP_PATH, readRecipe, readStemMapFile, updateRecipe } from './recipe.ts';
-import { defaultSetDate } from './set-date.ts';
+import { defaultSetDate, isDate } from './set-date.ts';
 import { buildManifest, writeSetManifest } from './set-manifest.ts';
 import { leftOutNote, skeletonLines, songSkeleton } from './skeleton.ts';
 import { readSong } from './song.ts';
@@ -849,14 +849,10 @@ function skips(songs: number): Skipped {
 // The plan for `date`, of --service-type and --plan-id, read with the token from its file before any request; or
 // undefined, with the token's or the plan's problems printed and exit 1.
 async function readWeekPlan(date: string): Promise<Plan | undefined> {
-  const tokenFile = tokenFilePath(process.env.PCO_ENV, from);
-  const token = await readToken(tokenFile);
-  if (!token.ok) return fail([token.problem]);
+  const connected = await connect(process.env, from);
+  if (!connected.ok) return fail([connected.problem]);
   const reading = await readPlan({
-    apiBase: process.env.PCO_API_BASE ?? API_BASE,
-    authorization: token.authorization,
-    tokenFile,
-    timeoutMs: timeoutMs(),
+    ...connected.connection,
     serviceType: values['service-type'] ?? 'Service',
     planId: values['plan-id'],
     date,
@@ -869,13 +865,6 @@ function fail(problems: string[]): undefined {
   for (const problem of problems) console.error(problem);
   process.exitCode = 1;
   return undefined;
-}
-
-// How long a request to Planning Center waits for its answer: PCO_TIMEOUT_MS when it is a positive number, for the tests
-// and not a user setting, like PCO_API_BASE; else 15 seconds.
-function timeoutMs(): number {
-  const value = Number(process.env.PCO_TIMEOUT_MS);
-  return Number.isFinite(value) && value > 0 ? value : 15_000;
 }
 
 // How long the lights mode waits for Eos: EOS_TIMEOUT_MS for every wait for an answer when it is a positive number,
@@ -1030,12 +1019,6 @@ function padValue(value: string, songs: number): { position: number; key?: strin
   if (key === '') usage(`--pad ${value} names no key after "=". ${KEY_GRAMMAR}`);
   if (!isKey(key)) usage(`--pad ${value}: "${key}" is not a key. ${KEY_GRAMMAR}`);
   return { position, key };
-}
-
-function isDate(value: string): boolean {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
-  const day = new Date(`${value}T00:00:00Z`);
-  return !Number.isNaN(day.getTime()) && day.toISOString().startsWith(value);
 }
 
 // The song position a transition flag's or --skip's value names in `text`: a whole number, written in digits, from 1 to

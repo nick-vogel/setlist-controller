@@ -438,7 +438,7 @@ describe('pnpm build-set', { timeout: 30_000 }, () => {
     const workspace = await createWorkspace();
     // Two stems renamed in Live to names the map does not list.
     const renames = [
-      ['Tambourine 1', 'Banjo'],
+      ['Tambourine 1', 'Theremin'],
       ['Rhodes', 'Kazoo'],
     ] as const;
     for (const [from, to] of renames) {
@@ -453,7 +453,7 @@ describe('pnpm build-set', { timeout: 30_000 }, () => {
     expect(result.stdout).toBe('');
     expect(result.stderr).toBe(
       [
-        'Goodness of God-Victory-A-63.00bpm: the stem map has no group for the stem "Banjo".',
+        'Goodness of God-Victory-A-63.00bpm: the stem map has no group for the stem "Theremin".',
         'Goodness of God-Victory-A-63.00bpm: the stem map has no group for the stem "Kazoo".',
         '',
       ].join('\n'),

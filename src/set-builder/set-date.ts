@@ -6,3 +6,10 @@ export function defaultSetDate(today: Date): string {
   const pad = (part: number) => String(part).padStart(2, '0');
   return `${sunday.getFullYear()}-${pad(sunday.getMonth() + 1)}-${pad(sunday.getDate())}`;
 }
+
+// Whether `value` is a real date written YYYY-MM-DD, so 2026-02-30 is not.
+export function isDate(value: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const day = new Date(`${value}T00:00:00Z`);
+  return !Number.isNaN(day.getTime()) && day.toISOString().startsWith(value);
+}
