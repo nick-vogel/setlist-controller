@@ -86,10 +86,9 @@ export type PlanSong = {
   arrangement?: PlanArrangement;
 };
 
-// The ids an arrangement is written by: its song's and its own.
+// An arrangement is written by its song's id and its own, since the plan item's arrangement path takes no write.
 export type ArrangementIds = { songId: string; arrangementId: string };
 
-// An arrangement's ids, and what it holds.
 export type PlanArrangement = ArrangementIds & { held: ArrangementHeld };
 
 // An entry in the plan's order of service, headers left out: a song, by its position in `songs` counted from 1, or any
@@ -100,11 +99,15 @@ export type Plan = { songs: PlanSong[]; items: PlanItem[] };
 
 export type PlanReading = { ok: true; plan: Plan } | { ok: false; problems: string[] };
 
-// How long a request to Planning Center waits for its answer: PCO_TIMEOUT_MS when it is a positive number, for the tests
-// and not a user setting, like PCO_API_BASE; else 15 seconds.
-export function requestTimeoutMs(env: NodeJS.ProcessEnv): number {
-  const value = Number(env.PCO_TIMEOUT_MS);
-  return Number.isFinite(value) && value > 0 ? value : 15_000;
+// The connection the environment gives, read before any request: the token from its file (PCO_ENV names the file, or
+// TOKEN_FILE), the API base (PCO_API_BASE, for the tests and not a user setting), and how long a request waits for its
+// answer (PCO_TIMEOUT_MS when it is a positive number, for the tests too; else 15 seconds); or the token file's problem.
+export async function connect(env: NodeJS.ProcessEnv, from: string): Promise<{ ok: true; connection: Connection } | { ok: false; problem: string }> {
+  const tokenFile = tokenFilePath(env.PCO_ENV, from);
+  const token = await readToken(tokenFile);
+  if (!token.ok) return token;
+  const timeout = Number(env.PCO_TIMEOUT_MS);
+  return { ok: true, connection: { apiBase: env.PCO_API_BASE ?? API_BASE, authorization: token.authorization, tokenFile, timeoutMs: Number.isFinite(timeout) && timeout > 0 ? timeout : 15_000 } };
 }
 
 // A JSON:API link to one record.
@@ -159,9 +162,9 @@ export async function readPlan({
 
   // One read, of `url` under the API base, as a JSON:API document.
   const get = async (url: string): Promise<{ ok: true; document: ApiDocument } | Problems> => {
-    const answer = await request(connection, url, shown(url));
+    const answer = await request(connection, 'read', url, shown(url));
     if (!answer.ok) return fail(answer.problem);
-    if (!isDocument(answer.body)) return fail(`Planning Center sent an answer to ${shown(url)} that cannot be read.`);
+    if (!isDocument(answer.body)) return fail(unreadable(shown(url), 'read'));
     return { ok: true, document: answer.body };
   };
 
@@ -292,7 +295,6 @@ export async function readPlan({
 // null for none, and its order, empty for none.
 export type ArrangementHeld = { chord_chart: string | null; chord_chart_key: string | null; sequence: string[] };
 
-// What writeArrangement sends: any of the attributes ArrangementHeld names.
 export type ArrangementChange = Partial<ArrangementHeld>;
 
 // Writes `change` to the arrangement `ids` names, by a PATCH of /songs/<song>/arrangements/<arrangement>, whose
@@ -307,29 +309,37 @@ export async function writeArrangement({
 }: Connection & { ids: ArrangementIds; change: ArrangementChange }): Promise<{ ok: true; held: ArrangementHeld } | { ok: false; problem: string }> {
   const path = `/songs/${encodeURIComponent(ids.songId)}/arrangements/${encodeURIComponent(ids.arrangementId)}`;
   const label = `PATCH ${path}`;
-  const unreadable = `Planning Center sent an answer to ${label} that cannot be read. The write may have landed, so read the arrangement again before writing it.`;
-  const answer = await request(connection, `${connection.apiBase}${path}`, label, { data: { type: 'Arrangement', id: ids.arrangementId, attributes: change } });
-  if (!answer.ok) return { ok: false, problem: answer.unreadable ? unreadable : answer.problem };
+  const answer = await request(connection, 'write', `${connection.apiBase}${path}`, label, { data: { type: 'Arrangement', id: ids.arrangementId, attributes: change } });
+  if (!answer.ok) return answer;
   const data = typeof answer.body === 'object' && answer.body !== null && 'data' in answer.body ? answer.body.data : undefined;
   const attributes = typeof data === 'object' && data !== null && 'attributes' in data ? data.attributes : undefined;
-  if (typeof attributes !== 'object' || attributes === null) return { ok: false, problem: unreadable };
+  if (typeof attributes !== 'object' || attributes === null) return { ok: false, problem: unreadable(label, 'write') };
   return { ok: true, held: heldOf(attributes as Record<string, unknown>) };
 }
 
 // What a request needs to reach Planning Center and to name its token file in a problem.
-type Connection = { apiBase: string; authorization: string; tokenFile: string; timeoutMs: number };
+export type Connection = { apiBase: string; authorization: string; tokenFile: string; timeoutMs: number };
 
-// What an answer to a request gives: its parsed body, or the one problem, marked when the answer came but its body
-// cannot be read.
-type Answer = { ok: true; body: unknown } | { ok: false; problem: string; unreadable?: true };
+// What an answer to a request gives: its parsed body, or the one problem.
+type Answer = { ok: true; body: unknown } | { ok: false; problem: string };
 
-// One request to `url`, a GET, or a PATCH of `patch` when it is given, named `label` in a problem. Every request fails
+// Whether a request reads the plan for a build or writes an arrangement, which a problem's advice follows.
+type Purpose = 'read' | 'write';
+
+// The problem for an answer whose body cannot be read. A write's answer comes after Planning Center took the write, so
+// its problem says the write may have landed.
+function unreadable(label: string, purpose: Purpose): string {
+  const line = `Planning Center sent an answer to ${label} that cannot be read.`;
+  return purpose === 'write' ? `${line} The write may have landed, so read the arrangement again before writing it.` : line;
+}
+
+// One request to `url`, for `purpose`, a GET, or a PATCH of `patch` when it is given, named `label` in a problem. Every request fails
 // the same way: no answer within the timeout, which covers the headers and the body alike; no connection; a 401 for the
 // token; any other status that is not ok; and an answer that cannot be read, which is a whole body that is not JSON or a
 // compressed body that will not inflate. A body cut short on a connection that closes with no length also arrives as JSON
 // that does not parse, so it reads the same. A body the connection drops partway through is the connection's problem.
-async function request({ apiBase, authorization, tokenFile, timeoutMs }: Connection, url: string, label: string, patch?: unknown): Promise<Answer> {
-  const offline = 'Build the set while this Mac is on the internet, before it joins the stage network.';
+async function request({ apiBase, authorization, tokenFile, timeoutMs }: Connection, purpose: Purpose, url: string, label: string, patch?: unknown): Promise<Answer> {
+  const offline = `${purpose === 'read' ? 'Build the set' : 'Write it'} while this Mac is on the internet, before it joins the stage network.`;
   const late: Answer = { ok: false, problem: `Planning Center at ${apiBase} did not answer within ${timeoutMs / 1000} seconds. ${offline}` };
   const unreachable: Answer = { ok: false, problem: `Cannot reach Planning Center at ${apiBase}. ${offline}` };
   const timedOut = (error: unknown) => typeof error === 'object' && error !== null && 'name' in error && error.name === 'TimeoutError';
@@ -349,14 +359,16 @@ async function request({ apiBase, authorization, tokenFile, timeoutMs }: Connect
   } catch (error) {
     return timedOut(error) ? late : unreachable;
   }
-  if (response.status === 401) return { ok: false, problem: `Planning Center refused the token in ${tokenFile}. Make a new personal access token, put it in that file, and build again.` };
+  if (response.status === 401) {
+    return { ok: false, problem: `Planning Center refused the token in ${tokenFile}. Make a new personal access token, put it in that file, and ${purpose === 'read' ? 'build' : 'write it'} again.` };
+  }
   if (!response.ok) return { ok: false, problem: `Planning Center answered ${response.status} to ${label}.` };
   try {
     return { ok: true, body: await response.json() };
   } catch (error) {
     if (timedOut(error)) return late;
     if (!(error instanceof SyntaxError) && !inflateFailed(error)) return unreachable;
-    return { ok: false, problem: `Planning Center sent an answer to ${label} that cannot be read.`, unreadable: true };
+    return { ok: false, problem: unreadable(label, purpose) };
   }
 }
 

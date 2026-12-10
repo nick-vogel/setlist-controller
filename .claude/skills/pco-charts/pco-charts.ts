@@ -1,56 +1,48 @@
 // The pco-charts skill's tool. It finds the plan by readPlan and writes by writeArrangement, so the plan reader stays
 // the one module that talks to Planning Center. A write waits for a backup of every arrangement of the plan, exactly as
-// Planning Center holds it, so restore puts an arrangement back as it was.
+// Planning Center holds it and with its ids, so restore puts an arrangement back as it was, wherever the plan points now.
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { sameName } from '../../../src/set-builder/name-rule.ts';
-import {
-  API_BASE,
-  readPlan,
-  readToken,
-  requestTimeoutMs,
-  tokenFilePath,
-  writeArrangement,
-  type ArrangementChange,
-  type ArrangementHeld,
-  type PlanSong,
-} from '../../../src/set-builder/plan-reader.ts';
+import { connect, readPlan, writeArrangement, type ArrangementChange, type ArrangementHeld, type PlanArrangement, type PlanSong } from '../../../src/set-builder/plan-reader.ts';
 import { defaultSetDate, isDate } from '../../../src/set-builder/set-date.ts';
 
 const USAGE = `Usage, from the repo root:
   node .claude/skills/pco-charts/pco-charts.ts show [plan options]
   node .claude/skills/pco-charts/pco-charts.ts chart "<plan song title>" <chart file> <key> [plan options]
   node .claude/skills/pco-charts/pco-charts.ts order "<plan song title>" <section> ... [plan options]
-  node .claude/skills/pco-charts/pco-charts.ts restore <backup file> "<plan song title>" [plan options]
-The plan options are the build's: --date YYYY-MM-DD, --service-type <name or id> (Service by default) and --plan-id
-<id>. The date is the coming Sunday by default, and for restore the backup's own date.`;
+  node .claude/skills/pco-charts/pco-charts.ts restore <backup file> "<song title>"
+The plan options are the build's: --date YYYY-MM-DD (the coming Sunday by default), --service-type <name or id>
+(Service by default) and --plan-id <id>. restore takes the backup's own.`;
 
-// A backup: the plan's date, and each song's arrangement as Planning Center held it.
-type Backup = { date: string; songs: (ArrangementHeld & { title: string })[] };
+// A backup: the plan it was saved from, and each song's arrangement, by its ids, as Planning Center held it.
+type Backup = { date: string; serviceType: string; planId?: string; songs: (PlanArrangement & { title: string })[] };
 
 const { values, positionals } = (() => {
   try {
     return parseArgs({ allowPositionals: true, options: { date: { type: 'string' }, 'service-type': { type: 'string' }, 'plan-id': { type: 'string' } } });
   } catch (error) {
-    return usage(error instanceof Error ? error.message : String(error));
+    return usage(messageOf(error));
   }
 })();
 const [command = '', ...rest] = positionals;
 const arity = { show: rest.length === 0, chart: rest.length === 3, order: rest.length >= 2, restore: rest.length === 2 };
 if (!(command in arity) || !arity[command as keyof typeof arity]) usage(`"${positionals.join(' ')}" is no command this tool takes.`);
+if (command === 'restore' && Object.keys(values).length > 0) usage('restore takes the plan options of its backup, and no others.');
 if (values.date !== undefined && !isDate(values.date)) usage(`--date must be a real date written YYYY-MM-DD, not ${values.date}.`);
 if (values['plan-id']?.trim() === '') usage("--plan-id names no plan. Give it the plan's id: --plan-id <id>.");
 
 const [first = '', second = '', ...more] = rest;
 const backup = command === 'restore' ? await read(first) : undefined;
-const date = values.date ?? backup?.date ?? defaultSetDate(new Date());
-const tokenFile = tokenFilePath(process.env.PCO_ENV, process.cwd());
-const token = await readToken(tokenFile);
-if (!token.ok) fail(token.problem);
-const connection = { apiBase: process.env.PCO_API_BASE ?? API_BASE, authorization: token.authorization, tokenFile, timeoutMs: requestTimeoutMs(process.env) };
-const reading = await readPlan({ ...connection, serviceType: values['service-type'] ?? 'Service', planId: values['plan-id'], date });
+const plan: Omit<Backup, 'songs'> = backup
+  ? { date: backup.date, serviceType: backup.serviceType, ...(backup.planId === undefined ? {} : { planId: backup.planId }) }
+  : { date: values.date ?? defaultSetDate(new Date()), serviceType: values['service-type'] ?? 'Service', ...(values['plan-id'] === undefined ? {} : { planId: values['plan-id'] }) };
+const connected = await connect(process.env, process.cwd());
+if (!connected.ok) fail(connected.problem);
+const { connection } = connected;
+const reading = await readPlan({ ...connection, ...plan });
 if (!reading.ok) fail(reading.problems.join('\n'));
 const { songs } = reading.plan;
 
@@ -64,42 +56,55 @@ if (command === 'show') {
     console.log(`${title} | key ${key ?? 'none'} | chart ${(chart ?? '').length} characters\n  order: ${sequence.length > 0 ? sequence.join(', ') : 'none'}`);
   }
 } else {
-  const title = command === 'restore' ? second : first;
-  const song = songs.find((each) => sameName(each.title, title));
-  if (song === undefined) fail(`The ${date} plan has no song "${title}". Its songs are ${songs.map((each) => each.title).join(', ')}.`);
-  if (song.arrangement === undefined) fail(`"${song.title}" has no arrangement in the ${date} plan, so there is nothing to write.`);
-  const change = await changeFor(song);
+  const { title, target, change } = await writeFor();
   const saved = await save(songs).catch((error: unknown) => fail(`Nothing was written: the backup could not be saved, ${messageOf(error)}.`));
   console.log(`Saved what the plan's arrangements held: ${saved}`);
-  const result = await writeArrangement({ ...connection, ids: song.arrangement, change });
+  const result = await writeArrangement({ ...connection, ids: target, change });
   if (!result.ok) fail(result.problem);
   const kept = keeps(result.held, change);
   const { chord_chart_key: key, sequence } = result.held;
-  console.log(`${song.title}: ${kept ? 'kept' : 'NOT kept'} | key ${key ?? 'none'} | order ${sequence.join(', ') || 'none'}`);
+  console.log(`${title}: ${kept ? 'kept' : 'NOT kept'} | key ${key ?? 'none'} | order ${sequence.join(', ') || 'none'}`);
   if (!kept) process.exitCode = 1;
 }
 
-// What the command writes: the chart file's text and key, the order named, or the backup's arrangement for the song.
-async function changeFor(song: PlanSong): Promise<ArrangementChange> {
-  if (command === 'chart') {
-    const chart = await readFile(second, 'utf8').catch((error: unknown) => fail(`Nothing was written: ${messageOf(error)}.`));
-    return { chord_chart: chart, chord_chart_key: more[0] ?? null };
+// The song a write names, the arrangement it writes and what it sends: the plan song's arrangement for chart and order,
+// and the backup's own for restore.
+async function writeFor(): Promise<{ title: string; target: PlanArrangement; change: ArrangementChange }> {
+  if (backup !== undefined) {
+    const was = backup.songs.find((each) => sameName(each.title, second));
+    if (was === undefined) fail(`Nothing was written: ${first} holds no song "${second}".`);
+    return { title: was.title, target: was, change: was.held };
   }
-  if (command === 'order') return { sequence: [second, ...more] };
-  const was = backup?.songs.find((each) => sameName(each.title, song.title));
-  if (was === undefined) fail(`Nothing was written: ${first} holds no song "${song.title}".`);
-  return { chord_chart: was.chord_chart, chord_chart_key: was.chord_chart_key, sequence: was.sequence };
+  const song = songs.find((each) => sameName(each.title, first));
+  if (song === undefined) fail(`The ${plan.date} plan has no song "${first}". Its songs are ${songs.map((each) => each.title).join(', ')}.`);
+  if (song.arrangement === undefined) fail(`"${song.title}" has no arrangement in the ${plan.date} plan, so there is nothing to write.`);
+  if (command === 'order') return { title: song.title, target: song.arrangement, change: { sequence: [second, ...more] } };
+  const chart = await readFile(second, 'utf8').catch((error: unknown) => fail(`Nothing was written: ${messageOf(error)}.`));
+  return { title: song.title, target: song.arrangement, change: { chord_chart: chart, chord_chart_key: more[0] ?? null } };
 }
 
-// A backup file, or the line that stops the restore.
+// A backup file this tool saved, every field checked, or the line that stops the restore.
 async function read(file: string): Promise<Backup> {
+  let parsed: unknown;
   try {
-    const backup = JSON.parse(await readFile(file, 'utf8')) as Partial<Backup>;
-    if (typeof backup.date === 'string' && Array.isArray(backup.songs)) return { date: backup.date, songs: backup.songs };
+    parsed = JSON.parse(await readFile(file, 'utf8'));
   } catch (error) {
-    fail(`Nothing was written: ${file} cannot be read as a backup, ${messageOf(error)}.`);
+    return fail(`Nothing was written: ${file} cannot be read as a backup, ${messageOf(error)}.`);
   }
-  return fail(`Nothing was written: ${file} is no backup this tool saved.`);
+  return isBackup(parsed) ? parsed : fail(`Nothing was written: ${file} is no backup this tool saved.`);
+}
+
+function isBackup(value: unknown): value is Backup {
+  const isText = (item: unknown) => typeof item === 'string';
+  const isRecord = (item: unknown): item is Record<string, unknown> => typeof item === 'object' && item !== null;
+  const isHeld = (held: unknown) =>
+    isRecord(held) &&
+    (held.chord_chart === null || isText(held.chord_chart)) &&
+    (held.chord_chart_key === null || isText(held.chord_chart_key)) &&
+    Array.isArray(held.sequence) &&
+    held.sequence.every(isText);
+  const isSong = (song: unknown) => isRecord(song) && isText(song.title) && isText(song.songId) && isText(song.arrangementId) && isHeld(song.held);
+  return isRecord(value) && isText(value.date) && isText(value.serviceType) && (value.planId === undefined || isText(value.planId)) && Array.isArray(value.songs) && value.songs.every(isSong);
 }
 
 // Saves every song's arrangement in a new file, named for the date and the moment so no save replaces another, and gives
@@ -107,8 +112,8 @@ async function read(file: string): Promise<Backup> {
 async function save(all: PlanSong[]): Promise<string> {
   const folder = join(homedir(), 'Library/Application Support/setlist-controller/chart-backups');
   await mkdir(folder, { recursive: true });
-  const file = join(folder, `${date} ${new Date().toISOString().replaceAll(':', '-')}.json`);
-  const saved: Backup = { date, songs: all.flatMap(({ title, arrangement }) => (arrangement === undefined ? [] : [{ title, ...arrangement.held }])) };
+  const file = join(folder, `${plan.date} ${new Date().toISOString().replaceAll(':', '-')}.json`);
+  const saved: Backup = { ...plan, songs: all.flatMap(({ title, arrangement }) => (arrangement === undefined ? [] : [{ title, ...arrangement }])) };
   await writeFile(file, JSON.stringify(saved, null, 2), { flag: 'wx' });
   return file;
 }

@@ -58,9 +58,9 @@ const writes = (fake: PlanningCenter) => fake.requests.filter(({ method }) => me
 const sent = (fake: PlanningCenter) => writes(fake).map(({ path, body }) => ({ path, body: JSON.parse(body ?? '') as unknown }));
 const arrangementWrite = (attributes: unknown) => ({ path: YES_AND_AMEN_WRITE, body: { data: { type: 'Arrangement', id: YES_AND_AMEN_ARRANGEMENT, attributes } } });
 
-type Backup = { date: string; songs: { title: string; chord_chart: string | null; chord_chart_key: string | null; sequence: string[] }[] };
+type Held = { chord_chart: string | null; chord_chart_key: string | null; sequence: string[] };
+type Backup = { date: string; serviceType: string; planId?: string; songs: { title: string; songId: string; arrangementId: string; held: Held }[] };
 
-// The backups the tool saved under `home`.
 async function backups(home: string): Promise<Backup[]> {
   const folder = join(home, 'Library/Application Support/setlist-controller/chart-backups');
   const files = await readdir(folder).catch(() => []);
@@ -90,14 +90,15 @@ describe('pco-charts', () => {
     expect(sent(fake)).toEqual([arrangementWrite({ chord_chart: CHART, chord_chart_key: 'G' })]);
     const [saved] = await backups(home);
     expect(saved?.date).toBe(PHASE_0);
-    expect(saved?.songs.map(({ title, chord_chart, chord_chart_key }) => ({ title, chord_chart, chord_chart_key }))).toEqual(
+    expect(saved?.serviceType).toBe('Service');
+    expect(saved?.songs.map(({ title, songId, arrangementId, held: { chord_chart, chord_chart_key } }) => ({ title, songId, arrangementId, chord_chart, chord_chart_key }))).toEqual(
       [
-        ['WELCOME HOME', '36313264'],
-        ['Yes And Amen', YES_AND_AMEN_ARRANGEMENT],
-        ['Fall Like Rain', '36302201'],
-      ].map(([title = '', id = '']) => ({ title, ...madeUpChart(id) })),
+        ['WELCOME HOME', '30967094', '36313264'],
+        ['Yes And Amen', '18971407', YES_AND_AMEN_ARRANGEMENT],
+        ['Fall Like Rain', '30958360', '36302201'],
+      ].map(([title = '', songId = '', arrangementId = '']) => ({ title, songId, arrangementId, ...madeUpChart(arrangementId) })),
     );
-    expect(saved?.songs[1]?.sequence).toEqual(YES_AND_AMEN_ORDER);
+    expect(saved?.songs[1]?.held.sequence).toEqual(YES_AND_AMEN_ORDER);
   });
 
   it('writes an order of the sections named', async () => {
@@ -110,16 +111,28 @@ describe('pco-charts', () => {
     expect(sent(fake)).toEqual([arrangementWrite({ sequence: ['Intro', 'Verse 1', 'Ending'] })]);
   });
 
-  it("restores a song from a backup on the backup's own date, an empty chart, no key and no order included", async () => {
+  it("restores a song to the arrangement its backup names, with the backup's plan, an empty chart, no key and no order included", async () => {
     const { fake, folder, run } = await setUp();
     const backup = join(folder, 'backup.json');
-    await writeFile(backup, JSON.stringify({ date: PHASE_0, songs: [{ title: 'Yes And Amen', chord_chart: null, chord_chart_key: null, sequence: [] }] }));
+    // An arrangement the plan no longer links, as after the plan item moved to another arrangement of the song.
+    const held = { chord_chart: null, chord_chart_key: null, sequence: [] };
+    await writeFile(backup, JSON.stringify({ date: PHASE_0, serviceType: 'Service', songs: [{ title: 'Yes And Amen', songId: '18971407', arrangementId: '555', held }] }));
 
     const result = await run(['restore', backup, 'Yes And Amen']);
 
     expect(result.code).toBe(0);
     expect(result.stdout).toContain('Yes And Amen: kept | key none | order none');
-    expect(sent(fake)).toEqual([arrangementWrite({ chord_chart: null, chord_chart_key: null, sequence: [] })]);
+    expect(sent(fake)).toEqual([{ path: '/songs/18971407/arrangements/555', body: { data: { type: 'Arrangement', id: '555', attributes: held } } }]);
+  });
+
+  it('takes no plan option on restore, exit 2, since the backup names its plan', async () => {
+    const { fake, folder, run } = await setUp();
+
+    const result = await run(['restore', join(folder, 'backup.json'), 'Yes And Amen', '--date', PHASE_0]);
+
+    expect(result.code).toBe(2);
+    expect(result.stderr).toMatch(/^restore takes the plan options of its backup, and no others\./);
+    expect(fake.requests).toEqual([]);
   });
 
   it('exits 1 and says NOT kept when Planning Center answers with something other than what it was sent, keeping the backup', async () => {
@@ -133,20 +146,26 @@ describe('pco-charts', () => {
   });
 
   describe('a write that fails exits 1 with one line, keeping the backup', () => {
+    // The folder of the test running now, for the token file a problem names.
+    let folder = '';
     const cases: { name: string; answer: PatchAnswer; env?: NodeJS.ProcessEnv; line: (base: string) => string }[] = [
       { name: 'a status that is not ok', answer: () => ({ status: 422, body: { errors: [{ status: '422' }] } }), line: () => `Planning Center answered 422 to PATCH ${YES_AND_AMEN_WRITE}.` },
       {
         name: 'a refused token',
         answer: () => ({ status: 401, body: { errors: [{ status: '401' }] } }),
-        line: () => 'Planning Center refused the token in',
+        line: () => `Planning Center refused the token in ${join(folder, 'pco.env')}. Make a new personal access token, put it in that file, and write it again.`,
       },
       {
         name: 'no answer within the timeout',
         answer: () => ({ hang: true }),
         env: { PCO_TIMEOUT_MS: '500' },
-        line: (base) => `Planning Center at ${base} did not answer within 0.5 seconds.`,
+        line: (base) => `Planning Center at ${base} did not answer within 0.5 seconds. Write it while this Mac is on the internet, before it joins the stage network.`,
       },
-      { name: 'a dropped connection', answer: () => ({ drop: true }), line: (base) => `Cannot reach Planning Center at ${base}.` },
+      {
+        name: 'a dropped connection',
+        answer: () => ({ drop: true }),
+        line: (base) => `Cannot reach Planning Center at ${base}. Write it while this Mac is on the internet, before it joins the stage network.`,
+      },
       {
         name: 'an answer that cannot be read, which says the write may have landed',
         answer: () => ({ status: 200, raw: 'not json' }),
@@ -160,14 +179,14 @@ describe('pco-charts', () => {
     ];
     for (const { name, answer, env, line } of cases) {
       it(name, async () => {
-        const { fake, home, chart, run } = await setUp(answer);
+        const setup = await setUp(answer);
+        folder = setup.folder;
 
-        const result = await run(['chart', 'Yes And Amen', chart, 'G', '--date', PHASE_0], env);
+        const result = await setup.run(['chart', 'Yes And Amen', setup.chart, 'G', '--date', PHASE_0], env);
 
         expect(result.code).toBe(1);
-        expect(result.stderr.split('\n').filter(Boolean)).toHaveLength(1);
-        expect(result.stderr.startsWith(line(fake.base)), result.stderr).toBe(true);
-        expect(await backups(home)).toHaveLength(1);
+        expect(result.stderr).toBe(`${line(setup.fake.base)}\n`);
+        expect(await backups(setup.home)).toHaveLength(1);
       });
     }
   });
@@ -196,20 +215,42 @@ describe('pco-charts', () => {
       expect(await backups(home)).toEqual([]);
     });
 
-    it('when the backup to restore cannot be read, or holds no such song', async () => {
+    it('when the backup to restore is not JSON', async () => {
       const { fake, folder, run } = await setUp();
-      const notJson = join(folder, 'not-json.json');
-      await writeFile(notJson, 'not json');
-      const otherSong = join(folder, 'other-song.json');
-      await writeFile(otherSong, JSON.stringify({ date: PHASE_0, songs: [{ title: 'Fall Like Rain', chord_chart: null, chord_chart_key: null, sequence: [] }] }));
+      const backup = join(folder, 'not-json.json');
+      await writeFile(backup, 'not json');
 
-      const unreadable = await run(['restore', notJson, 'Yes And Amen']);
-      const missing = await run(['restore', otherSong, 'Yes And Amen']);
+      const result = await run(['restore', backup, 'Yes And Amen']);
 
-      expect(unreadable.code).toBe(1);
-      expect(unreadable.stderr).toMatch(new RegExp(`^Nothing was written: ${notJson} cannot be read as a backup, `));
-      expect(missing.code).toBe(1);
-      expect(missing.stderr).toBe(`Nothing was written: ${otherSong} holds no song "Yes And Amen".\n`);
+      expect(result.code).toBe(1);
+      expect(result.stderr.startsWith(`Nothing was written: ${backup} cannot be read as a backup, `), result.stderr).toBe(true);
+      expect(writes(fake)).toEqual([]);
+    });
+
+    it('when the backup to restore lacks a field a saved backup has', async () => {
+      const { fake, folder, run } = await setUp();
+      const backup = join(folder, 'no-chart.json');
+      // A song with no chord_chart, which a write would leave out, so the restore would be partial.
+      const held = { chord_chart_key: null, sequence: [] };
+      await writeFile(backup, JSON.stringify({ date: PHASE_0, serviceType: 'Service', songs: [{ title: 'Yes And Amen', songId: '18971407', arrangementId: '21716143', held }] }));
+
+      const result = await run(['restore', backup, 'Yes And Amen']);
+
+      expect(result.code).toBe(1);
+      expect(result.stderr).toBe(`Nothing was written: ${backup} is no backup this tool saved.\n`);
+      expect(writes(fake)).toEqual([]);
+    });
+
+    it('when the backup to restore holds no such song', async () => {
+      const { fake, folder, run } = await setUp();
+      const backup = join(folder, 'other-song.json');
+      const held = { chord_chart: null, chord_chart_key: null, sequence: [] };
+      await writeFile(backup, JSON.stringify({ date: PHASE_0, serviceType: 'Service', songs: [{ title: 'Fall Like Rain', songId: '30958360', arrangementId: '36302201', held }] }));
+
+      const result = await run(['restore', backup, 'Yes And Amen']);
+
+      expect(result.code).toBe(1);
+      expect(result.stderr).toBe(`Nothing was written: ${backup} holds no song "Yes And Amen".\n`);
       expect(writes(fake)).toEqual([]);
     });
 
@@ -234,16 +275,23 @@ describe('pco-charts', () => {
       expect(await backups(home)).toEqual([]);
     });
 
-    it('and asks nothing of Planning Center on a date that is not real or an empty --plan-id, exit 2, as the build', async () => {
+    it('and asks nothing of Planning Center on a date that is not real, exit 2, as the build', async () => {
       const { fake, run } = await setUp();
 
-      const badDate = await run(['show', '--date', '2027-02-30']);
-      const emptyPlan = await run(['show', '--date', PHASE_0, '--plan-id=']);
+      const result = await run(['show', '--date', '2027-02-30']);
 
-      expect(badDate.code).toBe(2);
-      expect(badDate.stderr).toMatch(/^--date must be a real date written YYYY-MM-DD, not 2027-02-30\./);
-      expect(emptyPlan.code).toBe(2);
-      expect(emptyPlan.stderr).toMatch(/^--plan-id names no plan\./);
+      expect(result.code).toBe(2);
+      expect(result.stderr).toMatch(/^--date must be a real date written YYYY-MM-DD, not 2027-02-30\./);
+      expect(fake.requests).toEqual([]);
+    });
+
+    it('and asks nothing of Planning Center on an empty --plan-id, exit 2, as the build', async () => {
+      const { fake, run } = await setUp();
+
+      const result = await run(['show', '--date', PHASE_0, '--plan-id=']);
+
+      expect(result.code).toBe(2);
+      expect(result.stderr).toMatch(/^--plan-id names no plan\./);
       expect(fake.requests).toEqual([]);
     });
   });

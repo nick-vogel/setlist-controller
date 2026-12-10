@@ -17,7 +17,7 @@ import { readLightsConfig, type LightsConfig } from './lights-config.ts';
 import { isKey, KEY_GRAMMAR } from './pads.ts';
 import { pickFolders, planFolders, type FolderPick } from './plan-folders.ts';
 import { existingSetLine, listingHasProblems, planListing } from './plan-list.ts';
-import { API_BASE, readPlan, readToken, requestTimeoutMs, tokenFilePath, type Plan, type PlanSong } from './plan-reader.ts';
+import { connect, readPlan, type Plan, type PlanSong } from './plan-reader.ts';
 import type { OrderWarning } from './plan-order.ts';
 import { chartWarnings, headingWarnings, locatorNames, planWarnings, startingMeter } from './plan-warnings.ts';
 import { keptPositions, lastKept, NO_SKIPS, transitionsWithFlags, type FlagTransition, type Skipped, type TransitionSource } from './plan-transitions.ts';
@@ -849,14 +849,10 @@ function skips(songs: number): Skipped {
 // The plan for `date`, of --service-type and --plan-id, read with the token from its file before any request; or
 // undefined, with the token's or the plan's problems printed and exit 1.
 async function readWeekPlan(date: string): Promise<Plan | undefined> {
-  const tokenFile = tokenFilePath(process.env.PCO_ENV, from);
-  const token = await readToken(tokenFile);
-  if (!token.ok) return fail([token.problem]);
+  const connected = await connect(process.env, from);
+  if (!connected.ok) return fail([connected.problem]);
   const reading = await readPlan({
-    apiBase: process.env.PCO_API_BASE ?? API_BASE,
-    authorization: token.authorization,
-    tokenFile,
-    timeoutMs: requestTimeoutMs(process.env),
+    ...connected.connection,
     serviceType: values['service-type'] ?? 'Service',
     planId: values['plan-id'],
     date,
