@@ -223,3 +223,18 @@ Angles with no attack, and why: the one-line comment addition in `test/fade-out.
 ## Verdict
 
 Ready to merge with follow-ups: **0 CRITICAL, 0 HIGH, 0 MEDIUM, 3 LOW** proven breaks. No merge blocker; the core loopback-drain fix held under all load and ordering attacks. All three proven breaks are LOW follow-ups in `test/harness.ts` (Finding 1 and Finding 3 share one lifecycle guard in `startRig`; Finding 2 moves `sink.bind` inside `drain`'s existing `try / finally`).
+
+## Remediation — 2026-12-10
+| Finding | Commit | Proof | Comments added | Verify verdict |
+| --- | --- | --- | --- | --- |
+| 1 (LOW) | — deferred | — | — | not worked: LOW tail, default scope is CRITICAL, HIGH and MEDIUM (eng-pipeline#34) |
+| 2 (LOW) | — deferred | — | — | not worked: LOW tail, default scope is CRITICAL, HIGH and MEDIUM (eng-pipeline#34) |
+| 3 (LOW) | — deferred | — | — | not worked: LOW tail, default scope is CRITICAL, HIGH and MEDIUM (eng-pipeline#34) |
+
+No finding was in scope, so this round changed no code and made no approach decision. The three repro scripts under `repro/` were committed as they stand, so a later round that takes the LOW tail can run each brief's proof command unchanged. Findings 1 and 3 still share one lifecycle guard in `startRig`, per Finding 3's brief.
+
+### Known regressions, deferred
+- None. This round introduced no code.
+
+### Rework briefs
+- None.
