@@ -24,7 +24,7 @@ const { values, positionals } = (() => {
   try {
     return parseArgs({ allowPositionals: true, options: { date: { type: 'string' }, 'service-type': { type: 'string' }, 'plan-id': { type: 'string' } } });
   } catch (error) {
-    return usage(messageOf(error));
+    return usage(oneLine(error));
   }
 })();
 const [command = '', ...rest] = positionals;
@@ -57,7 +57,7 @@ if (command === 'show') {
   }
 } else {
   const { title, target, change } = await writeFor();
-  const saved = await save(songs).catch((error: unknown) => fail(`Nothing was written: the backup could not be saved, ${messageOf(error)}.`));
+  const saved = await save(songs).catch((error: unknown) => fail(`Nothing was written: the backup could not be saved, ${oneLine(error)}.`));
   console.log(`Saved what the plan's arrangements held: ${saved}`);
   const result = await writeArrangement({ ...connection, ids: target, change });
   if (!result.ok) fail(result.problem);
@@ -79,7 +79,7 @@ async function writeFor(): Promise<{ title: string; target: PlanArrangement; cha
   if (song === undefined) fail(`The ${plan.date} plan has no song "${first}". Its songs are ${songs.map((each) => each.title).join(', ')}.`);
   if (song.arrangement === undefined) fail(`"${song.title}" has no arrangement in the ${plan.date} plan, so there is nothing to write.`);
   if (command === 'order') return { title: song.title, target: song.arrangement, change: { sequence: [second, ...more] } };
-  const chart = await readFile(second, 'utf8').catch((error: unknown) => fail(`Nothing was written: ${messageOf(error)}.`));
+  const chart = await readFile(second, 'utf8').catch((error: unknown) => fail(`Nothing was written: ${oneLine(error)}.`));
   return { title: song.title, target: song.arrangement, change: { chord_chart: chart, chord_chart_key: more[0] ?? null } };
 }
 
@@ -89,7 +89,7 @@ async function read(file: string): Promise<Backup> {
   try {
     parsed = JSON.parse(await readFile(file, 'utf8'));
   } catch (error) {
-    return fail(`Nothing was written: ${file} cannot be read as a backup, ${messageOf(error)}.`);
+    return fail(`Nothing was written: ${file} cannot be read as a backup, ${oneLine(error)}.`);
   }
   return isBackup(parsed) ? parsed : fail(`Nothing was written: ${file} is no backup this tool saved.`);
 }
@@ -128,8 +128,8 @@ function keeps(held: ArrangementHeld, change: ArrangementChange): boolean {
   );
 }
 
-function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
+function oneLine(error: unknown): string {
+  return (error instanceof Error ? error.message : String(error)).replace(/\s*\n\s*/g, ' ');
 }
 
 function usage(line: string): never {

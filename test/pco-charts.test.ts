@@ -294,5 +294,21 @@ describe('pco-charts', () => {
       expect(result.stderr).toMatch(/^--plan-id names no plan\./);
       expect(fake.requests).toEqual([]);
     });
+
+    it.each([
+      ['an option it does not take', ['show', '--nope'], '--nope'],
+      ['a --date with no value', ['show', '--date'], '--date'],
+    ])('and asks nothing of Planning Center on %s, exit 2 with one line naming it and the usage line', async (_name, args, option) => {
+      const { fake, run } = await setUp();
+
+      const result = await run(args);
+
+      expect(result.code).toBe(2);
+      const [problem, usage] = result.stderr.split('\n\n');
+      expect(problem).toContain(option);
+      expect(problem).not.toContain('\n');
+      expect(usage).toMatch(/^Usage, from the repo root:/);
+      expect(fake.requests).toEqual([]);
+    });
   });
 });

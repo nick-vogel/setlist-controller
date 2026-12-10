@@ -300,8 +300,7 @@ export type ArrangementChange = Partial<ArrangementHeld>;
 // Writes `change` to the arrangement `ids` names, by a PATCH of /songs/<song>/arrangements/<arrangement>, whose
 // assignable attributes include chord_chart, chord_chart_key and sequence (Planning Center's OpenAPI spec,
 // services/v2/open_api/2018-11-01); the plan item's own arrangement path answered 404 on 2026-12-02. It gives what the
-// arrangement holds as Planning Center answers the write, or the one problem that stopped it. An answer that cannot be
-// read comes after Planning Center took the write, so its problem says the write may have landed.
+// arrangement holds as Planning Center answers the write, or the one problem that stopped it.
 export async function writeArrangement({
   ids,
   change,
