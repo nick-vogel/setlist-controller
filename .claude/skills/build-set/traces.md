@@ -5439,6 +5439,12 @@ Reason: a step's end condition: it says when the step is done, and no listing, c
 Sentence: A plan build's summary prints the warnings after its song lines, before the set's path; show them as printed.
 Reason: how a plan build's summary is shown: the traces whose plan build runs end at the run or name only its exit 1, and the recorded plans' builds are run by no trace
 
+Sentence: A Skips line under a song names a section its Planning Center order leaves out, and a warning that a song plays in file order names an order entry its locators cannot follow: both are the pco-charts skill's to fix, since it checks each order against the song's chart PDF and writes it on Nick's yes.
+Reason: a hand-off from a plan build's summary to the pco-charts skill: the recorded plans' builds are run by no trace, so no trace reaches a `Skips:` line or a file-order warning
+
+Sentence: A chart warning, a song whose arrangement has no chart text, no chords or no heading for a locator, is the pco-charts skill's to fix (`.claude/skills/pco-charts/SKILL.md`): name it, since it types each chart from the week's PDFs in `~/Music/Charts` and writes it to Planning Center when Nick asks for the charts.
+Reason: a hand-off from the plan listing to the pco-charts skill: every recorded plan's arrangement has chart text with chords and a heading for each locator, so no trace's listing prints a chart warning
+
 Sentence: This is the one rule for it, on the Steps and The plan path alike; every other place points here.
 Reason: says where the rule lives; no listing, command or question depends on it
 
