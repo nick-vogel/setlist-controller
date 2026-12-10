@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { CuePoint } from '../src/fake-live/fake-live.ts';
+import { manualClock } from '../src/server/clock.ts';
 import { PROBE_INTERVAL_MS } from '../src/server/live-bridge.ts';
-import { LOST_WHILE_STOPPED_MS } from '../src/server/playback-controller.ts';
+import { LOST_WHILE_STOPPED_MS, startPlaybackController, type PlaybackController } from '../src/server/playback-controller.ts';
 import { COUNT_IN_LANDING_MS } from '../src/shared/abletonosc.ts';
 import type { Snapshot } from '../src/shared/snapshot.ts';
 import { heardCountIn, loaded, startRig, type Client, type Rig } from './harness.ts';
@@ -327,6 +328,79 @@ describe("what happens to a count-in's start while it waits for the jump's repor
     rig.clock.advance(COUNT_IN_LANDING_MS);
 
     await vi.waitFor(() => expect(transport().map(({ address, args }) => [address, ...args])).toEqual([[JUMP, VERSE_CUE], [START], [SET_TIME, 36]]));
+  });
+});
+
+// A stall runs every tick that fell due, so a tick on the same clock that fell due before the landing
+// wait's can end or start the count-in first. The real clock skips an interval cleared earlier in the
+// same turn; this drives the controller on the manual clock, whose stall runs it anyway.
+describe("the landing wait's tick in a stall that runs an earlier tick first", () => {
+  function waiting() {
+    const published = { count: 0 };
+    const starts: string[] = [];
+    const noop = () => {};
+    const clock = manualClock();
+    const controller = startPlaybackController(
+      {
+        onChange: () => {
+          published.count += 1;
+        },
+        jump: noop,
+        continuePlaying: noop,
+        startPlaying: () => starts.push('start'),
+        stopPlaying: noop,
+        setSongTime: noop,
+        loopOn: noop,
+        loopOff: noop,
+        setMetronome: noop,
+        requestCuePoints: noop,
+        renameCuePoint: noop,
+        fadeOut: noop,
+        fadeIn: noop,
+        countOff: noop,
+        fireCue: noop,
+        muteGuide: noop,
+      },
+      clock,
+    );
+    controller.fromLive({ kind: 'connection', connected: true });
+    controller.fromLive({ kind: 'cue-points', cuePoints: SET });
+    controller.fromLive({ kind: 'playing', playing: false });
+    controller.fromLive({ kind: 'position', beats: 40 });
+    return { controller, clock, published, starts };
+  }
+
+  it('publishes the start it sends, once', () => {
+    const { controller, clock, published, starts } = waiting();
+    controller.command({ kind: 'count-in', song: 1, section: BRIDGE });
+    published.count = 0;
+
+    clock.stall(COUNT_IN_LANDING_MS + 50);
+
+    expect(starts).toEqual(['start']);
+    expect(published.count).toBe(1);
+  });
+
+  it.each<[string, (controller: PlaybackController) => void]>([
+    ['Live lost', (controller) => controller.fromLive({ kind: 'connection', connected: false })],
+    ['Live started at the laptop', (controller) => controller.fromLive({ kind: 'playing', playing: true })],
+    ['Stop', (controller) => controller.command({ kind: 'stop' })],
+    ["the report of the jump's landing", (controller) => controller.fromLive({ kind: 'position', beats: 24 })],
+  ])('publishes nothing of its own once %s in the earlier tick has ended or started the count-in', (_, earlier) => {
+    const { controller, clock, published } = waiting();
+    let publishedByEarlier = 0;
+    const stopEarlier = clock.every(100, () => {
+      stopEarlier();
+      earlier(controller);
+      publishedByEarlier = published.count;
+    });
+    controller.command({ kind: 'count-in', song: 1, section: BRIDGE });
+    published.count = 0;
+
+    clock.stall(COUNT_IN_LANDING_MS + 50);
+
+    expect(publishedByEarlier).toBeGreaterThan(0);
+    expect(published.count).toBe(publishedByEarlier);
   });
 });
 
