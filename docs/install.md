@@ -783,6 +783,8 @@ The chart view shows each song's words and chords under the locator they belong 
 4. Under each heading, type that section's words. Type each chord in square brackets right before the syllable it falls on: `[G]Amazing [D]grace`. Never put a chord in brackets on a heading line, since Planning Center moves it to the line above.
 5. Set the Original Key dropdown to the key the chords are typed in, then save.
 
+An agent does steps 2 to 5 from the week's MultiTracks chart PDFs in `~/Music/Charts`, by the pco-charts skill (`.claude/skills/pco-charts/SKILL.md`): it types each chart under the skeleton's headings, writes it to the song's arrangement through the Planning Center API after a backup of what the arrangement held, and checks each arrangement's order against the PDF's sections.
+
 A locator the skeleton leaves out, such as Post Chorus, is named in a note after the skeletons. It has no heading yet, so the chart view shows it with its name and bar count.
 
 ### Before the service: the Charts check
