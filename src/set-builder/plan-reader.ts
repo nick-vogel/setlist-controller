@@ -310,10 +310,10 @@ export async function writeArrangement({
   const label = `PATCH ${path}`;
   const answer = await request(connection, 'write', `${connection.apiBase}${path}`, label, { data: { type: 'Arrangement', id: ids.arrangementId, attributes: change } });
   if (!answer.ok) return answer;
-  const data = typeof answer.body === 'object' && answer.body !== null && 'data' in answer.body ? answer.body.data : undefined;
-  const attributes = typeof data === 'object' && data !== null && 'attributes' in data ? data.attributes : undefined;
-  if (typeof attributes !== 'object' || attributes === null) return { ok: false, problem: unreadable(label, 'write') };
-  return { ok: true, held: heldOf(attributes as Record<string, unknown>) };
+  const data = isObject(answer.body) ? answer.body.data : undefined;
+  const attributes = isObject(data) && data.type === 'Arrangement' ? data.attributes : undefined;
+  if (!isObject(attributes)) return { ok: false, problem: unreadable(label, 'write') };
+  return { ok: true, held: heldOf(attributes) };
 }
 
 // What the arrangement `ids` names holds now, by a GET of /songs/<song>/arrangements/<arrangement>, for a write to save

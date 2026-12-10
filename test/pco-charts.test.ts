@@ -268,6 +268,16 @@ describe('pco-charts', () => {
         line: () => `Planning Center sent an answer to PATCH ${YES_AND_AMEN_WRITE} that cannot be read. The write may have landed, so read the arrangement again before writing it.`,
       },
       {
+        name: 'an answer whose record is no arrangement, which says the write may have landed',
+        answer: () => ({ status: 200, body: { data: { type: 'Song', id: '18971407', attributes: {} } } }),
+        line: () => `Planning Center sent an answer to PATCH ${YES_AND_AMEN_WRITE} that cannot be read. The write may have landed, so read the arrangement again before writing it.`,
+      },
+      {
+        name: 'an answer whose attributes are a list, which says the write may have landed',
+        answer: () => ({ status: 200, body: { data: { type: 'Arrangement', id: YES_AND_AMEN_ARRANGEMENT, attributes: [] } } }),
+        line: () => `Planning Center sent an answer to PATCH ${YES_AND_AMEN_WRITE} that cannot be read. The write may have landed, so read the arrangement again before writing it.`,
+      },
+      {
         name: 'an answer with no arrangement in it, which says the write may have landed',
         answer: () => ({ status: 200, body: { data: null } }),
         line: () => `Planning Center sent an answer to PATCH ${YES_AND_AMEN_WRITE} that cannot be read. The write may have landed, so read the arrangement again before writing it.`,
