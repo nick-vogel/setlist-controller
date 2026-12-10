@@ -108,3 +108,16 @@ Angles with no separate attack, and why: `startWaits` is a pure synchronous loca
 ## Verdict
 
 1 LOW break proved by execution (0 CRITICAL, 0 HIGH, 0 MEDIUM, 1 LOW); no merge blockers. Finding 1 (`waitForLanding` calling `onChange(snapshot())` unconditionally after `startCount()` returns early) is a LOW follow-up, capped because `realClock` suppresses cancelled same-tick intervals and `server.ts` deduplicates identical snapshots.
+
+## Remediation, 2026-12-09
+| Finding | Commit | Proof | Comments added | Verify verdict |
+| --- | --- | --- | --- | --- |
+| 1 (LOW) | deferred | still red on HEAD: `node docs/reviews/setlist-controller-220/repro/wait-for-landing-stale-onchange.ts` exits 1 (`got 2`) | 0 | not worked: LOW tail, not opted in |
+
+No CRITICAL, HIGH or MEDIUM finding was confirmed, so the round made no fix. Finding 1 stays open for a later pass, and its repro is committed under `repro/` for that pass to use as the red step.
+
+### Known regressions, deferred
+None.
+
+### Rework briefs
+None.
