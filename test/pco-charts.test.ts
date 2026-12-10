@@ -69,17 +69,6 @@ async function fakePlanningCenter(answerPatch?: PatchAnswer, fixtures?: Fixture[
 }
 
 // The recorded fixtures with a second "Service" plan, an evening one, on the Phase 0 date.
-async function withEveningPlan(): Promise<Fixture[]> {
-  return (await readFixtures()).map((fixture) => {
-    if (!fixture.path.includes('/plans?filter=future')) return fixture;
-    const body = structuredClone(fixture.body) as { data: { id: string; attributes: Record<string, unknown> }[] };
-    const morning = body.data.find(({ id }) => id === PHASE_0_PLAN);
-    if (morning === undefined) throw new Error(`The recorded future plans hold no plan ${PHASE_0_PLAN}.`);
-    body.data.push({ ...structuredClone(morning), id: '900000301', attributes: { ...morning.attributes, title: 'Evening', sort_date: `${PHASE_0}T18:00:00Z` } });
-    return { ...fixture, body };
-  });
-}
-
 // The recorded fixtures with Yes And Amen in the Phase 0 plan a second time, as a reprise last in the plan, linking the
 // arrangement `arrangementId`: its own, or a new one copied from it.
 async function withReprise(arrangementId: string): Promise<Fixture[]> {
@@ -209,31 +198,27 @@ describe('pco-charts', () => {
     expect(saved?.songs.find(({ arrangementId }) => arrangementId === '555')).toEqual({ title: 'Yes And Amen', songId: '18971407', arrangementId: '555', held: HELD_555 });
   });
 
-  it('restores an arrangement the plan links with no read of it beyond the plan, and saves it once', async () => {
-    const { fake, home, folder, run } = await setUp();
+  it('restores by reading and saving only the arrangement it writes, so a plan since emptied, deleted or joined by another on its date stops nothing', async () => {
+    const { fake, home, folder, run } = await setUp(undefined, await withArrangement555());
     const backup = join(folder, 'backup.json');
     const held = { chord_chart: 'VERSE 1\n[D]Words', chord_chart_key: 'D', sequence: ['Intro'] };
-    await writeFile(backup, JSON.stringify({ date: PHASE_0, serviceType: 'Service', songs: [{ title: 'Yes And Amen', songId: '18971407', arrangementId: YES_AND_AMEN_ARRANGEMENT, held }] }));
+    const gone = { date: '2030-01-06', serviceType: 'Service', planId: '900000999' };
+    await writeFile(backup, JSON.stringify({ ...gone, songs: [{ title: 'Yes And Amen', songId: '18971407', arrangementId: '555', held }] }));
 
     const result = await run(['restore', backup, 'Yes And Amen']);
 
-    expect(result.code).toBe(0);
-    expect(fake.requests.filter(({ path }) => path.startsWith('/songs/'))).toHaveLength(1);
-    expect((await backups(home))[0]?.songs.map(({ arrangementId }) => arrangementId)).toEqual(['36313264', YES_AND_AMEN_ARRANGEMENT, '36302201']);
-  });
-
-  it("restores from a backup saved with no --plan-id after a second plan joins its date, since the backup holds the plan's id", async () => {
-    const { home, chart, run } = await setUp();
-    await run(['chart', 'Yes And Amen', chart, 'G', '--date', PHASE_0]);
-    const [backup = ''] = await backupFiles(home);
-    const later = await fakePlanningCenter(undefined, await withEveningPlan());
-
-    const result = await run(['restore', backup, 'Yes And Amen'], { PCO_API_BASE: later.base });
-
-    expect((await backups(home))[0]?.planId).toBe(PHASE_0_PLAN);
     expect(result.stderr).toBe('');
     expect(result.code).toBe(0);
-    expect(sent(later)).toEqual([arrangementWrite({ ...madeUpChart(YES_AND_AMEN_ARRANGEMENT), sequence: YES_AND_AMEN_ORDER })]);
+    expect(fake.requests.map(({ method, path }) => `${method} ${path}`)).toEqual([`GET ${ARRANGEMENT_555}`, `PATCH ${ARRANGEMENT_555}`]);
+    expect(await backups(home)).toEqual([{ ...gone, songs: [{ title: 'Yes And Amen', songId: '18971407', arrangementId: '555', held: HELD_555 }] }]);
+  });
+
+  it("saves the plan's id in a backup of a write given no --plan-id", async () => {
+    const { home, chart, run } = await setUp();
+
+    await run(['chart', 'Yes And Amen', chart, 'G', '--date', PHASE_0]);
+
+    expect((await backups(home))[0]?.planId).toBe(PHASE_0_PLAN);
   });
 
   it('writes a song the plan holds twice when both link one arrangement', async () => {
@@ -429,7 +414,7 @@ describe('pco-charts', () => {
       expect(await backups(home)).toEqual([]);
     });
 
-    it('when the arrangement to restore, which the plan does not link, cannot be read first', async () => {
+    it('when the arrangement to restore cannot be read first', async () => {
       const { fake, home, folder, run } = await setUp();
       const backup = join(folder, 'backup.json');
       const held = { chord_chart: null, chord_chart_key: null, sequence: [] };

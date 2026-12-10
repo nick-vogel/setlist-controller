@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { APP_SUPPORT } from '../../../src/server/app-support.ts';
 import { sameName } from '../../../src/set-builder/name-rule.ts';
-import { connect, readArrangement, readPlan, writeArrangement, type ArrangementChange, type ArrangementHeld, type ArrangementIds, type PlanArrangement, type PlanSong } from '../../../src/set-builder/plan-reader.ts';
+import { connect, readArrangement, readPlan, writeArrangement, type ArrangementChange, type ArrangementHeld, type ArrangementIds, type PlanArrangement } from '../../../src/set-builder/plan-reader.ts';
 import { defaultSetDate, isDate } from '../../../src/set-builder/set-date.ts';
 import { listed } from '../../../src/set-builder/song-cues.ts';
 
@@ -48,9 +48,10 @@ const plan: Omit<Backup, 'songs'> = backup
 const connected = await connect(process.env, process.cwd());
 if (!connected.ok) fail(connected.problem);
 const { connection } = connected;
-const reading = await readPlan({ ...connection, ...plan });
-if (!reading.ok) fail(reading.problems.join('\n'));
-const { id: planId, songs } = reading.plan;
+// restore reads no plan: it writes the arrangement its backup names, which a plan since emptied or deleted still has.
+const reading = backup === undefined ? await readPlan({ ...connection, ...plan }) : undefined;
+if (reading?.ok === false) fail(reading.problems.join('\n'));
+const { id: planId = plan.planId, songs = [] } = reading?.plan ?? {};
 
 if (command === 'show') {
   for (const { title, arrangement } of songs) {
@@ -63,11 +64,12 @@ if (command === 'show') {
   }
 } else {
   const { title, target, change } = await writeFor();
-  const linked = songs.some(({ arrangement }) => arrangement?.songId === target.songId && arrangement.arrangementId === target.arrangementId);
-  const now = linked ? undefined : await readArrangement({ ...connection, ids: target });
+  const now = backup === undefined ? undefined : await readArrangement({ ...connection, ids: target });
   if (now?.ok === false) fail(`Nothing was written: ${now.problem}`);
-  const unlinked = now === undefined ? [] : [{ title, songId: target.songId, arrangementId: target.arrangementId, held: now.held }];
-  const saved = await save(songs, unlinked).catch((error: unknown) => fail(`Nothing was written: the backup could not be saved, ${oneLine(error)}.`));
+  const saving = now === undefined
+    ? songs.flatMap(({ title: each, arrangement }) => (arrangement === undefined ? [] : [{ title: each, ...arrangement }]))
+    : [{ title, songId: target.songId, arrangementId: target.arrangementId, held: now.held }];
+  const saved = await save(saving).catch((error: unknown) => fail(`Nothing was written: the backup could not be saved, ${oneLine(error)}.`));
   console.log(`Saved what the plan's arrangements held: ${saved}`);
   const result = await writeArrangement({ ...connection, ids: target, change });
   if (!result.ok) fail(result.problem);
@@ -129,13 +131,13 @@ function isBackup(value: unknown): value is Backup {
   return isRecord(value) && isText(value.date) && isText(value.serviceType) && (value.planId === undefined || isText(value.planId)) && Array.isArray(value.songs) && value.songs.every(isSong);
 }
 
-// Saves every song's arrangement, and `unlinked`, in a new file, named for the date, the moment and this process so no
-// save replaces another, two runs at one moment included, and gives its path.
-async function save(all: PlanSong[], unlinked: Backup['songs']): Promise<string> {
+// Saves `songs` with the plan in a new file, named for the date, the moment and this process so no save replaces
+// another, two runs at one moment included, and gives its path.
+async function save(songs: Backup['songs']): Promise<string> {
   const folder = join(APP_SUPPORT, 'chart-backups');
   await mkdir(folder, { recursive: true });
   const file = join(folder, `${plan.date} ${new Date().toISOString().replaceAll(':', '-')} ${process.pid}.json`);
-  const saved: Backup = { ...plan, planId, songs: [...all.flatMap(({ title, arrangement }) => (arrangement === undefined ? [] : [{ title, ...arrangement }])), ...unlinked] };
+  const saved: Backup = { ...plan, ...(planId === undefined ? {} : { planId }), songs };
   await writeFile(file, JSON.stringify(saved, null, 2), { flag: 'wx' });
   return file;
 }

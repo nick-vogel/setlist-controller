@@ -316,8 +316,8 @@ export async function writeArrangement({
   return { ok: true, held: heldOf(attributes) };
 }
 
-// What the arrangement `ids` names holds now, by a GET of /songs/<song>/arrangements/<arrangement>, for a write to save
-// first when the plan does not link it, or the one problem that stopped the read.
+// What the arrangement `ids` names holds now, by a GET of /songs/<song>/arrangements/<arrangement>, for a restore to
+// save before it writes, or the one problem that stopped the read.
 export async function readArrangement({ ids, ...connection }: Connection & { ids: ArrangementIds }): Promise<{ ok: true; held: ArrangementHeld } | { ok: false; problem: string }> {
   const path = `/songs/${encodeURIComponent(ids.songId)}/arrangements/${encodeURIComponent(ids.arrangementId)}`;
   const label = `GET ${path}`;
