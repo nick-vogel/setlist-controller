@@ -1,8 +1,21 @@
 import { createSocket, type Socket } from 'node:dgram';
 import { setTimeout as delay } from 'node:timers/promises';
-import { COUNT_IN_LANDING_MS } from '../server/playback-controller.ts';
 import * as abletonosc from '../shared/abletonosc.ts';
-import { CLIP_SLOT_IS_PLAYING, CUE_POINTS, LISTENED_PROPERTIES, listenReply, METRONOME, PROBE, TRACK_DATA, TRACK_MUTE, TRACK_NAMES, TRACK_VOLUME, type OutMessage } from '../shared/abletonosc.ts';
+import {
+  CLIP_SLOT_IS_PLAYING,
+  COUNT_IN_LANDING_MS,
+  CUE_POINTS,
+  LANDING_TOLERANCE_BEATS,
+  LISTENED_PROPERTIES,
+  listenReply,
+  METRONOME,
+  PROBE,
+  TRACK_DATA,
+  TRACK_MUTE,
+  TRACK_NAMES,
+  TRACK_VOLUME,
+  type OutMessage,
+} from '../shared/abletonosc.ts';
 import { decode, encode, type OscArgument, type OscOutArgument } from '../shared/osc.ts';
 import { withSkip } from '../shared/locator-flags.ts';
 import {
@@ -88,8 +101,6 @@ const REPLY_TIMEOUT_MS = 2000;
 // Two bars at the test set's tempo.
 const MID_BAR_TIMEOUT_MS = 4000;
 const POLL_MS = 10;
-// Live's song time is float32, so a report on a locator may arrive a hair off it.
-const LANDING_TOLERANCE_BEATS = 1e-4;
 // How far the playhead may sit from the last report before a stop and still read "at stop point". At
 // 120 BPM a report can be a tick old and the stop can land a tick later, about 0.4 beats in all, and a
 // slow tick adds more; a playhead that went back to a locator or the start moves many beats.

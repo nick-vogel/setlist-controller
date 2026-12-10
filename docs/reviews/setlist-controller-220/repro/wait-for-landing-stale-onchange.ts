@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { manualClock } from '../../../../src/server/clock.ts';
-import { COUNT_IN_LANDING_MS, startPlaybackController, type PlaybackController } from '../../../../src/server/playback-controller.ts';
+import { startPlaybackController, type PlaybackController } from '../../../../src/server/playback-controller.ts';
+import { COUNT_IN_LANDING_MS } from '../../../../src/shared/abletonosc.ts';
 
 const SET = [
   { name: '1 - Count Off', time: 0 },

@@ -2,7 +2,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { CuePoint } from '../src/fake-live/fake-live.ts';
 import { manualClock } from '../src/server/clock.ts';
 import { PROBE_INTERVAL_MS } from '../src/server/live-bridge.ts';
-import { COUNT_IN_LANDING_MS, LOST_WHILE_STOPPED_MS, startPlaybackController, type PlaybackController } from '../src/server/playback-controller.ts';
+import { LOST_WHILE_STOPPED_MS, startPlaybackController, type PlaybackController } from '../src/server/playback-controller.ts';
+import { COUNT_IN_LANDING_MS } from '../src/shared/abletonosc.ts';
 import type { Snapshot } from '../src/shared/snapshot.ts';
 import { heardCountIn, loaded, startRig, type Client, type Rig } from './harness.ts';
 
