@@ -89,7 +89,7 @@
     { "section": "Chorus", "occurrence": 5, "changes": [1.875, 3.875, 5.875] }
   ],
   "The First Noel": [
-    { "section": "Verse 1", "occurrence": 1, "changes": [4, 8, 13] }
+    { "section": "Verse 1", "occurrence": 1, "changes": [4, 8, 12] }
   ],
   "What a Beautiful Name": [
     { "section": "Chorus", "occurrence": 1, "start": -0.375, "changes": [3.625, 5.625] },
