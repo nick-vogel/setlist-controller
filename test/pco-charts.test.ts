@@ -459,6 +459,16 @@ describe('pco-charts', () => {
       expect(fake.requests).toEqual([]);
     });
 
+    it.each(['toString', 'constructor'])('and asks nothing of Planning Center on %s, a name every object has but no command, exit 2', async (name) => {
+      const { fake, chart, run } = await setUp();
+
+      const result = await run([name, 'Yes And Amen', chart, 'G', '--date', PHASE_0]);
+
+      expect(result.code).toBe(2);
+      expect(result.stderr).toMatch(new RegExp(`^"${name} Yes And Amen .+" is no command this tool takes\\.`));
+      expect(fake.requests).toEqual([]);
+    });
+
     it.each([
       ['an option it does not take', ['show', '--nope'], '--nope'],
       ['a --date with no value', ['show', '--date'], '--date'],

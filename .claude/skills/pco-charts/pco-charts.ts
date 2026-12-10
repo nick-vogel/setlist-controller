@@ -31,7 +31,7 @@ const { values, positionals } = (() => {
 })();
 const [command = '', ...rest] = positionals;
 const arity = { show: rest.length === 0, chart: rest.length === 3, order: rest.length >= 2, restore: rest.length === 2 };
-if (!(command in arity) || !arity[command as keyof typeof arity]) usage(`"${positionals.join(' ')}" is no command this tool takes.`);
+if (!Object.hasOwn(arity, command) || !arity[command as keyof typeof arity]) usage(`"${positionals.join(' ')}" is no command this tool takes.`);
 if (command === 'restore' && Object.keys(values).length > 0) usage('restore takes the plan options of its backup, and no others.');
 if (values.date !== undefined && !isDate(values.date)) usage(`--date must be a real date written YYYY-MM-DD, not ${values.date}.`);
 if (values['plan-id']?.trim() === '') usage("--plan-id names no plan. Give it the plan's id: --plan-id <id>.");
