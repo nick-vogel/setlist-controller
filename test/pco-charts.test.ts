@@ -3,7 +3,7 @@ import { chmod, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs
 import { join, resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { outputOf, type ScriptResult } from './package-script.ts';
-import { madeUpChart, startPlanningCenter, type PatchAnswer, type PlanningCenter } from './planning-center-fake.ts';
+import { madeUpChart, readFixtures, startPlanningCenter, type Fixture, type PatchAnswer, type PlanningCenter } from './planning-center-fake.ts';
 
 // The pco-charts skill's tool, .claude/skills/pco-charts/pco-charts.ts: it finds the plan as the build does, saves every
 // arrangement of the plan exactly before it writes one, and reports a write Planning Center did not keep. Each test runs
@@ -19,6 +19,7 @@ const SECRET = 'fake-secret-b71c';
 // The recorded Phase 0 plan: WELCOME HOME, Yes And Amen and Fall Like Rain, each arrangement with an order and the
 // fake's made-up chart.
 const PHASE_0 = '2027-01-03';
+const PHASE_0_PLAN = '92852532';
 const YES_AND_AMEN_ARRANGEMENT = '21716143';
 const YES_AND_AMEN_WRITE = `/songs/18971407/arrangements/${YES_AND_AMEN_ARRANGEMENT}`;
 const YES_AND_AMEN_ORDER = ['Intro', 'Verse 1', 'Vamp', 'Chorus', 'Tag', 'Interlude', 'Verse 2', 'Vamp', 'Chorus', 'Tag', 'Chorus', 'Tag', 'Instrumental', 'Vamp', 'Bridge', 'Bridge', 'Chorus', 'Chorus', 'Tag', 'Tag', 'Ending'];
@@ -36,9 +37,8 @@ type Setup = { fake: PlanningCenter; home: string; folder: string; chart: string
 
 // A fake Planning Center, a folder with a token file and a chart file in it, and a home folder, and the tool run
 // against them.
-async function setUp(answerPatch?: PatchAnswer): Promise<Setup> {
-  const fake = await startPlanningCenter({ clientId: CLIENT_ID, secret: SECRET, ...(answerPatch ? { answerPatch } : {}) });
-  fakes.push(fake);
+async function setUp(answerPatch?: PatchAnswer, fixtures?: Fixture[]): Promise<Setup> {
+  const fake = await fakePlanningCenter(answerPatch, fixtures);
   await mkdir(join(REPO_ROOT, 'dist'), { recursive: true });
   const folder = await mkdtemp(join(REPO_ROOT, 'dist/pco-charts-'));
   folders.push(folder);
@@ -54,6 +54,24 @@ async function setUp(answerPatch?: PatchAnswer): Promise<Setup> {
   return { fake, home, folder, chart, run };
 }
 
+async function fakePlanningCenter(answerPatch?: PatchAnswer, fixtures?: Fixture[]): Promise<PlanningCenter> {
+  const fake = await startPlanningCenter({ clientId: CLIENT_ID, secret: SECRET, ...(answerPatch ? { answerPatch } : {}), ...(fixtures ? { fixtures } : {}) });
+  fakes.push(fake);
+  return fake;
+}
+
+// The recorded fixtures with a second "Service" plan, an evening one, on the Phase 0 date.
+async function withEveningPlan(): Promise<Fixture[]> {
+  return (await readFixtures()).map((fixture) => {
+    if (!fixture.path.includes('/plans?filter=future')) return fixture;
+    const body = structuredClone(fixture.body) as { data: { id: string; attributes: Record<string, unknown> }[] };
+    const morning = body.data.find(({ id }) => id === PHASE_0_PLAN);
+    if (morning === undefined) throw new Error(`The recorded future plans hold no plan ${PHASE_0_PLAN}.`);
+    body.data.push({ ...structuredClone(morning), id: '900000301', attributes: { ...morning.attributes, title: 'Evening', sort_date: `${PHASE_0}T18:00:00Z` } });
+    return { ...fixture, body };
+  });
+}
+
 const writes = (fake: PlanningCenter) => fake.requests.filter(({ method }) => method !== 'GET');
 const sent = (fake: PlanningCenter) => writes(fake).map(({ path, body }) => ({ path, body: JSON.parse(body ?? '') as unknown }));
 const arrangementWrite = (attributes: unknown) => ({ path: YES_AND_AMEN_WRITE, body: { data: { type: 'Arrangement', id: YES_AND_AMEN_ARRANGEMENT, attributes } } });
@@ -61,10 +79,13 @@ const arrangementWrite = (attributes: unknown) => ({ path: YES_AND_AMEN_WRITE, b
 type Held = { chord_chart: string | null; chord_chart_key: string | null; sequence: string[] };
 type Backup = { date: string; serviceType: string; planId?: string; songs: { title: string; songId: string; arrangementId: string; held: Held }[] };
 
-async function backups(home: string): Promise<Backup[]> {
+async function backupFiles(home: string): Promise<string[]> {
   const folder = join(home, 'Library/Application Support/setlist-controller/chart-backups');
-  const files = await readdir(folder).catch(() => []);
-  return Promise.all(files.map(async (file) => JSON.parse(await readFile(join(folder, file), 'utf8')) as Backup));
+  return (await readdir(folder).catch(() => [])).toSorted().map((file) => join(folder, file));
+}
+
+async function backups(home: string): Promise<Backup[]> {
+  return Promise.all((await backupFiles(home)).map(async (file) => JSON.parse(await readFile(file, 'utf8')) as Backup));
 }
 
 describe('pco-charts', () => {
@@ -123,6 +144,20 @@ describe('pco-charts', () => {
     expect(result.code).toBe(0);
     expect(result.stdout).toContain('Yes And Amen: kept | key none | order none');
     expect(sent(fake)).toEqual([{ path: '/songs/18971407/arrangements/555', body: { data: { type: 'Arrangement', id: '555', attributes: held } } }]);
+  });
+
+  it("restores from a backup saved with no --plan-id after a second plan joins its date, since the backup holds the plan's id", async () => {
+    const { home, chart, run } = await setUp();
+    await run(['chart', 'Yes And Amen', chart, 'G', '--date', PHASE_0]);
+    const [backup = ''] = await backupFiles(home);
+    const later = await fakePlanningCenter(undefined, await withEveningPlan());
+
+    const result = await run(['restore', backup, 'Yes And Amen'], { PCO_API_BASE: later.base });
+
+    expect((await backups(home))[0]?.planId).toBe(PHASE_0_PLAN);
+    expect(result.stderr).toBe('');
+    expect(result.code).toBe(0);
+    expect(sent(later)).toEqual([arrangementWrite({ ...madeUpChart(YES_AND_AMEN_ARRANGEMENT), sequence: YES_AND_AMEN_ORDER })]);
   });
 
   it('takes no plan option on restore, exit 2, since the backup names its plan', async () => {

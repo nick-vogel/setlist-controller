@@ -95,7 +95,7 @@ export type PlanArrangement = ArrangementIds & { held: ArrangementHeld };
 // other item, by its title ('' when it has none) and its Planning Center item type.
 export type PlanItem = { kind: 'song'; position: number } | { kind: 'item'; title: string; type: string };
 
-export type Plan = { songs: PlanSong[]; items: PlanItem[] };
+export type Plan = { id: string; songs: PlanSong[]; items: PlanItem[] };
 
 export type PlanReading = { ok: true; plan: Plan } | { ok: false; problems: string[] };
 
@@ -288,7 +288,7 @@ export async function readPlan({
   }
   // A plan made from its template before its songs are added: the build and the listing alike stop here, naming the plan.
   if (songs.length === 0) return fail(`The "${typeName}" plan on ${date} has no songs in Planning Center. Add them to the plan, then build again.`);
-  return { ok: true, plan: { songs, items: order } };
+  return { ok: true, plan: { id: plan.id, songs, items: order } };
 }
 
 // What an arrangement holds that a write changes, as Planning Center holds it, untrimmed: its chart text and its key, a

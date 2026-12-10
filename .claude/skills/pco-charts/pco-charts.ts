@@ -44,7 +44,7 @@ if (!connected.ok) fail(connected.problem);
 const { connection } = connected;
 const reading = await readPlan({ ...connection, ...plan });
 if (!reading.ok) fail(reading.problems.join('\n'));
-const { songs } = reading.plan;
+const { id: planId, songs } = reading.plan;
 
 if (command === 'show') {
   for (const { title, arrangement } of songs) {
@@ -113,7 +113,7 @@ async function save(all: PlanSong[]): Promise<string> {
   const folder = join(APP_SUPPORT, 'chart-backups');
   await mkdir(folder, { recursive: true });
   const file = join(folder, `${plan.date} ${new Date().toISOString().replaceAll(':', '-')}.json`);
-  const saved: Backup = { ...plan, songs: all.flatMap(({ title, arrangement }) => (arrangement === undefined ? [] : [{ title, ...arrangement }])) };
+  const saved: Backup = { ...plan, planId, songs: all.flatMap(({ title, arrangement }) => (arrangement === undefined ? [] : [{ title, ...arrangement }])) };
   await writeFile(file, JSON.stringify(saved, null, 2), { flag: 'wx' });
   return file;
 }
