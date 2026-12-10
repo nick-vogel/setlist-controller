@@ -590,6 +590,7 @@ describe('the fade out', () => {
   ];
 
   // Live restarted with each track at the volume the fade left it, so a restore shows in its volumes.
+  // The steps the fade sent while Live was gone never reach it, since startLive drains the port first.
   const restartAt = (volumes: number[]) => rig!.startLive({ tracks: TRACKS.map((track, index) => ({ ...track, volume: volumes[index]! })) });
 
   it('sets every volume back when Live comes back, after Live went away mid-fade', async () => {

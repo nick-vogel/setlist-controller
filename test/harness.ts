@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto';
+import { createSocket } from 'node:dgram';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { request } from 'node:http';
 import { join, resolve } from 'node:path';
@@ -82,7 +83,10 @@ export type Rig = {
   // Starts a new fake Live on the same port with the same set and transport, and no listeners
   // registered, as a restarted Live has. It replies on the server's OSC receive port, where it sends
   // /live/startup when the changes ask for it. Changes, such as each track's volume, replace the start
-  // setup's.
+  // setup's. Nothing the server sent while Live was gone reaches the new fake Live: under load,
+  // loopback delivers a datagram sent to the closed port late, to whatever holds the port by then,
+  // so startLive drains the port before the new fake Live binds it. A real Live takes seconds to
+  // restart, so production never sees this.
   startLive(changes?: LiveSetup): Promise<void>;
   // The view-only connection, as on the band's phones.
   connectViewer(): Promise<Client>;
@@ -220,6 +224,7 @@ export async function startRig(
     stopLive,
     async startLive(changes = {}) {
       if (running) throw new Error('The fake Live is already running');
+      await drain(live.port);
       live = await startFakeLive({ cuePoints, ...setup, ...changes, port: live.port, replyPort: server.oscReceivePort });
       running = true;
     },
@@ -283,6 +288,33 @@ async function until(condition: () => boolean, what: string): Promise<void> {
   while (!condition()) {
     if (performance.now() - start > WAIT_TIMEOUT_MS) throw new Error(`Waited ${WAIT_TIMEOUT_MS}ms for ${what}.`);
     await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+}
+
+// Not OSC, whose packets start with '/' or '#bundle', so nothing can mistake it for a message.
+const DRAIN_MARKER = Buffer.from('drain');
+
+// Takes every datagram still on its way to the 127.0.0.1 port and drops it. A sink binds the port and
+// sends itself a marker; loopback delivers in order, so once the marker arrives, everything sent to
+// the port before it has arrived too. Then the sink closes, freeing the port.
+async function drain(port: number): Promise<void> {
+  const sink = createSocket('udp4');
+  let marked = false;
+  sink.on('message', (message) => {
+    if (message.equals(DRAIN_MARKER)) marked = true;
+  });
+  await new Promise<void>((resolve, reject) => {
+    sink.once('error', reject);
+    sink.bind(port, '127.0.0.1', () => {
+      sink.off('error', reject);
+      resolve();
+    });
+  });
+  try {
+    await new Promise<void>((resolve, reject) => sink.send(DRAIN_MARKER, port, '127.0.0.1', (error) => (error ? reject(error) : resolve())));
+    await until(() => marked, `the drain marker to come back on port ${port}`);
+  } finally {
+    await new Promise<void>((resolve) => sink.close(() => resolve()));
   }
 }
 
