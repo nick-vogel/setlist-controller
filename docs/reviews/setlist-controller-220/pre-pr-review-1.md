@@ -112,12 +112,15 @@ Angles with no separate attack, and why: `startWaits` is a pure synchronous loca
 ## Remediation, 2026-12-09
 | Finding | Commit | Proof | Comments added | Verify verdict |
 | --- | --- | --- | --- | --- |
-| 1 (LOW) | deferred | still red on HEAD: `node docs/reviews/setlist-controller-220/repro/wait-for-landing-stale-onchange.ts` exits 1 (`got 2`) | 0 | not worked: LOW tail, not opted in |
+| 1 (LOW) | `5119177` setlist-controller#220 pre-PR review 1 finding 1: the landing wait publishes a change only when its tick starts the count | red→green: `pnpm exec vitest run test/count-in.test.ts -t "landing wait's tick"` (4 cases red on `5fa9370`, expected 2 to be 1; 5 passed on `5119177`), and the repro `node docs/reviews/setlist-controller-220/repro/wait-for-landing-stale-onchange.ts` exits 0; the four count-in suites, `test/play-from-start-window.test.ts` and `test/cue-lateness.test.ts` pass (141 tests) | 1 (the new describe's limit: the real clock skips a cleared interval, the manual clock's stall does not) | fixed, proved by execution: LOW tail opted in by Nick for finding 1; the control case "publishes the start it sends, once" went red on a scratch mutant that drops the tick's publish |
 
-No CRITICAL, HIGH or MEDIUM finding was confirmed, so the round made no fix. Finding 1 stays open for a later pass, and its repro is committed under `repro/` for that pass to use as the red step.
+No CRITICAL, HIGH or MEDIUM finding was confirmed. Nick opted finding 1, the LOW, into a second pass, which turned the committed repro into tests in `test/count-in.test.ts` and closed it. No agent verify ran: the proof was executed red then green and the preserve suites pass, which is enough for a LOW.
 
 ### Known regressions, deferred
 None.
 
 ### Rework briefs
 None.
+
+## Approach decisions
+- A timer callback in `startPlaybackController` publishes `onChange(snapshot())` only when the transition it delegates reports that it ran: `startCount()` returns whether it sent the start, and the landing wait's tick gates its publish on it, mirroring `settleMeter`'s `if (commitMeter()) onChange(snapshot());`.
