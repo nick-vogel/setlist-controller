@@ -87,5 +87,23 @@
     { "section": "Refrain 1", "occurrence": 2, "changes": [2, 4, 6.5] },
     { "section": "Chorus", "occurrence": 4, "changes": [1.875, 3.875, 5.875] },
     { "section": "Chorus", "occurrence": 5, "changes": [1.875, 3.875, 5.875] }
+  ],
+  "The First Noel": [
+    { "section": "Verse 1", "occurrence": 1, "changes": [4, 8, 13] }
+  ],
+  "What a Beautiful Name": [
+    { "section": "Chorus", "occurrence": 1, "start": -0.375, "changes": [3.625, 5.625] },
+    { "section": "Chorus", "occurrence": 2, "start": -0.375, "changes": [3.625, 5.625] },
+    { "section": "Tag", "occurrence": 1, "start": -0.375 },
+    { "section": "Bridge", "occurrence": 1, "start": -0.25 },
+    { "section": "Bridge", "occurrence": 2, "start": -0.25 },
+    { "section": "Bridge", "occurrence": 3, "start": -0.25 },
+    { "section": "Bridge", "occurrence": 4, "start": -0.25 },
+    { "section": "Chorus", "occurrence": 3, "start": -0.375, "changes": [3.625, 5.625] },
+    { "section": "Bridge", "occurrence": 5, "start": -0.25 },
+    { "section": "Bridge", "occurrence": 6, "start": -0.25 },
+    { "section": "Chorus", "occurrence": 4, "start": -0.375, "changes": [3.625, 5.625] },
+    { "section": "Tag", "occurrence": 2, "start": -0.375 },
+    { "section": "Tag", "occurrence": 3, "start": -0.375 }
   ]
 }
