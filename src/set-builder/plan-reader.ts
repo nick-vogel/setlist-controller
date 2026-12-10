@@ -6,7 +6,8 @@ import { planKey } from './pads.ts';
 
 // The plan reader: the only module that talks to Planning Center. It reads the token from its file, and the week's plan
 // from the Services API, and returns a plain description of the plan's songs and its order of service, or the problems
-// that stop the build. It never returns or prints the token or a response body.
+// that stop the build. Its one write, writeArrangement, is the pco-charts skill's (.claude/skills/pco-charts), which
+// finds the plan by readPlan as the build does. It never returns or prints the token or a response body.
 
 // The token's file when PCO_ENV names none.
 export const TOKEN_FILE = '~/.config/setlist-controller/pco.env';
@@ -70,8 +71,22 @@ export const USER_AGENT = 'setlist-controller (https://github.com/nick-vogel/set
 // only when it is a number above 0, since 0 is never a tempo), the text of each of its item notes, and its arrangement's
 // chord chart: its text, trimmed, when it holds any, and with it the chart's key as Planning Center holds it, trimmed and
 // not read as a note name. Its order is the arrangement's sequence, the section names the team plays it in, each
-// trimmed, an empty name left out: none when the arrangement has no sequence, or one that is not a list of names.
-export type PlanSong = { title: string; key?: string; bpm?: number; meter?: string; notes: string[]; order: string[]; chartText?: string; chartKey?: string };
+// trimmed, an empty name left out: none when the arrangement has no sequence, or one that is not a list of names. Its
+// arrangement is the ids writeArrangement writes it by, when the item links a song and an arrangement.
+export type PlanSong = {
+  title: string;
+  key?: string;
+  bpm?: number;
+  meter?: string;
+  notes: string[];
+  order: string[];
+  chartText?: string;
+  chartKey?: string;
+  arrangement?: ArrangementIds;
+};
+
+// The ids an arrangement is written by: its song's and its own.
+export type ArrangementIds = { songId: string; arrangementId: string };
 
 // An entry in the plan's order of service, headers left out: a song, by its position in `songs` counted from 1, or any
 // other item, by its title ('' when it has none) and its Planning Center item type.
@@ -258,7 +273,10 @@ export async function readPlan({
       continue;
     }
     const key = related(item, 'key')?.attributes;
-    const arrangement = related(item, 'arrangement')?.attributes;
+    const arrangementRecord = related(item, 'arrangement');
+    const arrangement = arrangementRecord?.attributes;
+    const songLink = item.relationships?.song?.data;
+    const songId = songLink && !Array.isArray(songLink) ? songLink.id : undefined;
     const written = text(item.attributes.key_name) ?? (text(key?.starting_key) && `${text(key?.starting_key)}${key?.starting_minor === true ? 'm' : ''}`);
     const keyName = written ? planKey(written) : undefined;
     const bpm = arrangement?.bpm;
@@ -273,12 +291,65 @@ export async function readPlan({
       notes: notesOf.get(item.id) ?? [],
       order: sequenceOf(arrangement?.sequence),
       ...(chartText === undefined ? {} : { chartText, ...(chartKey === undefined ? {} : { chartKey }) }),
+      ...(songId === undefined || arrangementRecord === undefined ? {} : { arrangement: { songId, arrangementId: arrangementRecord.id } }),
     });
     order.push({ kind: 'song', position: songs.length });
   }
   // A plan made from its template before its songs are added: the build and the listing alike stop here, naming the plan.
   if (songs.length === 0) return fail(`The "${typeName}" plan on ${date} has no songs in Planning Center. Add them to the plan, then build again.`);
   return { ok: true, plan: { songs, items: order } };
+}
+
+// What an arrangement holds of a song's chart, as readPlan reads it into a PlanSong: its chart text and key, each trimmed
+// and left out when empty, and its order.
+export type ArrangementChart = { chartText?: string; chartKey?: string; order: string[] };
+
+// What writeArrangement sends, as Planning Center names the attributes: a chart and its key, a null for none, or an order.
+export type ArrangementChange = { chord_chart?: string | null; chord_chart_key?: string | null; sequence?: string[] };
+
+// Writes `change` to the arrangement `ids` names, by a PATCH of /songs/<song>/arrangements/<arrangement>, whose
+// assignable attributes include chord_chart, chord_chart_key and sequence (Planning Center's OpenAPI spec,
+// services/v2/open_api/2018-11-01); the plan item's own arrangement path answered 404 on 2026-12-02. It gives the
+// arrangement as Planning Center answers with it, read as readPlan reads one, or the one problem that stopped it.
+export async function writeArrangement({
+  apiBase,
+  authorization,
+  tokenFile,
+  timeoutMs,
+  ids,
+  change,
+}: {
+  apiBase: string;
+  authorization: string;
+  tokenFile: string;
+  timeoutMs: number;
+  ids: ArrangementIds;
+  change: ArrangementChange;
+}): Promise<{ ok: true; written: ArrangementChart } | { ok: false; problem: string }> {
+  const path = `/songs/${encodeURIComponent(ids.songId)}/arrangements/${encodeURIComponent(ids.arrangementId)}`;
+  let response: Response;
+  let document: unknown;
+  try {
+    response = await fetch(`${apiBase}${path}`, {
+      method: 'PATCH',
+      headers: { Authorization: authorization, Accept: 'application/json', 'Content-Type': 'application/json', 'User-Agent': USER_AGENT },
+      body: JSON.stringify({ data: { type: 'Arrangement', id: ids.arrangementId, attributes: change } }),
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    if (response.status === 401) return { ok: false, problem: `Planning Center refused the token in ${tokenFile}. Make a new personal access token, put it in that file, and try again.` };
+    if (!response.ok) return { ok: false, problem: `Planning Center answered ${response.status} to PATCH ${path}.` };
+    document = await response.json().catch(() => undefined);
+  } catch (error) {
+    const late = typeof error === 'object' && error !== null && 'name' in error && error.name === 'TimeoutError';
+    return { ok: false, problem: late ? `Planning Center at ${apiBase} did not answer within ${timeoutMs / 1000} seconds.` : `Cannot reach Planning Center at ${apiBase}.` };
+  }
+  const data = typeof document === 'object' && document !== null && 'data' in document ? document.data : undefined;
+  const attributes = typeof data === 'object' && data !== null && 'attributes' in data ? data.attributes : undefined;
+  if (typeof attributes !== 'object' || attributes === null) return { ok: false, problem: `Planning Center sent an answer to PATCH ${path} that cannot be read.` };
+  const read = attributes as Record<string, unknown>;
+  const chartText = text(read.chord_chart);
+  const chartKey = text(read.chord_chart_key);
+  return { ok: true, written: { ...(chartText === undefined ? {} : { chartText }), ...(chartKey === undefined ? {} : { chartKey }), order: sequenceOf(read.sequence) } };
 }
 
 // Whether `value` is a JSON:API document as far as the reader looks into it: a list of records in `data`, and in

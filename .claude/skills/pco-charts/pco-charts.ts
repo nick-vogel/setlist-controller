@@ -1,127 +1,114 @@
-// The pco-charts skill's one tool: reads and writes the chord chart, chart key and sequence of the arrangements a
-// date's plan uses, in Planning Center Services. It reads the token as the build does (plan-reader.ts), from the file
-// the install writes out of the SOPS file. Every write first saves what each of the plan's arrangements holds, and then
-// reads the arrangement back and says whether Planning Center kept what it was sent.
-//
-//   node .claude/skills/pco-charts/pco-charts.ts <YYYY-MM-DD> show
-//   node .claude/skills/pco-charts/pco-charts.ts <YYYY-MM-DD> chart "<plan song title>" <chart file> <key>
-//   node .claude/skills/pco-charts/pco-charts.ts <YYYY-MM-DD> order "<plan song title>" <section> <section> ...
-//
-// The write is a PATCH of /songs/<song>/arrangements/<arrangement>, whose assignable attributes include chord_chart,
-// chord_chart_key and sequence (Planning Center's OpenAPI spec, services/v2/open_api/2018-11-01). The plan item's own
-// arrangement path answers 404.
+// The pco-charts skill's tool. It finds the plan by readPlan, as the build does, and writes an arrangement's chord chart,
+// chart key or order by writeArrangement, so the plan reader stays the one module that talks to Planning Center. Before
+// a write it saves what every arrangement of the plan holds, in a new file, and a failed save stops the write. After
+// the write it compares what Planning Center answers with what it sent, and exits 1 when they differ.
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { API_BASE, readToken, tokenFilePath, USER_AGENT } from '../../../src/set-builder/plan-reader.ts';
+import { parseArgs } from 'node:util';
+import { sameName } from '../../../src/set-builder/name-rule.ts';
+import {
+  API_BASE,
+  readPlan,
+  readToken,
+  tokenFilePath,
+  writeArrangement,
+  type ArrangementChange,
+  type ArrangementChart,
+  type PlanSong,
+} from '../../../src/set-builder/plan-reader.ts';
+import { defaultSetDate } from '../../../src/set-builder/set-date.ts';
 
-type Link = { id: string } | null | undefined;
-type ApiRecord = { type: string; id: string; attributes: Record<string, unknown>; relationships?: Record<string, { data?: Link }> };
-type ApiDocument = { data: ApiRecord[]; included?: ApiRecord[] };
-type Arrangement = { chord_chart?: string | null; chord_chart_key?: string | null; sequence?: string[]; has_chords?: boolean };
-type PlanSong = { title: string; songId: string; arrangementId: string; arrangement: string; before: Arrangement };
+const USAGE = `Usage, from the repo root:
+  node .claude/skills/pco-charts/pco-charts.ts show [plan options]
+  node .claude/skills/pco-charts/pco-charts.ts chart "<plan song title>" <chart file> <key> [plan options]
+  node .claude/skills/pco-charts/pco-charts.ts order "<plan song title>" <section> ... [plan options]
+  node .claude/skills/pco-charts/pco-charts.ts restore <backup file> "<plan song title>" [plan options]
+The plan options are the build's: --date YYYY-MM-DD (the coming Sunday by default), --service-type <name or id>
+(Service by default) and --plan-id <id>.`;
 
-const BACKUPS = join(homedir(), 'Library/Application Support/setlist-controller/chart-backups');
-const SERVICE_TYPE = 'Service';
-const USAGE = 'Usage: pco-charts.ts <YYYY-MM-DD> show | chart "<title>" <chart file> <key> | order "<title>" <section> ...';
+// One song of a backup, as the save writes it and restore reads it.
+type SavedSong = { title: string; chordChart: string | null; chordChartKey: string | null; sequence: string[] };
 
-const [date = '', command = '', ...rest] = process.argv.slice(2);
-if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !['show', 'chart', 'order'].includes(command)) fail(USAGE);
+const { values, positionals } = (() => {
+  try {
+    return parseArgs({ allowPositionals: true, options: { date: { type: 'string' }, 'service-type': { type: 'string' }, 'plan-id': { type: 'string' } } });
+  } catch (error) {
+    return usage(error instanceof Error ? error.message : String(error));
+  }
+})();
+const [command = '', ...rest] = positionals;
+const date = values.date ?? defaultSetDate(new Date());
+if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) usage(`--date must be written YYYY-MM-DD, not ${date}.`);
+const arity = { show: rest.length === 0, chart: rest.length === 3, order: rest.length >= 2, restore: rest.length === 2 };
+if (!(command in arity) || !arity[command as keyof typeof arity]) usage(`"${positionals.join(' ')}" is no command this tool takes.`);
 
-const token = await readToken(tokenFilePath(process.env.PCO_ENV, process.cwd()));
+const tokenFile = tokenFilePath(process.env.PCO_ENV, process.cwd());
+const token = await readToken(tokenFile);
 if (!token.ok) fail(token.problem);
-const headers = { Authorization: token.authorization, Accept: 'application/json', 'User-Agent': USER_AGENT };
+const value = Number(process.env.PCO_TIMEOUT_MS);
+const connection = { apiBase: process.env.PCO_API_BASE ?? API_BASE, authorization: token.authorization, tokenFile, timeoutMs: Number.isFinite(value) && value > 0 ? value : 15_000 };
+const reading = await readPlan({ ...connection, serviceType: values['service-type'] ?? 'Service', planId: values['plan-id'], date });
+if (!reading.ok) fail(reading.problems.join('\n'));
+const { songs } = reading.plan;
 
-const songs = await planSongs();
 if (command === 'show') {
   for (const song of songs) {
-    const { chord_chart: chart, chord_chart_key: key, sequence } = song.before;
-    console.log(`${song.title} | arrangement ${song.arrangement} | key ${key ?? 'none'} | chart ${(chart ?? '').length} characters`);
-    console.log(`  order: ${sequence?.length ? sequence.join(', ') : 'none'}`);
+    console.log(`${song.title} | key ${song.chartKey ?? 'none'} | chart ${(song.chartText ?? '').length} characters`);
+    console.log(`  order: ${song.order.length > 0 ? song.order.join(', ') : 'none'}`);
   }
 } else {
-  const [title = '', ...values] = rest;
-  const song = songs.find((each) => each.title.toLowerCase() === title.toLowerCase());
+  const [first = '', second = '', ...more] = rest;
+  const title = command === 'restore' ? second : first;
+  const song = songs.find((each) => sameName(each.title, title));
   if (song === undefined) fail(`The ${date} plan has no song "${title}". Its songs are ${songs.map((each) => each.title).join(', ')}.`);
-  let sent: Arrangement;
-  if (command === 'chart') {
-    const [file, key] = values;
-    if (file === undefined || key === undefined || values.length !== 2) fail(USAGE);
-    sent = { chord_chart: await readFile(file, 'utf8'), chord_chart_key: key };
-  } else {
-    if (values.length === 0) fail(USAGE);
-    sent = { sequence: values };
-  }
-  console.log(`Saved what the plan's arrangements held before: ${await backup(songs)}`);
-  const back = await patch(song, sent);
-  const kept =
-    sent.sequence !== undefined
-      ? JSON.stringify(back.sequence) === JSON.stringify(sent.sequence)
-      : back.chord_chart?.trim() === sent.chord_chart?.trim() && back.chord_chart_key === sent.chord_chart_key;
-  console.log(`${song.title}: ${kept ? 'kept' : 'NOT kept'} | key ${back.chord_chart_key ?? 'none'} | has chords ${back.has_chords} | order ${back.sequence?.join(', ') || 'none'}`);
+  if (song.arrangement === undefined) fail(`"${song.title}" has no arrangement in the ${date} plan, so there is nothing to write.`);
+  const change = await changeFor(song, first, second, more).catch((error: unknown) => fail(`Nothing was written: ${error instanceof Error ? error.message : String(error)}.`));
+  const saved = await save(songs).catch((error: unknown) => fail(`Nothing was written: the backup could not be saved, ${error instanceof Error ? error.message : String(error)}.`));
+  console.log(`Saved what the plan's arrangements held: ${saved}`);
+  const result = await writeArrangement({ ...connection, ids: song.arrangement, change });
+  if (!result.ok) fail(result.problem);
+  const kept = keeps(result.written, change);
+  console.log(`${song.title}: ${kept ? 'kept' : 'NOT kept'} | key ${result.written.chartKey ?? 'none'} | order ${result.written.order.join(', ') || 'none'}`);
   if (!kept) process.exitCode = 1;
 }
 
-function fail(line: string): never {
-  console.error(line);
-  process.exit(1);
+// What the command writes: the chart file's text and key, the order named, or what the backup saved for the song.
+async function changeFor(target: PlanSong, first: string, second: string, more: string[]): Promise<ArrangementChange> {
+  if (command === 'chart') return { chord_chart: await readFile(second, 'utf8'), chord_chart_key: more[0] ?? null };
+  if (command === 'order') return { sequence: [second, ...more] };
+  const backup = JSON.parse(await readFile(first, 'utf8')) as { songs?: SavedSong[] };
+  const was = backup.songs?.find((each) => sameName(each.title, target.title));
+  if (was === undefined) fail(`${first} holds no song "${target.title}".`);
+  return { chord_chart: was.chordChart, chord_chart_key: was.chordChartKey, sequence: was.sequence };
 }
 
-async function get(path: string): Promise<ApiDocument> {
-  const answer = await fetch(API_BASE + path, { headers, signal: AbortSignal.timeout(20_000) });
-  if (!answer.ok) fail(`Planning Center answered ${answer.status} to ${path.split('?')[0]}.`);
-  return (await answer.json()) as ApiDocument;
-}
-
-// The plan's songs on the date, each with its arrangement as it stands now.
-async function planSongs(): Promise<PlanSong[]> {
-  const types = await get('/service_types?per_page=100');
-  const type = types.data.find((each) => each.attributes.name === SERVICE_TYPE);
-  if (type === undefined) fail(`Planning Center has no service type "${SERVICE_TYPE}".`);
-  const onDate = (each: ApiRecord) => String(each.attributes.sort_date).startsWith(date);
-  let plan = (await get(`/service_types/${type.id}/plans?filter=future&order=sort_date&per_page=50`)).data.find(onDate);
-  plan ??= (await get(`/service_types/${type.id}/plans?filter=past&order=-sort_date&per_page=50`)).data.find(onDate);
-  if (plan === undefined) fail(`"${SERVICE_TYPE}" has no plan on ${date} in Planning Center.`);
-  const items = await get(`/service_types/${type.id}/plans/${plan.id}/items?include=song,arrangement&per_page=100`);
-  return items.data
-    .filter((item) => item.attributes.item_type === 'song')
-    .flatMap((item) => {
-      const songId = item.relationships?.song?.data?.id;
-      const arrangementId = item.relationships?.arrangement?.data?.id;
-      const arrangement = items.included?.find((each) => each.type === 'Arrangement' && each.id === arrangementId);
-      if (songId === undefined || arrangement === undefined) {
-        console.error(`${String(item.attributes.title)} has no song or no arrangement in the plan, so it is left out.`);
-        return [];
-      }
-      return [{ title: String(item.attributes.title), songId, arrangementId: arrangement.id, arrangement: String(arrangement.attributes.name), before: arrangement.attributes as Arrangement }];
-    });
-}
-
-// Saves each song's chord chart, chart key and sequence as they stand, in a new file, and gives its path.
-async function backup(all: PlanSong[]): Promise<string> {
-  await mkdir(BACKUPS, { recursive: true });
-  const file = join(BACKUPS, `${date} ${new Date().toISOString().replaceAll(':', '-')}.json`);
-  const saved = all.map(({ title, songId, arrangementId, arrangement, before }) => ({
-    title,
-    songId,
-    arrangementId,
-    arrangement,
-    chordChart: before.chord_chart ?? null,
-    chordChartKey: before.chord_chart_key ?? null,
-    sequence: before.sequence ?? [],
-  }));
-  await writeFile(file, JSON.stringify({ date, songs: saved }, null, 2));
+// Saves each song's chart, key and order as readPlan read them, in a new file named for the date and the moment, and
+// gives its path.
+async function save(all: PlanSong[]): Promise<string> {
+  const folder = join(homedir(), 'Library/Application Support/setlist-controller/chart-backups');
+  await mkdir(folder, { recursive: true });
+  const file = join(folder, `${date} ${new Date().toISOString().replaceAll(':', '-')}.json`);
+  const saved: SavedSong[] = all.map((each) => ({ title: each.title, chordChart: each.chartText ?? null, chordChartKey: each.chartKey ?? null, sequence: each.order }));
+  await writeFile(file, JSON.stringify({ date, songs: saved }, null, 2), { flag: 'wx' });
   return file;
 }
 
-async function patch(song: PlanSong, attributes: Arrangement): Promise<Arrangement> {
-  const path = `/songs/${song.songId}/arrangements/${song.arrangementId}`;
-  const answer = await fetch(API_BASE + path, {
-    method: 'PATCH',
-    headers: { ...headers, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ data: { type: 'Arrangement', attributes } }),
-    signal: AbortSignal.timeout(20_000),
-  });
-  if (!answer.ok) fail(`Planning Center answered ${answer.status} to PATCH ${path}.`);
-  return ((await answer.json()) as { data: ApiRecord }).data.attributes as Arrangement;
+// Whether Planning Center's answer holds what was sent, each text compared trimmed, as readPlan reads it.
+function keeps(written: ArrangementChart, change: ArrangementChange): boolean {
+  const same = (sent: string | null | undefined, got: string | undefined) => (sent?.trim() || undefined) === got;
+  const chart = !('chord_chart' in change) || same(change.chord_chart, written.chartText);
+  const key = !('chord_chart_key' in change) || same(change.chord_chart_key, written.chartKey);
+  const order = change.sequence === undefined || JSON.stringify(change.sequence.map((name) => name.trim())) === JSON.stringify(written.order);
+  return chart && key && order;
+}
+
+function usage(line: string): never {
+  console.error(`${line}\n\n${USAGE}`);
+  process.exit(2);
+}
+
+function fail(lines: string): never {
+  console.error(lines);
+  process.exit(1);
 }
