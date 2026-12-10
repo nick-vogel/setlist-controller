@@ -316,17 +316,30 @@ export async function writeArrangement({
   return { ok: true, held: heldOf(attributes as Record<string, unknown>) };
 }
 
+// What the arrangement `ids` names holds now, by a GET of /songs/<song>/arrangements/<arrangement>, for a write to save
+// first when the plan does not link it, or the one problem that stopped the read.
+export async function readArrangement({ ids, ...connection }: Connection & { ids: ArrangementIds }): Promise<{ ok: true; held: ArrangementHeld } | { ok: false; problem: string }> {
+  const path = `/songs/${encodeURIComponent(ids.songId)}/arrangements/${encodeURIComponent(ids.arrangementId)}`;
+  const label = `GET ${path}`;
+  const answer = await request(connection, 'write', `${connection.apiBase}${path}`, label);
+  if (!answer.ok) return answer;
+  const data = isObject(answer.body) ? answer.body.data : undefined;
+  const attributes = isObject(data) && data.type === 'Arrangement' ? data.attributes : undefined;
+  if (!isObject(attributes)) return { ok: false, problem: unreadable(label, 'read') };
+  return { ok: true, held: heldOf(attributes) };
+}
+
 // What a request needs to reach Planning Center and to name its token file in a problem.
 export type Connection = { apiBase: string; authorization: string; tokenFile: string; timeoutMs: number };
 
 // What an answer to a request gives: its parsed body, or the one problem.
 type Answer = { ok: true; body: unknown } | { ok: false; problem: string };
 
-// Whether a request reads the plan for a build or writes an arrangement, which a problem's advice follows.
+// Whether a request serves a build or a write of an arrangement, which a problem's advice follows.
 type Purpose = 'read' | 'write';
 
-// The problem for an answer whose body cannot be read. A write's answer comes after Planning Center took the write, so
-// its problem says the write may have landed.
+// The problem for an answer whose body cannot be read. The answer to a PATCH, 'write', comes after Planning Center took
+// the write, so its problem says the write may have landed.
 function unreadable(label: string, purpose: Purpose): string {
   const line = `Planning Center sent an answer to ${label} that cannot be read.`;
   return purpose === 'write' ? `${line} The write may have landed, so read the arrangement again before writing it.` : line;
@@ -367,7 +380,7 @@ async function request({ apiBase, authorization, tokenFile, timeoutMs }: Connect
   } catch (error) {
     if (timedOut(error)) return late;
     if (!(error instanceof SyntaxError) && !inflateFailed(error)) return unreachable;
-    return { ok: false, problem: unreadable(label, purpose) };
+    return { ok: false, problem: unreadable(label, patch === undefined ? 'read' : 'write') };
   }
 }
 
@@ -381,10 +394,13 @@ function heldOf(attributes: Record<string, unknown>): ArrangementHeld {
   };
 }
 
+function isObject(item: unknown): item is Record<string, unknown> {
+  return typeof item === 'object' && item !== null && !Array.isArray(item);
+}
+
 // Whether `value` is a JSON:API document as far as the reader looks into it: a list of records in `data`, and in
 // `included` when it is there, each with a string type and id and an attributes object.
 function isDocument(value: unknown): value is ApiDocument {
-  const isObject = (item: unknown): item is Record<string, unknown> => typeof item === 'object' && item !== null && !Array.isArray(item);
   const isRecords = (items: unknown) =>
     Array.isArray(items) && items.every((item) => isObject(item) && typeof item.type === 'string' && typeof item.id === 'string' && isObject(item.attributes));
   return isObject(value) && isRecords(value.data) && (value.included === undefined || isRecords(value.included));

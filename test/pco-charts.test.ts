@@ -90,6 +90,14 @@ async function withReprise(arrangementId: string): Promise<Fixture[]> {
   });
 }
 
+// Arrangement 555 of Yes And Amen, which the Phase 0 plan does not link, as Planning Center holds it now.
+const ARRANGEMENT_555 = '/songs/18971407/arrangements/555';
+const HELD_555 = { chord_chart: 'VERSE 1\n[D]Words held now', chord_chart_key: 'D', sequence: ['Intro', 'Verse 1'] };
+
+async function withArrangement555(): Promise<Fixture[]> {
+  return [...(await readFixtures()), { path: ARRANGEMENT_555, status: 200, body: { data: { type: 'Arrangement', id: '555', attributes: HELD_555 } } }];
+}
+
 const writes = (fake: PlanningCenter) => fake.requests.filter(({ method }) => method !== 'GET');
 const sent = (fake: PlanningCenter) => writes(fake).map(({ path, body }) => ({ path, body: JSON.parse(body ?? '') as unknown }));
 const arrangementWrite = (attributes: unknown) => ({ path: YES_AND_AMEN_WRITE, body: { data: { type: 'Arrangement', id: YES_AND_AMEN_ARRANGEMENT, attributes } } });
@@ -151,7 +159,7 @@ describe('pco-charts', () => {
   });
 
   it("restores a song to the arrangement its backup names, with the backup's plan, an empty chart, no key and no order included", async () => {
-    const { fake, folder, run } = await setUp();
+    const { fake, home, folder, run } = await setUp(undefined, await withArrangement555());
     const backup = join(folder, 'backup.json');
     // An arrangement the plan no longer links, as after the plan item moved to another arrangement of the song.
     const held = { chord_chart: null, chord_chart_key: null, sequence: [] };
@@ -161,7 +169,22 @@ describe('pco-charts', () => {
 
     expect(result.code).toBe(0);
     expect(result.stdout).toContain('Yes And Amen: kept | key none | order none');
-    expect(sent(fake)).toEqual([{ path: '/songs/18971407/arrangements/555', body: { data: { type: 'Arrangement', id: '555', attributes: held } } }]);
+    expect(sent(fake)).toEqual([{ path: ARRANGEMENT_555, body: { data: { type: 'Arrangement', id: '555', attributes: held } } }]);
+    const [saved] = await backups(home);
+    expect(saved?.songs.find(({ arrangementId }) => arrangementId === '555')).toEqual({ title: 'Yes And Amen', songId: '18971407', arrangementId: '555', held: HELD_555 });
+  });
+
+  it('restores an arrangement the plan links with no read of it beyond the plan, and saves it once', async () => {
+    const { fake, home, folder, run } = await setUp();
+    const backup = join(folder, 'backup.json');
+    const held = { chord_chart: 'VERSE 1\n[D]Words', chord_chart_key: 'D', sequence: ['Intro'] };
+    await writeFile(backup, JSON.stringify({ date: PHASE_0, serviceType: 'Service', songs: [{ title: 'Yes And Amen', songId: '18971407', arrangementId: YES_AND_AMEN_ARRANGEMENT, held }] }));
+
+    const result = await run(['restore', backup, 'Yes And Amen']);
+
+    expect(result.code).toBe(0);
+    expect(fake.requests.filter(({ path }) => path.startsWith('/songs/'))).toHaveLength(1);
+    expect((await backups(home))[0]?.songs.map(({ arrangementId }) => arrangementId)).toEqual(['36313264', YES_AND_AMEN_ARRANGEMENT, '36302201']);
   });
 
   it("restores from a backup saved with no --plan-id after a second plan joins its date, since the backup holds the plan's id", async () => {
@@ -333,6 +356,20 @@ describe('pco-charts', () => {
 
       expect(result.code).toBe(1);
       expect(result.stderr).toBe(`Nothing was written: the ${PHASE_0} plan has "Yes And Amen" 2 times, with the arrangements ${YES_AND_AMEN_ARRANGEMENT} and 900000303.\n`);
+      expect(writes(fake)).toEqual([]);
+      expect(await backups(home)).toEqual([]);
+    });
+
+    it('when the arrangement to restore, which the plan does not link, cannot be read first', async () => {
+      const { fake, home, folder, run } = await setUp();
+      const backup = join(folder, 'backup.json');
+      const held = { chord_chart: null, chord_chart_key: null, sequence: [] };
+      await writeFile(backup, JSON.stringify({ date: PHASE_0, serviceType: 'Service', songs: [{ title: 'Yes And Amen', songId: '18971407', arrangementId: '555', held }] }));
+
+      const result = await run(['restore', backup, 'Yes And Amen']);
+
+      expect(result.code).toBe(1);
+      expect(result.stderr).toBe(`Nothing was written: Planning Center answered 404 to GET ${ARRANGEMENT_555}.\n`);
       expect(writes(fake)).toEqual([]);
       expect(await backups(home)).toEqual([]);
     });
