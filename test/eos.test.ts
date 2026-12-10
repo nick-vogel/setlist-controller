@@ -3764,11 +3764,14 @@ describe('how late the lights get and fire a cue', () => {
 
 
 describe('the lights on a list of named Macs', () => {
-  // The second fake Eos, the Production Mac, which the lights never connect to.
+  // Extra fake Eos instances beyond the first, which the lights never connect to.
   let other: FakeEos | undefined;
+  let third: FakeEos | undefined;
   afterEach(async () => {
     await other?.close();
     other = undefined;
+    await third?.close();
+    third = undefined;
   });
 
   // The eos section with a "hosts" list of the iMac, then the Production Mac, on these fakes.
@@ -3830,12 +3833,14 @@ describe('the lights on a list of named Macs', () => {
     `The lights could not reach Eos on iMac at 127.0.0.1:${port}: no answer within 3 seconds. Check the address, that OSC RX and TX are on, and that the OSC TCP mode is OSC 1.0.`;
   const stoppedOn = (port: number) => `Eos on iMac stopped answering the lights at 127.0.0.1:${port}.`;
 
-  it('come online on the first Mac only, and name it on the row', async () => {
+  const pickedMac = (name: string) => expect.objectContaining({ label: 'Mac', picked: { id: name, label: name } });
+
+  it('come online on the first Mac only, and name it in the pick alone, not in its state lines', async () => {
     const { first, second, shows, latest } = await macsRig();
 
-    await shows(['Mac: iMac', 'Live cue 8', ...RECORDED_LIST]);
+    await shows(['Live cue 8', ...RECORDED_LIST]);
 
-    expect(latest()).toEqual(expect.objectContaining({ configured: true, connection: 'online', problems: [] }));
+    expect(latest()).toEqual(expect.objectContaining({ configured: true, connection: 'online', problems: [], pick: pickedMac('iMac') }));
     expect(first.accepted()).toBeGreaterThanOrEqual(1);
     expect(second.accepted()).toBe(0);
   });
@@ -3869,7 +3874,7 @@ describe('the lights on a list of named Macs', () => {
 
     first.speak();
     await comesOnline();
-    await shows(['Mac: iMac', 'Live cue 8', ...RECORDED_LIST]);
+    await shows(['Live cue 8', ...RECORDED_LIST]);
     const sent = pings(first).length;
     // A pulled cable: three pings with no answer, then a fourth interval.
     first.silence();
@@ -3884,19 +3889,63 @@ describe('the lights on a list of named Macs', () => {
     logged.mockRestore();
   });
 
-  it('name the Mac as soon as they are online, before the cue list is read', async () => {
-    const { first, comesOnline, shows, latest } = await macsRig({ refusing: true });
+  it('omit the Mac state line with two Macs before and after the cue list is read, while one named Mac keeps it', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const two = await macsRig({ refusing: true });
     // An Eos with no cue fired names no live cue on connect, and its read never answers yet.
-    first.setShow(SONG_SHOW);
-    first.holdReads();
+    two.first.setShow(SONG_SHOW);
+    two.first.holdReads();
 
-    await first.accept();
-    await comesOnline();
+    await two.first.accept();
+    await two.comesOnline();
 
-    await shows(['Mac: iMac']);
-    first.releaseReads();
-    await vi.waitFor(() => expect(latest()?.list.length).toBeGreaterThan(0));
-    expect(latest()?.state).toEqual(['Mac: iMac']);
+    expect(two.latest()?.state).toEqual([]);
+    expect(two.latest()?.pick).toEqual(pickedMac('iMac'));
+    two.first.releaseReads();
+    await vi.waitFor(() => expect(two.latest()?.list.length).toBeGreaterThan(0));
+    expect(two.latest()?.state).toEqual([]);
+
+    await rig?.close();
+    rig = undefined;
+    await eos?.close();
+    eos = undefined;
+    await other?.close();
+    other = undefined;
+
+    const oneMac = (first: FakeEos) => ({ eos: { hosts: [{ name: 'iMac', host: '127.0.0.1', port: first.port }], cueList: 1 } });
+    const one = await macsRig({ targets: oneMac, refusing: true });
+    one.first.setShow(SONG_SHOW);
+    one.first.holdReads();
+
+    await one.first.accept();
+    await one.comesOnline();
+
+    await one.shows(['Mac: iMac']);
+    expect(one.latest()?.pick).toBeNull();
+    one.first.releaseReads();
+    await vi.waitFor(() => expect(one.latest()?.list.length).toBeGreaterThan(0));
+    expect(one.latest()?.state).toEqual(['Mac: iMac']);
+    logged.mockRestore();
+  });
+
+  it('name the Mac in the pick alone with three Macs too, with no Mac state line', async () => {
+    third = await startFakeEos();
+    const extra = third;
+    const threeMacs = (first: FakeEos, second: FakeEos) => ({
+      eos: {
+        hosts: [
+          { name: 'iMac', host: '127.0.0.1', port: first.port },
+          { name: 'Production Mac', host: '127.0.0.1', port: second.port },
+          { name: 'Backup Mac', host: '127.0.0.1', port: extra.port },
+        ],
+        cueList: 1,
+      },
+    });
+    const { shows, latest } = await macsRig({ targets: threeMacs });
+
+    await shows(['Live cue 8', ...RECORDED_LIST]);
+
+    expect(latest()?.pick).toEqual(pickedMac('iMac'));
   });
 
   // The row's lines in every snapshot the producer received, so a test can tell no snapshot named a Mac.
@@ -4114,7 +4163,7 @@ describe('the lights picking a Mac', () => {
     expect(row).toEqual(expect.objectContaining({ connection: 'online', problems: [], pick: { label: 'Mac', options: MACS, picked: { id: 'Production Mac', label: 'Production Mac' }, anyTime: true } }));
     expect(second.accepted()).toBeGreaterThanOrEqual(1);
     await vi.waitFor(() => expect(first.open()).toBe(0));
-    await shows(['Mac: Production Mac', ...listOf(PRODUCTION_SHOW)]);
+    await shows(listOf(PRODUCTION_SHOW));
   });
 
   it('move to the second Mac on a pick while the first refuses them, and drop the problem line about the first', async () => {
@@ -4163,7 +4212,7 @@ describe('the lights picking a Mac', () => {
     await vi.waitFor(() => expect(cueListMessages(second)).toEqual([GO, BACK]));
     expect(cueListMessages(first)).toEqual([]);
     // Go fired cue 1 and Back faded the list out from it, to cue 0, which shows no live cue line.
-    await shows(['Mac: Production Mac', ...listOf(PRODUCTION_SHOW)]);
+    await shows(listOf(PRODUCTION_SHOW));
   });
 
   it('change nothing on a pick of the Mac they follow: no reconnect and no pause', async () => {

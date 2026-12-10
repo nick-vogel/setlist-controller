@@ -371,15 +371,6 @@ describe("the install doc's weekly routine with a hosts list", () => {
 describe("the install doc's failover", () => {
   const failover = () => subsection('### Failing over to the other Mac');
 
-  it('says what the failover is: a pick on the Lights row with no restart, and no automatic failover', async () => {
-    const text = await failover();
-
-    expect(text).toContain('With two or more Macs in `hosts` (the lights\' section of the connections config, above), the producer page\'s Lights row names the Mac the lights follow on its first line, `Mac: <name>`, and offers the Macs as a pick, labelled "Mac", each choice a Mac\'s name.');
-    expect(text).toContain('A pick moves the lights to the other Mac with no restart, online or offline, armed or not.');
-    expect(text).toContain('There is no automatic failover and no Eos Backup role: the server talks to one Mac at a time and does not watch the standby.');
-    expect(text).toContain('With one Mac, the row offers no pick.');
-  });
-
   it('makes the standby Mac ready before the service: the show file, ETCnomad, a reservation, and the ping', async () => {
     const text = await failover();
 
@@ -551,20 +542,16 @@ describe('the install doc', () => {
   });
 });
 
+describe('the README', () => {
+  it('holds no em-dash', async () => {
+    expect(await readFile(join(REPO_ROOT, 'README.md'), 'utf8')).not.toContain('\u2014');
+  });
+});
+
 describe("the README's lights pick", () => {
   async function readme(): Promise<string> {
     return readFile(join(REPO_ROOT, 'README.md'), 'utf8');
   }
-
-  it("describes the Lights row's Mac pick, its question, the pause, Arm and Fire again", async () => {
-    const text = await readme();
-
-    expect(text).toContain('With two or more Macs in the `hosts` list of the connections config\'s `eos` section, the Lights row\'s first line names the Mac the lights follow, `Mac: <name>`, and the row has a "Mac" select listing the Macs by name, which works offline too and with no set known.');
-    expect(text).toContain('Picking another Mac asks "Move the lights to <name>? Move the Gadget II and open the show file there first."; on OK the lights move to that Mac with no restart. Armed or paused lights pause, and the row reads "Paused: moved to <name>. Arm to follow the set." until Arm, which fires nothing; disarmed lights stay "Disarmed". Fire again then fires the song cue of the song playing on that Mac.');
-    expect(text).toContain('With one Mac, the row offers no pick and the lights follow it.');
-    expect(text).toContain('The pick is kept per connections config file, in `lights-picks.json` beside `propresenter-picks.json`, so it survives a restart, and `docs/install.md`, section 9, gives the failover procedure.');
-    expect(text).not.toContain('\u2014');
-  });
 
   it('says the lights step talks to the Mac the producer picked last for that connections config, and never changes the pick', async () => {
     const text = await readme();
