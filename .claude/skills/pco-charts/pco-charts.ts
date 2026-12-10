@@ -6,8 +6,9 @@ import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { APP_SUPPORT } from '../../../src/server/app-support.ts';
 import { sameName } from '../../../src/set-builder/name-rule.ts';
-import { connect, readPlan, writeArrangement, type ArrangementChange, type ArrangementHeld, type PlanArrangement, type PlanSong } from '../../../src/set-builder/plan-reader.ts';
+import { connect, readPlan, writeArrangement, type ArrangementChange, type ArrangementHeld, type ArrangementIds, type PlanArrangement, type PlanSong } from '../../../src/set-builder/plan-reader.ts';
 import { defaultSetDate, isDate } from '../../../src/set-builder/set-date.ts';
+import { listed } from '../../../src/set-builder/song-cues.ts';
 
 const USAGE = `Usage, from the repo root:
   node .claude/skills/pco-charts/pco-charts.ts show [plan options]
@@ -71,16 +72,26 @@ if (command === 'show') {
 // and the backup's own for restore.
 async function writeFor(): Promise<{ title: string; target: PlanArrangement; change: ArrangementChange }> {
   if (backup !== undefined) {
-    const was = backup.songs.find((each) => sameName(each.title, second));
+    const matches = backup.songs.filter((each) => sameName(each.title, second));
+    const [was] = matches;
     if (was === undefined) fail(`Nothing was written: ${first} holds no song "${second}".`);
+    const ids = arrangementsOf(matches);
+    if (ids.length > 1) fail(`Nothing was written: ${first} has "${was.title}" ${matches.length} times, with the arrangements ${listed(ids, 'and')}.`);
     return { title: was.title, target: was, change: was.held };
   }
-  const song = songs.find((each) => sameName(each.title, first));
+  const matches = songs.filter((each) => sameName(each.title, first));
+  const [song] = matches;
   if (song === undefined) fail(`The ${plan.date} plan has no song "${first}". Its songs are ${songs.map((each) => each.title).join(', ')}.`);
+  const ids = arrangementsOf(matches.map(({ arrangement }) => arrangement));
+  if (ids.length > 1) fail(`Nothing was written: the ${plan.date} plan has "${song.title}" ${matches.length} times, with the arrangements ${listed(ids, 'and')}.`);
   if (song.arrangement === undefined) fail(`"${song.title}" has no arrangement in the ${plan.date} plan, so there is nothing to write.`);
   if (command === 'order') return { title: song.title, target: song.arrangement, change: { sequence: [second, ...more] } };
   const chart = await readFile(second, 'utf8').catch((error: unknown) => fail(`Nothing was written: ${oneLine(error)}.`));
   return { title: song.title, target: song.arrangement, change: { chord_chart: chart, chord_chart_key: more[0] ?? null } };
+}
+
+function arrangementsOf(matches: (ArrangementIds | undefined)[]): string[] {
+  return [...new Set(matches.map((each) => each?.arrangementId ?? 'none'))];
 }
 
 // A backup file this tool saved, every field checked, or the line that stops the restore.

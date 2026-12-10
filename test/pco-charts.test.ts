@@ -72,6 +72,24 @@ async function withEveningPlan(): Promise<Fixture[]> {
   });
 }
 
+// The recorded fixtures with Yes And Amen in the Phase 0 plan a second time, as a reprise last in the plan, linking the
+// arrangement `arrangementId`: its own, or a new one copied from it.
+async function withReprise(arrangementId: string): Promise<Fixture[]> {
+  return (await readFixtures()).map((fixture) => {
+    const body = structuredClone(fixture.body) as { data?: Record<string, unknown>[]; included?: Record<string, unknown>[] };
+    const item = Array.isArray(body.data) ? body.data.find(({ attributes }) => (attributes as { title?: unknown }).title === 'Yes And Amen') : undefined;
+    const arrangement = Array.isArray(body.included) ? body.included.find(({ type, id }) => type === 'Arrangement' && id === YES_AND_AMEN_ARRANGEMENT) : undefined;
+    if (item === undefined || arrangement === undefined) return fixture;
+    const reprise = structuredClone(item) as { id: string; attributes: Record<string, unknown>; relationships: { arrangement: { data: { id: string } } } };
+    reprise.id = '900000302';
+    reprise.attributes.sequence = 99;
+    reprise.relationships.arrangement.data.id = arrangementId;
+    body.data?.push(reprise);
+    if (arrangementId !== YES_AND_AMEN_ARRANGEMENT) body.included?.push({ ...structuredClone(arrangement), id: arrangementId });
+    return { ...fixture, body };
+  });
+}
+
 const writes = (fake: PlanningCenter) => fake.requests.filter(({ method }) => method !== 'GET');
 const sent = (fake: PlanningCenter) => writes(fake).map(({ path, body }) => ({ path, body: JSON.parse(body ?? '') as unknown }));
 const arrangementWrite = (attributes: unknown) => ({ path: YES_AND_AMEN_WRITE, body: { data: { type: 'Arrangement', id: YES_AND_AMEN_ARRANGEMENT, attributes } } });
@@ -158,6 +176,15 @@ describe('pco-charts', () => {
     expect(result.stderr).toBe('');
     expect(result.code).toBe(0);
     expect(sent(later)).toEqual([arrangementWrite({ ...madeUpChart(YES_AND_AMEN_ARRANGEMENT), sequence: YES_AND_AMEN_ORDER })]);
+  });
+
+  it('writes a song the plan holds twice when both link one arrangement', async () => {
+    const { fake, run } = await setUp(undefined, await withReprise(YES_AND_AMEN_ARRANGEMENT));
+
+    const result = await run(['order', 'Yes And Amen', 'Intro', '--date', PHASE_0]);
+
+    expect(result.code).toBe(0);
+    expect(sent(fake)).toEqual([arrangementWrite({ sequence: ['Intro'] })]);
   });
 
   it('takes no plan option on restore, exit 2, since the backup names its plan', async () => {
@@ -296,6 +323,31 @@ describe('pco-charts', () => {
 
       expect(result.code).toBe(1);
       expect(result.stderr).toMatch(/^--plan-id 1 is not a "Service" plan on 2027-01-03\./);
+      expect(writes(fake)).toEqual([]);
+    });
+
+    it('for a song the plan holds twice with two arrangements, since either could be meant', async () => {
+      const { fake, home, run } = await setUp(undefined, await withReprise('900000303'));
+
+      const result = await run(['order', 'yes and amen', 'Intro', '--date', PHASE_0]);
+
+      expect(result.code).toBe(1);
+      expect(result.stderr).toBe(`Nothing was written: the ${PHASE_0} plan has "Yes And Amen" 2 times, with the arrangements ${YES_AND_AMEN_ARRANGEMENT} and 900000303.\n`);
+      expect(writes(fake)).toEqual([]);
+      expect(await backups(home)).toEqual([]);
+    });
+
+    it('when the backup to restore holds the song with two arrangements', async () => {
+      const { fake, folder, run } = await setUp();
+      const backup = join(folder, 'two.json');
+      const held = { chord_chart: null, chord_chart_key: null, sequence: [] };
+      const song = (arrangementId: string) => ({ title: 'Yes And Amen', songId: '18971407', arrangementId, held });
+      await writeFile(backup, JSON.stringify({ date: PHASE_0, serviceType: 'Service', songs: [song(YES_AND_AMEN_ARRANGEMENT), song('555')] }));
+
+      const result = await run(['restore', backup, 'Yes And Amen']);
+
+      expect(result.code).toBe(1);
+      expect(result.stderr).toBe(`Nothing was written: ${backup} has "Yes And Amen" 2 times, with the arrangements ${YES_AND_AMEN_ARRANGEMENT} and 555.\n`);
       expect(writes(fake)).toEqual([]);
     });
 
