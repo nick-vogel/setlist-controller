@@ -257,6 +257,17 @@ describe('pco-charts', () => {
         line: () => `Planning Center sent an answer to PATCH ${YES_AND_AMEN_WRITE} that cannot be read. The write may have landed, so read the arrangement again before writing it.`,
       },
       {
+        name: 'a 200 whose body the connection drops, which says the write may have landed',
+        answer: () => ({ partial: 'drop' }),
+        line: () => `Planning Center sent an answer to PATCH ${YES_AND_AMEN_WRITE} that cannot be read. The write may have landed, so read the arrangement again before writing it.`,
+      },
+      {
+        name: 'a 200 whose body does not come within the timeout, which says the write may have landed',
+        answer: () => ({ partial: 'hang' }),
+        env: { PCO_TIMEOUT_MS: '500' },
+        line: () => `Planning Center sent an answer to PATCH ${YES_AND_AMEN_WRITE} that cannot be read. The write may have landed, so read the arrangement again before writing it.`,
+      },
+      {
         name: 'an answer with no arrangement in it, which says the write may have landed',
         answer: () => ({ status: 200, body: { data: null } }),
         line: () => `Planning Center sent an answer to PATCH ${YES_AND_AMEN_WRITE} that cannot be read. The write may have landed, so read the arrangement again before writing it.`,

@@ -349,7 +349,8 @@ function unreadable(label: string, purpose: Purpose): string {
 // the same way: no answer within the timeout, which covers the headers and the body alike; no connection; a 401 for the
 // token; any other status that is not ok; and an answer that cannot be read, which is a whole body that is not JSON or a
 // compressed body that will not inflate. A body cut short on a connection that closes with no length also arrives as JSON
-// that does not parse, so it reads the same. A body the connection drops partway through is the connection's problem.
+// that does not parse, so it reads the same. A body the connection drops partway through is the connection's problem,
+// but on a PATCH any body that fails is an answer that cannot be read, since its ok status came after the write.
 async function request({ apiBase, authorization, tokenFile, timeoutMs }: Connection, purpose: Purpose, url: string, label: string, patch?: unknown): Promise<Answer> {
   const offline = `${purpose === 'read' ? 'Build the set' : 'Write it'} while this Mac is on the internet, before it joins the stage network.`;
   const late: Answer = { ok: false, problem: `Planning Center at ${apiBase} did not answer within ${timeoutMs / 1000} seconds. ${offline}` };
@@ -378,9 +379,10 @@ async function request({ apiBase, authorization, tokenFile, timeoutMs }: Connect
   try {
     return { ok: true, body: await response.json() };
   } catch (error) {
+    if (patch !== undefined) return { ok: false, problem: unreadable(label, 'write') };
     if (timedOut(error)) return late;
     if (!(error instanceof SyntaxError) && !inflateFailed(error)) return unreachable;
-    return { ok: false, problem: unreadable(label, patch === undefined ? 'read' : 'write') };
+    return { ok: false, problem: unreadable(label, 'read') };
   }
 }
 

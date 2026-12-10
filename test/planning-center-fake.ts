@@ -24,8 +24,12 @@ const REAL_API = 'https://api.planningcenteronline.com/services/v2';
 export type RecordedRequest = { method: string; path: string; authorization: string | undefined; userAgent: string | undefined; body?: string };
 
 // The fake's answer to a PATCH, given its path and its parsed body: a status and a body, sent as JSON, or as `raw` text
-// when it is given; or no answer at all, `hang`; or a dropped connection, `drop`.
-export type PatchAnswer = (path: string, body: unknown) => { status: number; body?: unknown; raw?: string } | { hang: true } | { drop: true };
+// when it is given; or no answer at all, `hang`; or a dropped connection, `drop`; or a 200 and the start of a body, then
+// the connection dropped or held open, `partial`.
+export type PatchAnswer = (
+  path: string,
+  body: unknown,
+) => { status: number; body?: unknown; raw?: string } | { hang: true } | { drop: true } | { partial: 'drop' | 'hang' };
 
 // A PATCH of an arrangement answers 200 with the attributes it was sent, as Planning Center answers a write it keeps;
 // any other PATCH 404.
@@ -130,6 +134,12 @@ export async function startPlanningCenter({
       const answer = answerPatch(path, body);
       if ('hang' in answer) return;
       if ('drop' in answer) return response.socket?.destroy();
+      if ('partial' in answer) {
+        response.writeHead(200, { 'content-type': 'application/json' });
+        response.write('{"data":{"type":"Arrangement"');
+        if (answer.partial === 'drop') setTimeout(() => response.socket?.destroy(), 50);
+        return;
+      }
       if (answer.raw === undefined) return send(answer.status, answer.body);
       response.writeHead(answer.status, { 'content-type': 'application/json' });
       return response.end(answer.raw);
