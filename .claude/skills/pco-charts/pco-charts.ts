@@ -123,12 +123,12 @@ function isBackup(value: unknown): value is Backup {
   return isRecord(value) && isText(value.date) && isText(value.serviceType) && (value.planId === undefined || isText(value.planId)) && Array.isArray(value.songs) && value.songs.every(isSong);
 }
 
-// Saves every song's arrangement, and `unlinked`, in a new file, named for the date and the moment so no save replaces
-// another, and gives its path.
+// Saves every song's arrangement, and `unlinked`, in a new file, named for the date, the moment and this process so no
+// save replaces another, two runs at one moment included, and gives its path.
 async function save(all: PlanSong[], unlinked: Backup['songs']): Promise<string> {
   const folder = join(APP_SUPPORT, 'chart-backups');
   await mkdir(folder, { recursive: true });
-  const file = join(folder, `${plan.date} ${new Date().toISOString().replaceAll(':', '-')}.json`);
+  const file = join(folder, `${plan.date} ${new Date().toISOString().replaceAll(':', '-')} ${process.pid}.json`);
   const saved: Backup = { ...plan, planId, songs: [...all.flatMap(({ title, arrangement }) => (arrangement === undefined ? [] : [{ title, ...arrangement }])), ...unlinked] };
   await writeFile(file, JSON.stringify(saved, null, 2), { flag: 'wx' });
   return file;

@@ -1,6 +1,6 @@
-import { spawn } from 'node:child_process';
+import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { chmod, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
-import { join, resolve } from 'node:path';
+import { basename, join, resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { outputOf, type ScriptResult } from './package-script.ts';
 import { madeUpChart, readFixtures, startPlanningCenter, type Fixture, type PatchAnswer, type PlanningCenter } from './planning-center-fake.ts';
@@ -33,7 +33,14 @@ afterEach(async () => {
   await Promise.all(folders.splice(0).map((folder) => rm(folder, { recursive: true, force: true })));
 });
 
-type Setup = { fake: PlanningCenter; home: string; folder: string; chart: string; run: (args: string[], env?: NodeJS.ProcessEnv) => Promise<ScriptResult> };
+type Setup = {
+  fake: PlanningCenter;
+  home: string;
+  folder: string;
+  chart: string;
+  start: (args: string[], env?: NodeJS.ProcessEnv) => ChildProcessWithoutNullStreams;
+  run: (args: string[], env?: NodeJS.ProcessEnv) => Promise<ScriptResult>;
+};
 
 // A fake Planning Center, a folder with a token file and a chart file in it, and a home folder, and the tool run
 // against them.
@@ -49,9 +56,10 @@ async function setUp(answerPatch?: PatchAnswer, fixtures?: Fixture[]): Promise<S
   await writeFile(chart, CHART);
   const home = join(folder, 'home');
   await mkdir(home);
-  const run = (args: string[], env: NodeJS.ProcessEnv = {}) =>
-    outputOf(spawn(process.execPath, [TOOL, ...args], { cwd: REPO_ROOT, env: { ...process.env, HOME: home, PCO_API_BASE: fake.base, PCO_ENV: token, ...env } }));
-  return { fake, home, folder, chart, run };
+  const start = (args: string[], env: NodeJS.ProcessEnv = {}) =>
+    spawn(process.execPath, [TOOL, ...args], { cwd: REPO_ROOT, env: { ...process.env, HOME: home, PCO_API_BASE: fake.base, PCO_ENV: token, ...env } });
+  const run = (args: string[], env: NodeJS.ProcessEnv = {}) => outputOf(start(args, env));
+  return { fake, home, folder, chart, start, run };
 }
 
 async function fakePlanningCenter(answerPatch?: PatchAnswer, fixtures?: Fixture[]): Promise<PlanningCenter> {
@@ -146,6 +154,17 @@ describe('pco-charts', () => {
       ].map(([title = '', songId = '', arrangementId = '']) => ({ title, songId, arrangementId, ...madeUpChart(arrangementId) })),
     );
     expect(saved?.songs[1]?.held.sequence).toEqual(YES_AND_AMEN_ORDER);
+  });
+
+  it("names each backup for its date, its moment and the tool's process, so two writes at one moment save two files", async () => {
+    const { home, chart, start } = await setUp();
+    const child = start(['chart', 'Yes And Amen', chart, 'G', '--date', PHASE_0]);
+
+    const result = await outputOf(child);
+
+    expect(result.code).toBe(0);
+    const [file = ''] = await backupFiles(home);
+    expect(basename(file)).toMatch(new RegExp(`^${PHASE_0} \\d{4}-\\d{2}-\\d{2}T\\d{2}-\\d{2}-\\d{2}\\.\\d{3}Z ${child.pid}\\.json$`));
   });
 
   it('writes an order of the sections named', async () => {
