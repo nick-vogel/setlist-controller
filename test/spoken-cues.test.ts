@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { CuePoint, Track } from '../src/fake-live/fake-live.ts';
 import { PROBE_INTERVAL_MS } from '../src/server/live-bridge.ts';
 import type { Snapshot } from '../src/shared/snapshot.ts';
-import { heardCountIn, loaded, startRig, type Client, type Rig } from './harness.ts';
+import { heardCountIn, loaded, removeManifestFiles, startRig, writeManifestFile, type Client, type Rig } from './harness.ts';
 
 // A spoken cue is the one-bar call on the CUES track, "Bridge, 2, 3, 4". When the leader jumps to a
 // section that is not the next one in the song file, the controller fires its cue clip, which Live
@@ -15,6 +15,7 @@ let rig: Rig | undefined;
 afterEach(async () => {
   await rig?.close();
   rig = undefined;
+  await removeManifestFiles();
 });
 
 // Two songs in 4/4 at 120 BPM, in time order, so a cue's index is its place in the list. Song 1's
@@ -755,6 +756,56 @@ describe("a song whose bar lines Live has moved off beat 0's grid", () => {
     await leader.snapshot((snapshot) => at(position)(snapshot) && snapshot.cuesTrack === 'found');
     return leader;
   }
+
+  // Song 1 ends at 87, but its audio rings out to 98.75, so the handoff is still 99.
+  // Start in the gap with a manifest, or visit song 1 first, with no manifest or one that
+  // still has song 2 in 2/4. Live's own reports must win over the stale manifest.
+  const sources = ['visited', 'manifest', 'stale manifest'] as const;
+  async function tapInGap(beat: number, numerator: number, source: typeof sources[number]): Promise<Client> {
+    const tail = OFF_GRID_SET.map((cue) => cue.name === '1 - End' ? { ...cue, time: 87 } : cue);
+    const options = source === 'visited' ? {} : { setManifest: await writeManifestFile([
+      { title: 'Song One', stemsKey: null, meter: '3/4' },
+      { title: 'Song Two', stemsKey: null, meter: source === 'manifest' ? '4/4' : '2/4' },
+    ]) };
+    const position = source === 'manifest' ? beat : 85;
+    rig = await startRig(tail, { position, tracks: TRACKS, signature: { numerator: 3, denominator: 4 }, signatureMarkers: SIGNATURE_MARKERS }, options);
+    const leader = await rig.connectLeader();
+    await leader.snapshot((snapshot) => at(position)(snapshot) && cuesFound(snapshot));
+    await settled();
+    rig.live.setPosition(beat);
+    rig.live.setSignature(numerator, 4);
+    rig.live.setPlaying(true);
+    await leader.snapshot((snapshot) => at(beat)(snapshot) && snapshot.playing);
+    leader.send({ kind: 'set-safe-mode', enabled: false });
+    leader.send(tap(BRIDGE_2, 2));
+    await vi.waitFor(() => expect(fires()).toEqual([[CUES, BRIDGE_2_SLOT]]));
+    return leader;
+  }
+
+  it.each(sources)('holds a jump on the outgoing grid through the audio tail (%s)', async (source) => {
+    // The next 3/4 bar starts at 93, not 91 counted back in threes from song 2.
+    const leader = await tapInGap(90.25, 3, source);
+    await advance(leader, 1, 91.25);
+    await settled();
+    expect(jumps()).toEqual([]);
+    expect(rig?.live.playingClip(CUES)).toBeUndefined();
+
+    await advance(leader, 2, 93.25);
+    await vi.waitFor(() => expect(jumps()).toEqual([BRIDGE_2_CUE]));
+    expect(rig?.live.playingClip(CUES)).toBe(BRIDGE_2_SLOT);
+    const landed = await advance(leader, 3, 163.25);
+    expect(landed.jump).toBeNull();
+  });
+
+  it.each(sources)('counts from the next song after the audio tail (%s)', async (source) => {
+    // Live starts a bar at 99. The next 4/4 bar starts at 103, not 104 counted from song 1.
+    const leader = await tapInGap(100.25, 4, source);
+    await advance(leader, 3, 103.25);
+    await vi.waitFor(() => expect(jumps()).toEqual([BRIDGE_2_CUE]));
+    expect(rig?.live.playingClip(CUES)).toBe(BRIDGE_2_SLOT);
+    const landed = await advance(leader, 4, 163.25);
+    expect(landed.jump).toBeNull();
+  });
 
   it("holds the jump for Live's own cue bar, so the call plays before the landing, not over it", async () => {
     // Past Live's bar line at 131 and before beat 0's at 132.
