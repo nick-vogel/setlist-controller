@@ -90,10 +90,11 @@ import type { FileCheck, SlidePlan, Target, TargetButton, TargetReport } from '.
 // start puts slide 1 in the plan that many bars before the section's start, on a negative beat, for a
 // line sung on a pickup: the server sends it there less the lead, as it plays forward into the section,
 // on a loop wrap on the section itself and on a crossing into the next song, and it skips a clear the
-// slide comes due at or before (connections.ts); a start above 0, at most the lead, puts slide 1 on a
-// positive beat, so it goes that much later than the lead alone sends it, on the downbeat at the most,
-// where the section's cue would show it anyway; a broken entry changes nothing, and the check names
-// it. The check names a title in the file that matches no
+// slide comes due at or before (connections.ts); a start above 0, at most the lead and before slide 2
+// and the section's end, puts slide 1 on a positive beat, so it goes that much later than the lead
+// alone sends it, on the downbeat at the most, played into, on a loop wrap on the section itself and on
+// a crossing, and from the downbeat on it is the section's slide, as on beat 0 (connections.ts); a
+// broken entry changes nothing, and the check names it. The check names a title in the file that matches no
 // song in the set and no presentation in ProPresenter's libraries too, as a typo is, read from GET
 // /v1/libraries and GET /v1/library/{name} only when a title matches no song in the set, in the shapes
 // the home ProPresenter answered on 2026-11-06 (test/fixtures/propresenter). A cue handed with no slide triggers the group's first. Nothing is ever sent as
@@ -1262,7 +1263,7 @@ function proPresenterTarget({
     // section of a song with no End that no later song follows, since one that a song follows ends on
     // that song's first locator (boundedSong), for a song's End and for slide 1 of a section with no
     // group, and none for a cue that clears or sends nothing. A section whose slide timing entry gives a start has its first slide that many bars
-    // before its start, on a negative beat (sectionPlan). Worked out on each call with the bar length
+    // before its start, on a negative beat, or for a start above 0, after it (sectionPlan). Worked out on each call with the bar length
     // given, so it follows the signature Live last reported, and a new read, with nothing kept to clear.
     // The meters given plan the song before's last section, which bounds such a start on the song's
     // first section (boundBefore).
@@ -1538,7 +1539,7 @@ function groupAt(presentation: Presentation, exceptions: Exceptions, song: Song 
 
 // A valid entry of the slide timing file, by the index of the section it names in its song: the group
 // it shows, when it gives one, the bar of each slide change after the first, when it gives them, and its
-// start, the bars before the section's start its first slide goes, when it gives one; with the entry's
+// start, the bars before the section's start its first slide goes (after it, above 0), when it gives one; with the entry's
 // label and its number in its song's list, from 1, for a line about it.
 type Exception = { label: string; n: number; group?: Group; changes?: number[]; start?: number };
 type Exceptions = ReadonlyMap<number, Exception>;
@@ -1549,8 +1550,9 @@ const NO_EXCEPTIONS: Exceptions = new Map();
 // rule (slide-timing.ts), in file order, naming the song and the entry. A broken entry is ignored
 // whole, so its section keeps the even split and the name match. Worked out on each ask, so the cue,
 // the plan and the check never disagree. With no bar, for a song whose meter the check has not read,
-// the rules that a change lies inside its section and that a start lands after the section before's
-// last change are not judged, and every other rule is. That last rule is judged after the rest, on the
+// the rules that a change lies inside its section, that a start lands after the section before's last
+// change, and that a start above 0 is at most the lead and before slide 2 and the section's end are not
+// judged (with no lead, a start above 0 is named all the same), and every other rule is. That last rule is judged after the rest, on the
 // entries they leave standing, before the song's first section on before, the end of the song before
 // as that bar plans it (boundBefore), asked only when the rule is judged.
 function resolveTiming(timing: SlideTiming, presentation: Presentation, song: Song, bar: number | null, lead: number, before: (bar: number) => Bound): { exceptions: Exceptions; problems: string[] } {
@@ -1627,11 +1629,11 @@ function boundBefore(set: SetList | null, song: Song, read: ReadPlaylist | null,
 }
 
 // The beat of the last slide change of the section at that index: the last of its plan, or its downbeat
-// when it shows one slide or clears.
+// when it shows one slide or clears, or for one slide held back by a start above 0, that slide's beat.
 function lastChange(presentation: Presentation, song: Song, index: number, bar: number, exceptions: Exceptions): number {
   const section = song.sections[index]!;
   const group = groupAt(presentation, exceptions, song, index, section.name);
-  const plan = group ? sectionPlan(group, exceptions.get(index)?.changes ?? null, null, section, bar) : [{ beat: 0 }];
+  const plan = group ? sectionPlan(group, exceptions.get(index)?.changes ?? null, exceptions.get(index)?.start ?? null, section, bar) : [{ beat: 0 }];
   return section.time + Math.max(0, plan.at(-1)!.beat);
 }
 
@@ -1676,10 +1678,17 @@ function resolveEntry(entry: unknown, n: number, presentation: Presentation, son
     if (outside !== undefined && bar !== null) return `${label}, change ${outside} is outside the section's ${counted(Math.round((length / bar) * 1000) / 1000, 'bar')}`;
   }
   if (start !== undefined && !(typeof start === 'number' && Number.isFinite(start) && start !== 0)) return `${label}, start must be a number of bars other than 0`;
+  if (typeof start === 'number' && start > 0) {
+    // With no lead no meter makes a start above 0 good, so it waits for none. The most it may be is
+    // rounded down, so the figure the line names is one the check takes.
+    const most = lead <= 0 || bar === null ? 0 : Math.floor((lead / bar) * 1000 + EPSILON) / 1000;
+    if (lead <= 0 || (bar !== null && start * bar > lead + EPSILON)) return `${label}, start ${start} holds slide 1 back past the lead, at most ${counted(most, 'bar')}`;
+  }
   if (typeof start === 'number' && start > 0 && bar !== null) {
-    if (start * bar > lead + EPSILON) return `${label}, start ${start} holds slide 1 back past the lead, at most ${Math.round((lead / bar) * 1000) / 1000} bars`;
-    const second = bars ? bars[0]! * bar : end === null ? undefined : evenSplit(shows, end - time, bar)[1]?.beat;
-    if (second !== undefined && start * bar >= second - EPSILON) return `${label}, start ${start} is not before slide 2, at ${Math.round((second / bar) * 1000) / 1000} bars`;
+    const inBars = (beat: number) => counted(Math.round((beat / bar) * 1000) / 1000, 'bar');
+    const second = bars ? (bars[0] === undefined ? undefined : bars[0] * bar) : end === null ? undefined : evenSplit(shows, end - time, bar)[1]?.beat;
+    if (second !== undefined && start * bar >= second - EPSILON) return `${label}, start ${start} is not before slide 2, at ${inBars(second)}`;
+    if (end !== null && start * bar >= end - time - EPSILON) return `${label}, start ${start} is not before the section's end, at ${inBars(end - time)}`;
   }
   if (standing.has(index)) return `${label}, a second entry for the section, the first stands`;
   return { index, exception: { label, n, ...(group === undefined ? {} : { group: shows }), ...(bars === undefined ? {} : { changes: bars }), ...(start === undefined ? {} : { start: start as number }) } };
@@ -1833,7 +1842,7 @@ function slideBeside(id: string, shown: Shown): string[] {
 // whose slides go inside the section (null for a song's End and for slide 1 of a section with no
 // group, which show that one slide), the bars they change on when the slide timing file gives them
 // (null for the even split) and the bars before the section's start its first slide goes when it gives
-// a start (null for none), or the clear of the slide layer.
+// a start (after it, above 0; null for none), or the clear of the slide layer.
 type Sending = { kind: 'trigger'; presentation: Presentation; index: number; group: Group | null; changes: number[] | null; start: number | null } | { kind: 'clear' };
 
 // What the cue sends in the playlist as read, or null for nothing. A section the slide timing file
