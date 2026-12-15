@@ -105,5 +105,26 @@
     { "section": "Chorus", "occurrence": 4, "start": -0.375, "changes": [3.625, 5.625] },
     { "section": "Tag", "occurrence": 2, "start": -0.375 },
     { "section": "Tag", "occurrence": 3, "start": -0.375 }
+  ],
+  "Joy to the World": [
+    { "section": "Verse 1", "occurrence": 1, "changes": [4, 8] },
+    { "section": "Chorus", "occurrence": 1, "start": -0.25 },
+    { "section": "Verse 2", "occurrence": 1, "changes": [4, 8] },
+    { "section": "Chorus", "occurrence": 2, "group": 6, "start": -0.25, "changes": [3.75] },
+    { "section": "Verse 3", "occurrence": 1, "changes": [4, 8] },
+    { "section": "Chorus", "occurrence": 3, "group": 8, "start": -0.25, "changes": [3.75] },
+    { "section": "Chorus", "occurrence": 4, "group": 9, "start": -0.25, "changes": [3.75] },
+    { "section": "Chorus", "occurrence": 5, "group": 10, "start": -0.25, "changes": [3.75] },
+    { "section": "Chorus", "occurrence": 6, "group": 10, "start": -0.25, "changes": [3.75] }
+  ],
+  "Good Plans": [
+    { "section": "Verse 1", "occurrence": 1, "changes": [2.5, 4.5, 6.5] },
+    { "section": "Chorus", "occurrence": 1, "changes": [2.5, 4.5, 6.5] },
+    { "section": "Verse 2", "occurrence": 1, "changes": [2.5, 4.5, 6.5] },
+    { "section": "Chorus", "occurrence": 2, "changes": [2.5, 4.5, 6.5] },
+    { "section": "Chorus", "occurrence": 3, "changes": [2.5, 4.5, 6.5] },
+    { "section": "Bridge", "occurrence": 1, "changes": [2.5, 4.5, 6.5] },
+    { "section": "Bridge", "occurrence": 2, "changes": [2.5, 4.5, 6.5] },
+    { "section": "Chorus", "occurrence": 4, "changes": [2.5, 4.5, 6.5] }
   ]
 }
