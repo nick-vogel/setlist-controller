@@ -24,15 +24,20 @@ stop   Removes the server's launchd job, whichever connections it runs with, whi
                same folder. start needs it.
 --address      The page start checks and opens, the setup screen at http://localhost:8080/setup by default.`;
 
+const envMs = (name: string, fallback: number) => {
+  const value = Number(process.env[name]);
+  return Number.isFinite(value) && value > 0 ? value : fallback;
+};
+
 // The bound #285 sets on a start, from the moment the command runs: a server that has not answered by then is a failed
 // start, a hang like #100 among them.
-const WAIT_MS = 15_000;
+const WAIT_MS = envMs('LAUNCHER_WAIT_MS', 15_000);
 // How long one check of the page may take, so a server that holds the request open cannot stretch the wait.
-const CHECK_MS = 1_000;
-const RETRY_MS = 250;
+const CHECK_MS = envMs('LAUNCHER_CHECK_MS', 1_000);
+const RETRY_MS = envMs('LAUNCHER_RETRY_MS', 250);
 const LOG_LINES = 10;
 // How long a bootout waits for a job that it failed on to finish unloading, as the install scripts wait.
-const UNLOAD_WAIT_MS = 5_000;
+const UNLOAD_WAIT_MS = envMs('LAUNCHER_UNLOAD_WAIT_MS', 5_000);
 
 const began = Date.now();
 

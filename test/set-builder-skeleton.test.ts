@@ -17,9 +17,10 @@ import {
   removeWorkspaces,
   setSongVersion,
   snapshotFolder,
+  runBuildSet,
   type Workspace,
 } from './set-builder-harness.ts';
-import { runScript, type ScriptResult } from './package-script.ts';
+import type { ScriptResult } from './package-script.ts';
 
 // The chart skeleton: each song's locator names, each once in first-played order, as the headings Nick pastes into the
 // song's chord chart in Planning Center.
@@ -113,7 +114,7 @@ afterEach(async () => {
 });
 
 function run(args: string[], workspace: Workspace, env: Record<string, string> = {}): Promise<ScriptResult> {
-  return runScript('build-set', args, { env: { HOME: workspace.dir, ...env } });
+  return runBuildSet(args, { env: { HOME: workspace.dir, ...env } });
 }
 
 const lines = (...each: string[]) => [...each, ''].join('\n');

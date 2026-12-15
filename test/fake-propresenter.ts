@@ -248,7 +248,9 @@ type Recording = { path: string; status: number; body: unknown };
 // picture its body_file names, with the content type recorded, null for none.
 type SessionAnswer = { status: number; type: string | null; body?: unknown; bytes?: Buffer };
 const SESSION = join(FIXTURES, '2026-11-12');
+let cachedSession: Map<string, SessionAnswer> | undefined;
 function session(): Map<string, SessionAnswer> {
+  if (cachedSession) return cachedSession;
   const answers = new Map<string, SessionAnswer>();
   for (const file of readdirSync(SESSION)) {
     if (!file.endsWith('.json')) continue;
@@ -259,6 +261,7 @@ function session(): Map<string, SessionAnswer> {
     if (picture !== undefined) answers.set(path, { status, type: type ?? null, bytes: readFileSync(join(SESSION, picture)) });
     else answers.set(path, { status, type: type ?? null, ...(body === '' ? {} : { body }) });
   }
+  cachedSession = answers;
   return answers;
 }
 // The list of playlists with each playlist renamed as the test gave it, in its folders too.
@@ -286,29 +289,39 @@ const INVISIBLE = /[\u200B-\u200D\u2060\uFEFF]/g;
 const SETTLE_MS = 50;
 const settle = () => new Promise((resolve) => setTimeout(resolve, SETTLE_MS));
 
+let cachedRecordings: { bodies: Map<string, Recording>; before: Recording; november8: Recording; presentations: Map<string, Presentation> } | undefined;
+
 function recordings(): { bodies: Map<string, Recording>; before: Recording; november8: Recording; presentations: Map<string, Presentation> } {
-  const bodies = new Map<string, Recording>();
-  const presentations = new Map<string, Presentation>();
-  let before: Recording | undefined;
-  let november8: Recording | undefined;
-  for (const file of readdirSync(FIXTURES)) {
-    if (!file.endsWith('.json') || file.startsWith('commands') || file.startsWith('stream-')) continue;
-    const recording = JSON.parse(readFileSync(join(FIXTURES, file), 'utf8')) as Recording;
-    if (file === BEFORE_SONGS_RESOLVED) {
-      before = recording;
-      continue;
+  if (!cachedRecordings) {
+    const bodies = new Map<string, Recording>();
+    const presentations = new Map<string, Presentation>();
+    let before: Recording | undefined;
+    let november8: Recording | undefined;
+    for (const file of readdirSync(FIXTURES)) {
+      if (!file.endsWith('.json') || file.startsWith('commands') || file.startsWith('stream-')) continue;
+      const recording = JSON.parse(readFileSync(join(FIXTURES, file), 'utf8')) as Recording;
+      if (file === BEFORE_SONGS_RESOLVED) {
+        before = recording;
+        continue;
+      }
+      if (file === NOVEMBER_8_PLAYLISTS) {
+        november8 = recording;
+        continue;
+      }
+      bodies.set(recording.path, recording);
+      const presentation = (recording.body as { presentation?: RecordedPresentation }).presentation;
+      if (presentation) presentations.set(presentation.id.uuid, presentationIn(presentation));
     }
-    if (file === NOVEMBER_8_PLAYLISTS) {
-      november8 = recording;
-      continue;
-    }
-    bodies.set(recording.path, recording);
-    const presentation = (recording.body as { presentation?: RecordedPresentation }).presentation;
-    if (presentation) presentations.set(presentation.id.uuid, presentationIn(presentation));
+    if (!before) throw new Error(`The fake ProPresenter found no ${BEFORE_SONGS_RESOLVED}`);
+    if (!november8) throw new Error(`The fake ProPresenter found no ${NOVEMBER_8_PLAYLISTS}`);
+    cachedRecordings = { bodies, before, november8, presentations };
   }
-  if (!before) throw new Error(`The fake ProPresenter found no ${BEFORE_SONGS_RESOLVED}`);
-  if (!november8) throw new Error(`The fake ProPresenter found no ${NOVEMBER_8_PLAYLISTS}`);
-  return { bodies, before, november8, presentations };
+  return {
+    bodies: new Map(cachedRecordings.bodies),
+    before: cachedRecordings.before,
+    november8: cachedRecordings.november8,
+    presentations: new Map(cachedRecordings.presentations),
+  };
 }
 
 const PRESENTATION_READ = /^\/v1\/presentation\/([^/]+)$/;

@@ -14,9 +14,9 @@ export const TOKEN_FILE = '~/.config/setlist-controller/pco.env';
 
 // The token's file for a PCO_ENV of `pcoEnv`: TOKEN_FILE when it is unset or empty, else the file it names. A ~ alone or
 // at the start of ~/ is the home folder, as a shell would have expanded it, and a relative path resolves from `from`.
-export function tokenFilePath(pcoEnv: string | undefined, from: string): string {
+export function tokenFilePath(pcoEnv: string | undefined, from: string, home = homedir()): string {
   const file = pcoEnv === undefined || pcoEnv === '' ? TOKEN_FILE : pcoEnv;
-  return resolve(from, file === '~' || file.startsWith('~/') ? homedir() + file.slice(1) : file);
+  return resolve(from, file === '~' || file.startsWith('~/') ? home + file.slice(1) : file);
 }
 
 // The values a token file's text names, by name, read as a shell reads them. A line that starts with #, after its
@@ -103,7 +103,7 @@ export type PlanReading = { ok: true; plan: Plan } | { ok: false; problems: stri
 // TOKEN_FILE), the API base (PCO_API_BASE, for the tests and not a user setting), and how long a request waits for its
 // answer (PCO_TIMEOUT_MS when it is a positive number, for the tests too; else 15 seconds); or the token file's problem.
 export async function connect(env: NodeJS.ProcessEnv, from: string): Promise<{ ok: true; connection: Connection } | { ok: false; problem: string }> {
-  const tokenFile = tokenFilePath(env.PCO_ENV, from);
+  const tokenFile = tokenFilePath(env.PCO_ENV, from, env.HOME || homedir());
   const token = await readToken(tokenFile);
   if (!token.ok) return token;
   const timeout = Number(env.PCO_TIMEOUT_MS);

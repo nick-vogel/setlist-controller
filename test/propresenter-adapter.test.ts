@@ -114,21 +114,21 @@ async function startRig(label: string, requestTimeoutMs = 15_000) {
     pick: () => {},
     fileChanged: () => {},
   });
-  await sleep(150);
+  await sleep(30);
   await target.check(SET);
   await target.pick?.('P', SET);
   await target.check(SET);
-  await sleep(100);
+  await sleep(20);
   const slide = async (current: string | null, next: string | null = null) => {
     const frame = { url: 'status/slide', data: { current: current === null ? null : { text: current }, next: next === null ? null : { text: next } } };
     for (const stream of streams) stream.write(`${JSON.stringify(frame)}\r\n\r\n`);
-    await sleep(60);
+    await sleep(15);
   };
   // A frame whose slides carry a UUID, as the real stream's do.
   const slideWithUuid = async (current: { text: string; uuid: string }, next: { text: string; uuid: string }) => {
     const frame = { url: 'status/slide', data: { current, next } };
     for (const stream of streams) stream.write(`${JSON.stringify(frame)}\r\n\r\n`);
-    await sleep(60);
+    await sleep(15);
   };
   return {
     target,
@@ -158,12 +158,12 @@ async function startRig(label: string, requestTimeoutMs = 15_000) {
 
 it("never pauses when a song's End trigger and the next song's first trigger go out in one move, and the second trigger's frame comes late", async () => {
   rig = await startRig('two-triggers');
-  rig.delayTriggers(300);
+  rig.delayTriggers(60);
   rig.target.cue(cue(1, 'Song A', 'end', 'End'));
   rig.target.cue(cue(2, 'Song B', 0, 'Verse 1'));
-  await sleep(100);
+  await sleep(20);
   await rig.slide('e1');
-  await sleep(400);
+  await sleep(80);
   rig.clock.advance(1500);
   await rig.slide('b1', 'b2');
   expect(rig.hands()).toBe(0);
@@ -171,9 +171,9 @@ it("never pauses when a song's End trigger and the next song's first trigger go 
 
 it("never pauses on the next song's first trigger alone, its frame as late", async () => {
   rig = await startRig('one-trigger');
-  rig.delayTriggers(300);
+  rig.delayTriggers(60);
   rig.target.cue(cue(2, 'Song B', 0, 'Verse 1'));
-  await sleep(500);
+  await sleep(100);
   rig.clock.advance(1500);
   await rig.slide('b1', 'b2');
   expect(rig.hands()).toBe(0);
@@ -181,12 +181,12 @@ it("never pauses on the next song's first trigger alone, its frame as late", asy
 
 it("never pauses when a song's End trigger is answered fast and the next song's slow, and the End frame comes between the two answers", async () => {
   rig = await startRig('end-answered-first');
-  rig.setDelayFor((path) => (path === '/v1/presentation/A/5/trigger' ? 50 : isTrigger(path) ? 700 : undefined));
+  rig.setDelayFor((path) => (path === '/v1/presentation/A/5/trigger' ? 15 : isTrigger(path) ? 120 : undefined));
   rig.target.cue(cue(1, 'Song A', 'end', 'End'));
   rig.target.cue(cue(2, 'Song B', 0, 'Verse 1'));
-  await sleep(200);
+  await sleep(40);
   await rig.slide('e1');
-  await sleep(800);
+  await sleep(140);
   rig.clock.advance(1500);
   await rig.slide('b1', 'b2');
   expect(rig.hands()).toBe(0);
@@ -199,7 +199,7 @@ it("never pauses on the slide a Next slide press brings from the slide of a cue 
   await rig.slide('a1', 'a2');
   rig.clock.advance(5000);
   const before = rig.hands();
-  rig.setDelayFor((path) => (isTrigger(path) ? 700 : path.includes('/next/') ? 50 : undefined));
+  rig.setDelayFor((path) => (isTrigger(path) ? 120 : path.includes('/next/') ? 15 : undefined));
   rig.target.cue(cue(1, 'Song A', 1, 'Chorus'));
   await rig.target.runButton!('next');
   rig.clock.advance(1500);
@@ -215,7 +215,7 @@ it('never pauses on the slide a Next slide press brings from the slide showing w
   await rig.slide('a1', 'a2');
   rig.clock.advance(5000);
   const before = rig.hands();
-  rig.setDelayFor((path) => (isTrigger(path) ? 700 : path.includes('/next/') ? 50 : undefined));
+  rig.setDelayFor((path) => (isTrigger(path) ? 120 : path.includes('/next/') ? 15 : undefined));
   rig.setStatusFor((path) => (isTrigger(path) ? 404 : undefined));
   rig.target.cue(cue(1, 'Song A', 1, 'Chorus'));
   await rig.target.runButton!('next');
@@ -232,12 +232,12 @@ it("never pauses on a Next slide's late frame after a cue's trigger is accepted 
   await rig.slide('a1', 'a2');
   rig.clock.advance(5000);
   const before = rig.hands();
-  rig.setDelayFor((path) => (isTrigger(path) ? 700 : path.includes('/next/') ? 50 : undefined));
+  rig.setDelayFor((path) => (isTrigger(path) ? 120 : path.includes('/next/') ? 15 : undefined));
   await rig.target.runButton!('next');
   rig.target.cue(cue(1, 'Song A', 1, 'Chorus'));
-  await sleep(100);
+  await sleep(25);
   await rig.slide('a2', 'c1');
-  await sleep(800);
+  await sleep(140);
   rig.clock.advance(1500);
   await rig.target.runButton!('next');
   rig.clock.advance(1010);
@@ -250,12 +250,12 @@ it("never pauses on a Next slide's late frame after the next song's first trigge
   await rig.slide('b2');
   rig.clock.advance(5000);
   const before = rig.hands();
-  rig.setDelayFor((path) => (isTrigger(path) ? 700 : path.includes('/clear/') ? 50 : undefined));
+  rig.setDelayFor((path) => (isTrigger(path) ? 120 : path.includes('/clear/') ? 15 : undefined));
   rig.target.cue(cue(2, 'Song B', 'end', 'End'));
   rig.target.cue(cue(1, 'Song A', 0, 'Verse 1'));
-  await sleep(150);
+  await sleep(30);
   await rig.slide(null);
-  await sleep(800);
+  await sleep(140);
   rig.clock.advance(1500);
   await rig.target.runButton!('next');
   rig.clock.advance(1010);
@@ -268,12 +268,12 @@ it("never pauses on a Next slide's late frame after the first cue's trigger is a
   await rig.slideWithUuid({ text: '', uuid: 'L1' }, { text: '', uuid: 'L2' });
   rig.clock.advance(5000);
   const before = rig.hands();
-  rig.setDelayFor((path) => (isTrigger(path) ? 700 : path.includes('/next/') ? 50 : undefined));
+  rig.setDelayFor((path) => (isTrigger(path) ? 120 : path.includes('/next/') ? 15 : undefined));
   rig.target.cue(cue(1, 'Song A', 0, 'Verse 1'));
-  await sleep(100);
+  await sleep(25);
   rig.clock.advance(3000);
   await rig.slideWithUuid({ text: '', uuid: 'L2' }, { text: '', uuid: 'L3' });
-  await sleep(800);
+  await sleep(140);
   rig.clock.advance(1500);
   await rig.target.runButton!('next');
   rig.clock.advance(1010);
@@ -289,10 +289,10 @@ it("never pauses on a Next slide's late frame past the window while a cue's trig
   await rig.slide('a1', 'a2');
   rig.clock.advance(5000);
   const before = rig.hands();
-  rig.setDelayFor((path) => (isTrigger(path) ? 1500 : path.includes('/next/') ? 50 : undefined));
+  rig.setDelayFor((path) => (isTrigger(path) ? 250 : path.includes('/next/') ? 15 : undefined));
   await rig.target.runButton!('next');
   rig.target.cue(cue(1, 'Song A', 1, 'Chorus'));
-  await sleep(100);
+  await sleep(25);
   rig.clock.advance(1010);
   await rig.slide('a2', 'c1');
   expect(rig.hands()).toBe(before);
@@ -303,12 +303,12 @@ it("never pauses on a Next slide's late frame past the window while a cue's trig
   await rig.slide('a1', 'a2');
   rig.clock.advance(5000);
   const before = rig.hands();
-  rig.setDelayFor((path) => (isTrigger(path) ? 1500 : path.includes('/next/') ? 300 : undefined));
+  rig.setDelayFor((path) => (isTrigger(path) ? 250 : path.includes('/next/') ? 60 : undefined));
   const pressed = rig.target.runButton!('next');
-  await sleep(100);
+  await sleep(20);
   rig.target.cue(cue(1, 'Song A', 1, 'Chorus'));
   await pressed;
-  await sleep(100);
+  await sleep(20);
   rig.clock.advance(1010);
   await rig.slide('a2', 'c1');
   expect(rig.hands()).toBe(before);
@@ -318,10 +318,10 @@ it("never pauses on a Next slide's late frame past the window while a cue's trig
 // answered before the trigger's own frame comes, which shows the slide the clear has since blanked.
 it("keeps the row's slide text blank after a Clear slide pressed while a cue's trigger is out, when the trigger's frame comes after the clear", async () => {
   rig = await startRig('clear-while-trigger-out');
-  rig.delayTriggers(300);
+  rig.delayTriggers(60);
   rig.target.cue(cue(1, 'Song A', 1, 'Chorus'));
   await rig.target.runButton!('clear');
-  await sleep(150);
+  await sleep(30);
   await rig.slide('c1', 'c2');
   expect(rig.states.at(-1)).toBeNull();
   expect(rig.hands()).toBe(0);
@@ -331,10 +331,10 @@ it("keeps the row's slide text blank after a Clear slide pressed while a cue's t
 // it, so ProPresenter cannot act on the cue's slide before a Clear slide pressed just before it.
 it('sends a cue handed while a Clear slide press is out only once ProPresenter answers that press', async () => {
   rig = await startRig('cue-behind-press');
-  rig.setDelayFor((path) => (path.includes('/clear/') ? 300 : undefined));
+  rig.setDelayFor((path) => (path.includes('/clear/') ? 60 : undefined));
   const pressed = rig.target.runButton!('clear');
   rig.target.cue(cue(1, 'Song A', 1, 'Chorus'));
-  await sleep(150);
+  await sleep(25);
   expect(rig.triggers()).toEqual([]);
 
   await pressed;
@@ -346,12 +346,12 @@ it('sends a cue handed while a Clear slide press is out only once ProPresenter a
 // shows no line about it.
 it('shows no line for a trigger ProPresenter refuses after a later cue was handed, and still logs the refusal', async () => {
   rig = await startRig('refused-before-later-cue');
-  rig.setDelayFor((path) => (path === '/v1/presentation/A/2/trigger' ? 300 : undefined));
+  rig.setDelayFor((path) => (path === '/v1/presentation/A/2/trigger' ? 60 : undefined));
   rig.setStatusFor((path) => (path === '/v1/presentation/A/2/trigger' ? 404 : undefined));
   rig.target.cue(cue(1, 'Song A', 1, 'Chorus'));
   rig.target.cue(cue(2, 'Song B', 0, 'Verse 1'));
   await vi.waitFor(() => expect(rig!.triggers()).toEqual(['/v1/presentation/A/2/trigger', '/v1/presentation/B/0/trigger']));
-  await sleep(100);
+  await sleep(20);
 
   expect(rig.states.flat()).not.toContain('Trigger refused for Song A, Chorus: ProPresenter answered 404.');
   expect(vi.mocked(console.error).mock.calls.filter(([message]) => String(message).includes('refused the trigger for Song A, Chorus'))).toHaveLength(1);
@@ -360,51 +360,51 @@ it('shows no line for a trigger ProPresenter refuses after a later cue was hande
 // The same for a press: a cue handed after it is the latest command once the press is answered.
 it('shows no line for a press ProPresenter answers after a later cue was handed', async () => {
   rig = await startRig('press-before-later-cue');
-  rig.setDelayFor((path) => (path.includes('/next/') ? 300 : undefined));
+  rig.setDelayFor((path) => (path.includes('/next/') ? 60 : undefined));
   rig.setStatusFor((path) => (path.includes('/next/') ? 404 : undefined));
   const pressed = rig.target.runButton!('next');
   rig.target.cue(cue(1, 'Song A', 1, 'Chorus'));
   await pressed;
   await vi.waitFor(() => expect(rig!.triggers()).toEqual(['/v1/presentation/A/2/trigger']));
-  await sleep(100);
+  await sleep(20);
 
   expect(rig.states.flat()).not.toContain('Pressed Next slide: nothing to move.');
 });
 
 it('leaves the reconnected ProPresenter online with its stream when a trigger sent before the stream dropped times out after the reconnect', async () => {
-  rig = await startRig('stale-request', 1000);
-  rig.delayTriggers(5000);
+  rig = await startRig('stale-request', 200);
+  rig.delayTriggers(800);
   rig.target.cue(cue(1, 'Song A', 0, 'Verse 1'));
-  await sleep(50);
+  await sleep(15);
   rig.drop();
-  await sleep(100);
+  await sleep(25);
   rig.clock.advance(2000);
-  await sleep(300);
+  await sleep(60);
   expect(rig.statuses.at(-1)).toBe('online');
   expect(rig.streams()).toBe(1);
-  await sleep(1000);
+  await sleep(220);
   expect(rig.statuses.at(-1)).toBe('online');
   expect(rig.streams()).toBe(1);
 
   rig.target.cue(cue(1, 'Song A', 1, 'Chorus'));
-  await sleep(1300);
+  await sleep(280);
   expect(rig.statuses.at(-1)).toBe('offline');
 });
 
 it('keeps the last read of the picked playlist when going offline cuts off a read of its presentations', async () => {
   rig = await startRig('aborted-read');
-  rig.delayPresentations(300);
+  rig.delayPresentations(80);
   const checked = rig.target.check(SET);
-  await sleep(50);
+  await sleep(15);
   rig.drop();
-  await sleep(100);
+  await sleep(25);
   rig.clock.advance(2000);
-  await sleep(300);
+  await sleep(60);
   expect(rig.statuses.at(-1)).toBe('online');
   await checked;
 
   rig.target.cue(cue(2, 'Song B', 0, 'Verse 1'));
-  await sleep(100);
+  await sleep(25);
 
   expect(rig.triggers()).toEqual(['/v1/presentation/B/0/trigger']);
 });

@@ -22,11 +22,11 @@ export const SONG_NUMBER = '{n}';
 // string, or holds no `{n}`, in a line of its own; then colour channels that are missing, no list, empty, or hold
 // anything but whole numbers from 1 with none twice, in a line of their own; then a saturation that is missing or is no
 // number from 0 to 100, in a line of its own. A key the lights step does not know is left alone.
-export async function readLightsConfig(): Promise<LightsConfig> {
+export async function readLightsConfig(path = join(import.meta.dirname, '../..', FILE)): Promise<LightsConfig> {
   const oneLine = (error: unknown) => (error instanceof Error ? error.message : String(error)).replace(/\s*\n\s*/g, ' ');
   let text: string;
   try {
-    text = await readFile(join(import.meta.dirname, '../..', FILE), 'utf8');
+    text = await readFile(path, 'utf8');
   } catch (error) {
     throw new Error(`${FILE} cannot be read: ${oneLine(error)}`, { cause: error });
   }

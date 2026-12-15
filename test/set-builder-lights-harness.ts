@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs';
-import { cp, mkdir, writeFile } from 'node:fs/promises';
+import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterAll, afterEach, beforeAll, expect } from 'vitest';
 import { CHURCH_SHOW, startFakeEos, type FakeEos, type FakeEosCue, type FakeEosLevels } from './fake-eos.ts';
@@ -14,14 +14,14 @@ import {
   lightsPaths,
   locatorList,
   readSet,
-  REPO_ROOT,
   removeWorkspaces,
+  runBuildSet,
   setPath,
   TRUST,
   writeConnectionsConfig,
   type Workspace,
 } from './set-builder-harness.ts';
-import { runScript, type ScriptResult } from './package-script.ts';
+import type { ScriptResult } from './package-script.ts';
 
 // The lights mode of the set builder, `pnpm build-set --lights` (setlist-controller#500, setlist-controller#501): for the
 // set built for a date, it labels each song cue of the weekly show file open in Eos with its song's title, gives the
@@ -212,8 +212,12 @@ export function problemLine(result: ScriptResult): string {
 // once.
 // PROPRESENTER_AGAIN_MS is 0: the mode waits a second before it asks ProPresenter for a picture again, and the fake
 // gives the next answer at once.
-export function run(args: string[], env: NodeJS.ProcessEnv = {}): Promise<ScriptResult> {
-  return runScript('build-set', args, { env: { HOME: shared.dir, EOS_SETTLE_MS: '0', EOS_KEY_GAP_MS: '0', PROPRESENTER_AGAIN_MS: '0', ...env } });
+export function run(args: string[], env: NodeJS.ProcessEnv = {}, options: { cwd?: string; lightsConfigPath?: string } = {}): Promise<ScriptResult> {
+  return runBuildSet(args, {
+    cwd: options.cwd,
+    lightsConfigPath: options.lightsConfigPath,
+    env: { HOME: shared.dir, EOS_SETTLE_MS: '0', EOS_KEY_GAP_MS: '0', PROPRESENTER_AGAIN_MS: '0', ...env },
+  });
 }
 
 // A build's paths, each inside the workspace, the show folder among them.
@@ -234,16 +238,12 @@ export const buildPaths = (workspace: Workspace) => [
 // own config/ beside it: the repo's stem map, and the lights config of the case, as the lights config cases of
 // set-builder-weekly-show.test.ts do.
 
-// A copy of src/ in the workspace with a config/ of its own beside it, the repo's stem map and that lights config, since
-// the command reads config/lights.json beside its own source. Returns the copy's main.ts, to run with node.
-export async function appWith(workspace: Workspace, lights: unknown): Promise<string> {
+// Writes a custom lights.json inside the workspace for tests that vary lights config without copying src/.
+export async function lightsConfigFile(workspace: Workspace, lights: unknown): Promise<string> {
   stages += 1;
-  const app = join(workspace.dir, `app ${stages}`);
-  await cp(join(REPO_ROOT, 'src'), join(app, 'src'), { recursive: true });
-  await mkdir(join(app, 'config'));
-  await cp(join(REPO_ROOT, 'config/stem-map.json'), join(app, 'config/stem-map.json'));
-  await writeFile(join(app, 'config/lights.json'), `${JSON.stringify(lights, null, 2)}\n`);
-  return join(app, 'src/set-builder/main.ts');
+  const path = join(workspace.dir, `lights-${stages}.json`);
+  await writeFile(path, `${JSON.stringify(lights, null, 2)}\n`);
+  return path;
 }
 
 // The title each song's Count Off locator carries in the set built for `date`, in set order, read from the Live set with

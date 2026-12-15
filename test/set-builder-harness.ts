@@ -5,6 +5,7 @@ import { basename, dirname, join, relative, resolve } from 'node:path';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import { parseXml, XmlElement } from '@rgrove/parse-xml';
 import { setName } from '../src/set-builder/build-set.ts';
+import { runBuildSetCli, type BuildSetCliResult } from '../src/set-builder/main.ts';
 import { stemMapShape } from '../src/set-builder/recipe.ts';
 
 // The set builder's test harness. Every test works in its own folder under the git-ignored dist/, inside
@@ -43,15 +44,10 @@ const PROJECT_INFO_FILES = ['Project8_1.cfg', 'MTicon.icns'];
 export type Workspace = { dir: string; library: string; template: string; outputRoot: string; setManifest: string; showFolder: string };
 
 const workspaces: string[] = [];
+let goldenPromise: Promise<string> | undefined;
 
-// A copy of the fixture library, with what the fixtures leave out written into each song's folder: a tiny WAV
-// at every path the song's clips refer to and its .asd analysis file beside it, both last modified at the
-// clip's LastModDate as in the real library, and an Ableton Project Info folder. Every file's bytes name its
-// song and path, so a file copied from the wrong song or stem never equals the right one.
-export async function createWorkspace(): Promise<Workspace> {
-  await mkdir(join(REPO_ROOT, 'dist'), { recursive: true });
-  const dir = await mkdtemp(join(REPO_ROOT, 'dist/set-builder-'));
-  workspaces.push(dir);
+// Builds the fixture library (with generated WAVs, .asd files, mtimes, and Ableton Project Info) inside `dir`.
+export async function prepareGoldenLibrary(dir: string): Promise<string> {
   const library = join(dir, 'library');
   await cp(FIXTURE_LIBRARY, library, { recursive: true });
   for (const song of FIXTURE_SONGS) {
@@ -66,6 +62,49 @@ export async function createWorkspace(): Promise<Workspace> {
     await mkdir(projectInfo);
     for (const file of PROJECT_INFO_FILES) await writeFile(join(projectInfo, file), `${file} of ${song}`);
   }
+  return library;
+}
+
+// Reuses the golden fixture library created once per Vitest run by test/global-setup.ts, falling back to a local copy
+// when a test runs outside Vitest globalSetup.
+function goldenLibrary(): Promise<string> {
+  const shared = process.env.SETLIST_GOLDEN_LIBRARY;
+  if (shared && existsSync(shared)) return Promise.resolve(shared);
+  if (!goldenPromise) {
+    goldenPromise = (async () => {
+      await mkdir(join(REPO_ROOT, 'dist'), { recursive: true });
+      const dir = await mkdtemp(join(REPO_ROOT, 'dist/set-builder-golden-'));
+      workspaces.push(dir);
+      return prepareGoldenLibrary(dir);
+    })();
+  }
+  return goldenPromise;
+}
+
+// Runs the set-builder CLI in-process (no child node spawn) with the same cwd/env semantics as runScript('build-set').
+export function runBuildSet(
+  args: string[],
+  { cwd = REPO_ROOT, env = {}, lightsConfigPath, stemMapPath }: { cwd?: string; env?: NodeJS.ProcessEnv; lightsConfigPath?: string; stemMapPath?: string } = {},
+): Promise<BuildSetCliResult> {
+  return runBuildSetCli(args, {
+    cwd,
+    env: { ...process.env, ...env, npm_lifecycle_event: 'build-set', INIT_CWD: cwd },
+    lightsConfigPath,
+    stemMapPath,
+  });
+}
+
+// A copy of the fixture library, with what the fixtures leave out written into each song's folder: a tiny WAV
+// at every path the song's clips refer to and its .asd analysis file beside it, both last modified at the
+// clip's LastModDate as in the real library, and an Ableton Project Info folder. Every file's bytes name its
+// song and path, so a file copied from the wrong song or stem never equals the right one.
+export async function createWorkspace({ sharedLibrary = false }: { sharedLibrary?: boolean } = {}): Promise<Workspace> {
+  await mkdir(join(REPO_ROOT, 'dist'), { recursive: true });
+  const dir = await mkdtemp(join(REPO_ROOT, 'dist/set-builder-'));
+  workspaces.push(dir);
+  const golden = await goldenLibrary();
+  const library = sharedLibrary ? golden : join(dir, 'library');
+  if (!sharedLibrary) await cp(golden, library, { recursive: true, preserveTimestamps: true });
   return {
     dir,
     library,

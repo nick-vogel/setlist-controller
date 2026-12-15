@@ -55,10 +55,12 @@ async function jobFiles(home: string, { viaSymlink = false } = {}): Promise<{ pa
   return { paths: files(folder), resolved };
 }
 
+const FAST_TIMINGS = { LAUNCHER_WAIT_MS: '350', LAUNCHER_CHECK_MS: '80', LAUNCHER_RETRY_MS: '20', LAUNCHER_UNLOAD_WAIT_MS: '180' };
+
 // The command as the applet runs it, a child process with real arguments.
 function launcher(args: string[], env: NodeJS.ProcessEnv): Promise<{ code: number | null; stdout: string; stderr: string; seconds: number }> {
   const began = Date.now();
-  const child = spawn(process.execPath, [LAUNCHER, ...args], { env });
+  const child = spawn(process.execPath, [LAUNCHER, ...args], { env: { ...FAST_TIMINGS, ...env } });
   return new Promise((done, fail) => {
     let stdout = '';
     let stderr = '';
@@ -134,22 +136,22 @@ describe('the launcher start', () => {
     expect(await r.recorded()).toEqual([`launchctl print ${SERVICE}`, `launchctl bootout ${SERVICE}`, `launchctl bootstrap gui/${UID} ${jobs.production}`, `open ${address}`]);
   });
 
-  // The bootout fails and the old job takes 3 seconds to unload, so the page answers 16 seconds after launch: past a
-  // wait from launch, inside a wait from the bootstrap.
-  it.concurrent('waits 15 seconds from the bootstrap on a restart, not from launch', { timeout: 30_000 }, async ({ onTestFinished }) => {
+  // The bootout fails and the old job takes 450ms to unload, so the page answers 850ms after launch: well past a
+  // 500ms wait from launch (even with ~150ms Node startup), and well inside a 500ms wait from the bootstrap.
+  it.concurrent('waits from the bootstrap on a restart, not from launch', async ({ onTestFinished }) => {
     const r = await fakeRig(onTestFinished, 'launcher');
     const jobs = (await jobFiles(r.home)).paths;
     await writeConnections(r.home, 'dev');
     await writeFile(r.loaded, jobs.production);
     let late = false;
     const address = await page(onTestFinished, () => late && existsSync(r.loaded));
-    setTimeout(() => (late = true), 16_000);
+    setTimeout(() => (late = true), 850);
 
-    const result = await launcher(['start', '--connections', 'dev', '--address', address], { ...r.env, FAKE_BOOTOUT_ERROR: 'Boot-out failed: 5: Input/output error', FAKE_UNLOAD_AFTER: '3' });
+    const result = await launcher(['start', '--connections', 'dev', '--address', address], { ...r.env, LAUNCHER_WAIT_MS: '500', LAUNCHER_UNLOAD_WAIT_MS: '1000', FAKE_BOOTOUT_ERROR: 'Boot-out failed: 5: Input/output error', FAKE_UNLOAD_AFTER: '0.45' });
 
     expect(result.stderr).toBe('');
     expect(result.code).toBe(0);
-    expect(result.seconds).toBeGreaterThanOrEqual(16);
+    expect(result.seconds).toBeGreaterThanOrEqual(0.8);
   });
 
   it('exits non-zero with what launchctl said, and leaves the server stopped, when the chosen job does not load after the bootout', async ({ onTestFinished }) => {
@@ -167,7 +169,7 @@ describe('the launcher start', () => {
     expect(existsSync(r.loaded)).toBe(false);
   });
 
-  it('exits non-zero with what launchctl said, and leaves the other job running, when its bootout does not finish within the wait', { timeout: 15_000 }, async ({ onTestFinished }) => {
+  it('exits non-zero with what launchctl said, and leaves the other job running, when its bootout does not finish within the wait', async ({ onTestFinished }) => {
     const r = await fakeRig(onTestFinished, 'launcher');
     const jobs = (await jobFiles(r.home)).paths;
     await writeConnections(r.home, 'dev');
@@ -178,7 +180,7 @@ describe('the launcher start', () => {
 
     expect(result.code).not.toBe(0);
     expect(result.stderr).toContain('Could not restart the setlist server: Boot-out failed: 1: Operation not permitted');
-    expect(result.seconds).toBeGreaterThanOrEqual(5);
+    expect(result.seconds).toBeGreaterThanOrEqual(0.18);
     expect((await r.recorded()).filter((line) => line.startsWith('launchctl bootstrap') || line.startsWith('open'))).toEqual([]);
     expect(await readFile(r.loaded, 'utf8')).toBe(jobs.production);
   });
@@ -232,7 +234,7 @@ describe('the launcher start', () => {
     await writeFile(r.loaded, (await jobFiles(r.home)).resolved.production);
     let up = false;
     const address = await page(onTestFinished, () => up);
-    setTimeout(() => (up = true), 500);
+    setTimeout(() => (up = true), 100);
 
     const result = await launcher(['start', '--connections', 'production', '--address', address], r.env);
 
@@ -272,9 +274,8 @@ describe('the launcher start', () => {
     expect(result.stderr).toContain('launchctl');
   });
 
-  // The hang case, #100's shape: the job loads and the page holds every request without an answer. The three waits run
-  // at once, since each takes the full 15 seconds.
-  it.concurrent('exits non-zero within 15 seconds with the last lines of the error log when the page never answers', { timeout: 25_000 }, async ({ onTestFinished }) => {
+  // The hang case, #100's shape: the job loads and the page holds every request without an answer.
+  it.concurrent('exits non-zero within the wait with the last lines of the error log when the page never answers', async ({ onTestFinished }) => {
     const r = await fakeRig(onTestFinished, 'launcher');
     await writeConnections(r.home, 'production');
     const address = await page(onTestFinished, () => false, 'hang');
@@ -283,18 +284,17 @@ describe('the launcher start', () => {
     const lines = Array.from({ length: 30 }, (_, i) => `error line ${i + 1}`);
     await writeFile(log, `${lines.join('\n')}\n`);
 
-    const result = await launcher(['start', '--connections', 'production', '--address', address], r.env);
+    const result = await launcher(['start', '--connections', 'production', '--address', address], { ...r.env, LAUNCHER_WAIT_MS: '500' });
 
     expect(result.code).not.toBe(0);
-    // The 15 seconds run from the command's start; the rest is node starting up and exiting.
-    expect(result.seconds).toBeGreaterThanOrEqual(15);
-    expect(result.seconds).toBeLessThan(15.6);
+    expect(result.seconds).toBeGreaterThanOrEqual(0.5);
+    expect(result.seconds).toBeLessThan(1.0);
     expect(result.stderr).toContain(address);
     expect(result.stderr).toContain(`The last lines of ${log}:\n${lines.slice(-10).join('\n')}\n`);
     expect((await r.recorded()).some((line) => line.startsWith('open'))).toBe(false);
   });
 
-  it.concurrent('exits non-zero after the wait and says so when the error log does not exist', { timeout: 25_000 }, async ({ onTestFinished }) => {
+  it.concurrent('exits non-zero after the wait and says so when the error log does not exist', async ({ onTestFinished }) => {
     const r = await fakeRig(onTestFinished, 'launcher');
     await writeConnections(r.home, 'production');
     const address = await page(onTestFinished, () => false);
@@ -305,7 +305,7 @@ describe('the launcher start', () => {
     expect(result.stderr).toContain(`No error log at ${serverErrorLogPath(r.home)}.`);
   });
 
-  it.concurrent('exits non-zero after the wait and says why when the error log cannot be read', { timeout: 25_000 }, async ({ onTestFinished }) => {
+  it.concurrent('exits non-zero after the wait and says why when the error log cannot be read', async ({ onTestFinished }) => {
     const r = await fakeRig(onTestFinished, 'launcher');
     await writeConnections(r.home, 'production');
     const address = await page(onTestFinished, () => false);
@@ -362,14 +362,14 @@ describe('the launcher stop', () => {
     const r = await fakeRig(onTestFinished, 'launcher');
     await writeFile(r.loaded, '');
 
-    const result = await launcher(['stop'], { ...r.env, FAKE_BOOTOUT_ERROR: 'Boot-out failed: 5: Input/output error', FAKE_UNLOAD_AFTER: '1' });
+    const result = await launcher(['stop'], { ...r.env, FAKE_BOOTOUT_ERROR: 'Boot-out failed: 5: Input/output error', FAKE_UNLOAD_AFTER: '0.06' });
 
     expect(result.stderr).toBe('');
     expect(result.code).toBe(0);
     expect(existsSync(r.loaded)).toBe(false);
   });
 
-  it('exits non-zero when bootout fails and the job is still loaded after the wait', { timeout: 15_000 }, async ({ onTestFinished }) => {
+  it('exits non-zero when bootout fails and the job is still loaded after the wait', async ({ onTestFinished }) => {
     const r = await fakeRig(onTestFinished, 'launcher');
     await writeFile(r.loaded, '');
 
@@ -377,7 +377,7 @@ describe('the launcher stop', () => {
 
     expect(result.code).not.toBe(0);
     expect(result.stderr).toContain('Boot-out failed: 1: Operation not permitted');
-    expect(result.seconds).toBeGreaterThanOrEqual(5);
+    expect(result.seconds).toBeGreaterThanOrEqual(0.18);
   });
 
   it('exits non-zero when launchctl is not on PATH', async ({ onTestFinished }) => {

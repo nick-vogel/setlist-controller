@@ -39,6 +39,9 @@ export type ConnectionOptions = {
   // The device's active message from the producer, or null when it has none.
   onMessage?(message: BandMessage | null): void;
   visibility: Visibility;
+  retryDelaysMs?: readonly number[];
+  connectTimeoutMs?: number;
+  silenceMs?: number;
 };
 
 // The wait before each try, in milliseconds, counted from 0 since the last open. Every wait is
@@ -51,11 +54,21 @@ const RETRY_DELAYS_MS = [250, 500, 1000, 1500];
 // apart.
 const CONNECT_TIMEOUT_MS = 1500;
 
-export function retryDelay(attempt: number): number {
-  return RETRY_DELAYS_MS[Math.min(attempt, RETRY_DELAYS_MS.length - 1)]!;
+export function retryDelay(attempt: number, delays: readonly number[] = RETRY_DELAYS_MS): number {
+  return delays[Math.min(attempt, delays.length - 1)]!;
 }
 
-export function connectToServer({ url, onSnapshot, onStatus, onReload = () => location.reload(), onMessage, visibility }: ConnectionOptions): ServerConnection {
+export function connectToServer({
+  url,
+  onSnapshot,
+  onStatus,
+  onReload = () => location.reload(),
+  onMessage,
+  visibility,
+  retryDelaysMs = RETRY_DELAYS_MS,
+  connectTimeoutMs = CONNECT_TIMEOUT_MS,
+  silenceMs = SILENCE_MS,
+}: ConnectionOptions): ServerConnection {
   let socket: WebSocket | null = null;
   let hello: DeviceHello | null = null;
   // The open socket a wake replaced. It carries commands until the fresh socket opens.
@@ -77,7 +90,7 @@ export function connectToServer({ url, onSnapshot, onStatus, onReload = () => lo
       if (previous) onStatus?.(false);
       open();
       opened.close();
-    }, CONNECT_TIMEOUT_MS);
+    }, connectTimeoutMs);
     // Armed on open and again on every message. A socket the page is showing that hears nothing in
     // that time is dead: the page reports down and opens a fresh socket at once, and this one's close
     // schedules nothing. A hidden page leaves it to the wake.
@@ -89,7 +102,7 @@ export function connectToServer({ url, onSnapshot, onStatus, onReload = () => lo
         onStatus?.(false);
         open();
         opened.close();
-      }, SILENCE_MS);
+      }, silenceMs);
     };
     opened.addEventListener('open', () => {
       clearTimeout(connecting);
@@ -131,7 +144,7 @@ export function connectToServer({ url, onSnapshot, onStatus, onReload = () => lo
       }
       socket = null;
       onStatus?.(false);
-      retry = setTimeout(open, retryDelay(attempt));
+      retry = setTimeout(open, retryDelay(attempt, retryDelaysMs));
       attempt += 1;
     });
   };
