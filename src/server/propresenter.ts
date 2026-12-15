@@ -90,8 +90,11 @@ import type { FileCheck, SlidePlan, Target, TargetButton, TargetReport } from '.
 // start puts slide 1 in the plan that many bars before the section's start, on a negative beat, for a
 // line sung on a pickup: the server sends it there less the lead, as it plays forward into the section,
 // on a loop wrap on the section itself and on a crossing into the next song, and it skips a clear the
-// slide comes due at or before (connections.ts); a broken entry changes nothing, and the check names
-// it. The check names a title in the file that matches no
+// slide comes due at or before (connections.ts); a start above 0, at most the lead and before slide 2
+// and the section's end, puts slide 1 on a positive beat, so it goes that much later than the lead
+// alone sends it, on the downbeat at the most, played into, on a loop wrap on the section itself and on
+// a crossing, and from the downbeat on it is the section's slide, as on beat 0 (connections.ts); a
+// broken entry changes nothing, and the check names it. The check names a title in the file that matches no
 // song in the set and no presentation in ProPresenter's libraries too, as a typo is, read from GET
 // /v1/libraries and GET /v1/library/{name} only when a title matches no song in the set, in the shapes
 // the home ProPresenter answered on 2026-11-06 (test/fixtures/propresenter). A cue handed with no slide triggers the group's first. Nothing is ever sent as
@@ -992,7 +995,7 @@ function proPresenterTarget({
       stopPoll = null;
     },
     cue(cue: Cue) {
-      const sending = triggerFor(read, picked(), set, cue, timing, lastBar, lastMeters);
+      const sending = triggerFor(read, picked(), set, cue, timing, lastBar, lastMeters, lead);
       if (!sending) return;
       // A trigger sends the slide the server handed the cue with (connections.ts), or else the first
       // slide of its group. The slide the cue brings is that slide alone, since the server moves every
@@ -1248,7 +1251,7 @@ function proPresenterTarget({
       reportPick();
       await Promise.all([list(), readPicked(), readTiming()]);
       const file = timing;
-      const check = checkLines(given, read, picked(), meters, file);
+      const check = checkLines(given, read, picked(), meters, file, lead);
       check.problems.push(...(await titleProblems(given, file)));
       if (file.problem !== null) check.problems.push(file.problem);
       if (quiet) check.problems.unshift(QUIET_PROBLEM);
@@ -1260,14 +1263,14 @@ function proPresenterTarget({
     // section of a song with no End that no later song follows, since one that a song follows ends on
     // that song's first locator (boundedSong), for a song's End and for slide 1 of a section with no
     // group, and none for a cue that clears or sends nothing. A section whose slide timing entry gives a start has its first slide that many bars
-    // before its start, on a negative beat (sectionPlan). Worked out on each call with the bar length
+    // before its start, on a negative beat, or for a start above 0, after it (sectionPlan). Worked out on each call with the bar length
     // given, so it follows the signature Live last reported, and a new read, with nothing kept to clear.
     // The meters given plan the song before's last section, which bounds such a start on the song's
     // first section (boundBefore).
     plan(cue, bar, meters = NO_METERS) {
       lastBar = bar;
       lastMeters = meters;
-      const sending = triggerFor(read, picked(), set, cue, timing, bar, meters);
+      const sending = triggerFor(read, picked(), set, cue, timing, bar, meters, lead);
       if (sending?.kind !== 'trigger') return [];
       const song = set?.songs.find(({ number }) => number === cue.song);
       const section = cue.section === 'end' || !song ? undefined : boundedSong(set, song).sections[cue.section];
@@ -1387,7 +1390,7 @@ function buttonLineFor({ id, label }: { id: string; label: string }, status: num
 // not, and the check carries ProPresenter's pass text (PASS_TEXT) either way. A song's meter is the
 // beats in its bar, from meters by its number, which holds a song only once Live has reported its time
 // signature while the playhead sat inside it.
-function checkLines(set: SetList, read: ReadPlaylist | null, picked: StoredPlaylist | null, meters: ReadonlyMap<number, number>, timing: SlideTiming): FileCheck {
+function checkLines(set: SetList, read: ReadPlaylist | null, picked: StoredPlaylist | null, meters: ReadonlyMap<number, number>, timing: SlideTiming, lead: number): FileCheck {
   if (!picked) return { unmatched: [], problems: ['no playlist picked'], notes: [], passText: PASS_TEXT };
   if (read?.id !== picked.id) return { unmatched: [], problems: [`${picked.name}: could not be read from ProPresenter`], notes: [], passText: PASS_TEXT };
   const check: FileCheck = { unmatched: [], problems: [], notes: [], passText: PASS_TEXT };
@@ -1410,7 +1413,7 @@ function checkLines(set: SetList, read: ReadPlaylist | null, picked: StoredPlayl
       continue;
     }
     const bar = meters.get(song.number) ?? null;
-    const { exceptions, problems } = resolveTiming(timing, presentation, song, bar, (bar) => boundBefore(set, song, read, timing, meters, bar));
+    const { exceptions, problems } = resolveTiming(timing, presentation, song, bar, lead, (bar) => boundBefore(set, song, read, timing, meters, bar, lead));
     const names = song.sections.map(({ name }) => name);
     // Each note once, by its key, in the order its first section comes.
     const lines = new Map<string, string>();
@@ -1536,7 +1539,7 @@ function groupAt(presentation: Presentation, exceptions: Exceptions, song: Song 
 
 // A valid entry of the slide timing file, by the index of the section it names in its song: the group
 // it shows, when it gives one, the bar of each slide change after the first, when it gives them, and its
-// start, the bars before the section's start its first slide goes, when it gives one; with the entry's
+// start, the bars before the section's start its first slide goes (after it, above 0), when it gives one; with the entry's
 // label and its number in its song's list, from 1, for a line about it.
 type Exception = { label: string; n: number; group?: Group; changes?: number[]; start?: number };
 type Exceptions = ReadonlyMap<number, Exception>;
@@ -1547,12 +1550,13 @@ const NO_EXCEPTIONS: Exceptions = new Map();
 // rule (slide-timing.ts), in file order, naming the song and the entry. A broken entry is ignored
 // whole, so its section keeps the even split and the name match. Worked out on each ask, so the cue,
 // the plan and the check never disagree. With no bar, for a song whose meter the check has not read,
-// the rules that a change lies inside its section and that a start lands after the section before's
-// last change are not judged, and every other rule is. That last rule is judged after the rest, on the
+// the rules that a change lies inside its section, that a start lands after the section before's last
+// change, and that a start above 0 is at most the lead and before slide 2 and the section's end are not
+// judged (with no lead, a start above 0 is named all the same), and every other rule is. That last rule is judged after the rest, on the
 // entries they leave standing, before the song's first section on before, the end of the song before
 // as that bar plans it (boundBefore), asked only when the rule is judged.
-function resolveTiming(timing: SlideTiming, presentation: Presentation, song: Song, bar: number | null, before: (bar: number) => Bound): { exceptions: Exceptions; problems: string[] } {
-  const { exceptions, problems } = firstPass(timing, presentation, song, bar);
+function resolveTiming(timing: SlideTiming, presentation: Presentation, song: Song, bar: number | null, lead: number, before: (bar: number) => Bound): { exceptions: Exceptions; problems: string[] } {
+  const { exceptions, problems } = firstPass(timing, presentation, song, bar, lead);
   // The second pass: a start that lands at or before the section before's last change, judged on the
   // first pass's entries, drops its entry whole. Not judged with no bar.
   const bound = bar === null ? null : before(bar);
@@ -1567,12 +1571,12 @@ function resolveTiming(timing: SlideTiming, presentation: Presentation, song: So
 // The first pass over the song's entries: each one resolved by every rule but where its start lands,
 // given the entries before it that stand, into the entries that stand and a problem for each that
 // breaks a rule, by its number in the song's list.
-function firstPass(timing: SlideTiming, presentation: Presentation, song: Song, bar: number | null): { exceptions: Map<number, Exception>; problems: { n: number; line: string }[] } {
+function firstPass(timing: SlideTiming, presentation: Presentation, song: Song, bar: number | null, lead: number): { exceptions: Map<number, Exception>; problems: { n: number; line: string }[] } {
   const exceptions = new Map<number, Exception>();
   const problems: { n: number; line: string }[] = [];
   const entries = song.title === null ? [] : (timing.songs.get(nameKey(song.title))?.entries ?? []);
   entries.forEach((entry, at) => {
-    const resolved = resolveEntry(entry, at + 1, presentation, song, bar, exceptions);
+    const resolved = resolveEntry(entry, at + 1, presentation, song, bar, lead, exceptions);
     if (typeof resolved === 'string') problems.push({ n: at + 1, line: `${songTitle(song)}: ${resolved}` });
     else exceptions.set(resolved.index, resolved.exception);
   });
@@ -1608,7 +1612,7 @@ function boundedSong(set: SetList | null, song: Song): Song {
 // entries of the slide timing file's first pass that stand for it. A song before that sends nothing,
 // with no presentation in the playlist as read or one ProPresenter would not trigger, keeps its last
 // section's start. The set's start for the first song.
-function boundBefore(set: SetList | null, song: Song, read: ReadPlaylist | null, timing: SlideTiming, meters: ReadonlyMap<number, number>, bar: number): Bound {
+function boundBefore(set: SetList | null, song: Song, read: ReadPlaylist | null, timing: SlideTiming, meters: ReadonlyMap<number, number>, bar: number, lead: number): Bound {
   const songs = set?.songs ?? [];
   const before = songs[songs.findIndex(({ number }) => number === song.number) - 1];
   if (!before) return { beat: 0, name: 'the start of the set' };
@@ -1620,16 +1624,16 @@ function boundBefore(set: SetList | null, song: Song, read: ReadPlaylist | null,
   const presentation = read && before.title !== null ? presentationFor(read, before.title) : undefined;
   if (last < 0 || !presentation?.authorized || !followsArrangement(presentation)) return lastStart;
   const own = meters.get(before.number) ?? bar;
-  const { exceptions } = firstPass(timing, presentation, bounded, own);
+  const { exceptions } = firstPass(timing, presentation, bounded, own, lead);
   return { beat: lastChange(presentation, bounded, last, own, exceptions), name: `the last change of ${songTitle(before)}` };
 }
 
 // The beat of the last slide change of the section at that index: the last of its plan, or its downbeat
-// when it shows one slide or clears.
+// when it shows one slide or clears, or for one slide held back by a start above 0, that slide's beat.
 function lastChange(presentation: Presentation, song: Song, index: number, bar: number, exceptions: Exceptions): number {
   const section = song.sections[index]!;
   const group = groupAt(presentation, exceptions, song, index, section.name);
-  const plan = group ? sectionPlan(group, exceptions.get(index)?.changes ?? null, null, section, bar) : [{ beat: 0 }];
+  const plan = group ? sectionPlan(group, exceptions.get(index)?.changes ?? null, exceptions.get(index)?.start ?? null, section, bar) : [{ beat: 0 }];
   return section.time + Math.max(0, plan.at(-1)!.beat);
 }
 
@@ -1644,7 +1648,7 @@ function passes(presentation: Presentation, song: Song, index: number, start: nu
 
 // One entry, the nth of its song, n from 1, resolved: the section it names and its exception, or what
 // is wrong with it, by the first rule it breaks, given the entries before it that stand.
-function resolveEntry(entry: unknown, n: number, presentation: Presentation, song: Song, bar: number | null, standing: Exceptions): { index: number; exception: Exception } | string {
+function resolveEntry(entry: unknown, n: number, presentation: Presentation, song: Song, bar: number | null, lead: number, standing: Exceptions): { index: number; exception: Exception } | string {
   if (entry === NOT_A_LIST) return 'slide timing must be a list of entries';
   const fields = (typeof entry === 'object' && entry !== null && !Array.isArray(entry) ? entry : {}) as Record<string, unknown>;
   const { section, occurrence = 1, changes, group, start } = fields;
@@ -1673,7 +1677,19 @@ function resolveEntry(entry: unknown, n: number, presentation: Presentation, son
     const outside = bar === null ? undefined : bars.find((change) => change <= 0 || change * bar >= length - EPSILON);
     if (outside !== undefined && bar !== null) return `${label}, change ${outside} is outside the section's ${counted(Math.round((length / bar) * 1000) / 1000, 'bar')}`;
   }
-  if (start !== undefined && !(typeof start === 'number' && Number.isFinite(start) && start < 0)) return `${label}, start must be a negative number of bars`;
+  if (start !== undefined && !(typeof start === 'number' && Number.isFinite(start) && start !== 0)) return `${label}, start must be a number of bars other than 0`;
+  if (typeof start === 'number' && start > 0) {
+    // With no lead no meter makes a start above 0 good, so it waits for none. The most it may be is
+    // rounded down, so the figure the line names is one the check takes.
+    const most = lead <= 0 || bar === null ? 0 : Math.floor((lead / bar) * 1000 + EPSILON) / 1000;
+    if (lead <= 0 || (bar !== null && start * bar > lead + EPSILON)) return `${label}, start ${start} holds slide 1 back past the lead, at most ${counted(most, 'bar')}`;
+  }
+  if (typeof start === 'number' && start > 0 && bar !== null) {
+    const inBars = (beat: number) => counted(Math.round((beat / bar) * 1000) / 1000, 'bar');
+    const second = bars ? (bars[0] === undefined ? undefined : bars[0] * bar) : end === null ? undefined : evenSplit(shows, end - time, bar)[1]?.beat;
+    if (second !== undefined && start * bar >= second - EPSILON) return `${label}, start ${start} is not before slide 2, at ${inBars(second)}`;
+    if (end !== null && start * bar >= end - time - EPSILON) return `${label}, start ${start} is not before the section's end, at ${inBars(end - time)}`;
+  }
   if (standing.has(index)) return `${label}, a second entry for the section, the first stands`;
   return { index, exception: { label, n, ...(group === undefined ? {} : { group: shows }), ...(bars === undefined ? {} : { changes: bars }), ...(start === undefined ? {} : { start: start as number }) } };
 }
@@ -1786,7 +1802,8 @@ function dropsSlides(group: Group, length: number): boolean {
 // one on the bar its slide timing entry's changes give, or else on the even split of its bars
 // (evenSplit), or the first alone for a section with no end, the last section of a song with no End
 // that no later song follows (boundedSong). A start, in bars, moves the first slide
-// that far before the section's start, so it comes first, on a negative beat.
+// that far before the section's start, so it comes first, on a negative beat, or for a start above 0,
+// which the check holds to the lead and before slide 2, that far after it, still first.
 function sectionPlan(group: Group, changes: number[] | null, start: number | null, section: { time: number; end: number | null }, bar: number): SlidePlan {
   const first = { beat: 0, slide: group.start };
   const plan: SlidePlan =
@@ -1825,7 +1842,7 @@ function slideBeside(id: string, shown: Shown): string[] {
 // whose slides go inside the section (null for a song's End and for slide 1 of a section with no
 // group, which show that one slide), the bars they change on when the slide timing file gives them
 // (null for the even split) and the bars before the section's start its first slide goes when it gives
-// a start (null for none), or the clear of the slide layer.
+// a start (after it, above 0; null for none), or the clear of the slide layer.
 type Sending = { kind: 'trigger'; presentation: Presentation; index: number; group: Group | null; changes: number[] | null; start: number | null } | { kind: 'clear' };
 
 // What the cue sends in the playlist as read, or null for nothing. A section the slide timing file
@@ -1836,7 +1853,7 @@ type Sending = { kind: 'trigger'; presentation: Presentation; index: number; gro
 // (sectionClears). A song's End triggers its End group, or its Ending group, and clears with no group
 // to show (endCueGroupFor): a song with an Ending section of its own, or one whose last section
 // cleared, such as an Outro with no group, clears at its End rather than bring the Ending group back.
-function triggerFor(read: ReadPlaylist | null, picked: StoredPlaylist | null, set: SetList | null, cue: Cue, timing: SlideTiming, bar: number, meters: ReadonlyMap<number, number>): Sending | null {
+function triggerFor(read: ReadPlaylist | null, picked: StoredPlaylist | null, set: SetList | null, cue: Cue, timing: SlideTiming, bar: number, meters: ReadonlyMap<number, number>, lead: number): Sending | null {
   const { title } = cue;
   if (!read || read.id !== picked?.id || title === null) return null;
   const presentation = presentationFor(read, title);
@@ -1845,7 +1862,7 @@ function triggerFor(read: ReadPlaylist | null, picked: StoredPlaylist | null, se
   const song = listed && boundedSong(set, listed);
   const trigger = (index: number, group: Group | null, exception?: Exception): Sending => ({ kind: 'trigger', presentation, index, group, changes: exception?.changes ?? null, start: exception?.start ?? null });
   const clear: Sending = { kind: 'clear' };
-  const exceptions = song ? resolveTiming(timing, presentation, song, bar, (bar) => boundBefore(set, song, read, timing, meters, bar)).exceptions : NO_EXCEPTIONS;
+  const exceptions = song ? resolveTiming(timing, presentation, song, bar, lead, (bar) => boundBefore(set, song, read, timing, meters, bar, lead)).exceptions : NO_EXCEPTIONS;
   if (cue.section === 'end') {
     const group = endCueGroupFor(presentation, song, exceptions);
     return group ? trigger(group.start, null) : clear;
