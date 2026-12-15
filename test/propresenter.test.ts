@@ -1017,9 +1017,11 @@ describe('the playlist pick', () => {
 
     expect((await row((row) => row.pick?.picked !== null)).pick?.picked).toEqual(OCTOBER_25);
     const read = (path: string) => pro!.requests.some((request) => request.path === path);
-    await vi.waitFor(() => expect(read(`/v1/presentation/${THERE_IS_FREEDOM}`)).toBe(true), { interval: 5 });
+    const presentations = () => [...new Set(pro!.requests.filter(({ path }) => path.startsWith('/v1/presentation/')).map(({ path }) => path.split('/')[3]))].sort();
+    await vi.waitFor(() => expect(presentations()).toHaveLength(9), { interval: 5 });
+    await pro!.idle();
     expect(read(`/v1/playlist/${OCTOBER_25.id}`)).toBe(true);
-    expect([...new Set(pro!.requests.filter(({ path }) => path.startsWith('/v1/presentation/')).map(({ path }) => path.split('/')[3]))].sort()).toEqual(
+    expect(presentations()).toEqual(
       ['15C678B7', 'DFF092C1', '894B40A0', '27B59282', '964FAA23', '58C14FDA', '4CC08029', '46AE4CBD', '1D17EA27'].sort().map((start) => expect.stringMatching(new RegExp(`^${start}-`))),
     );
   });
