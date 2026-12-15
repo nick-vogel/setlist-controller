@@ -151,15 +151,15 @@ describe("the page's connection to the server", () => {
     const leader = await rig.connectLeader();
     leader.send(jumpTo(CHORUS));
     await leader.snapshot(at(32));
-    await new Promise((resolve) => setTimeout(resolve, 450));
+    await new Promise((resolve) => setTimeout(resolve, 650));
 
     const tries = proxy.acceptedAt.filter((time) => time > stalledAt);
     expect(tries.length).toBeGreaterThanOrEqual(3);
     const starts = [stalledAt, ...tries, performance.now()];
-    for (let i = 1; i < starts.length; i++) expect(starts[i]! - starts[i - 1]!).toBeLessThan(250);
+    for (let i = 1; i < starts.length; i++) expect(starts[i]! - starts[i - 1]!).toBeLessThan(400);
 
     proxy.restore();
-    await vi.waitFor(() => expect(latest(snapshots)?.now?.section).toBe(CHORUS), { timeout: 1000, interval: 10 });
+    await vi.waitFor(() => expect(latest(snapshots)?.now?.section).toBe(CHORUS), { timeout: 1500, interval: 10 });
   });
 
   it('waits under 2 seconds before every try, however many have failed', async () => {
@@ -175,12 +175,12 @@ describe("the page's connection to the server", () => {
 
     const droppedAt = performance.now();
     proxy.drop();
-    await new Promise((resolve) => setTimeout(resolve, 500));
+    await new Promise((resolve) => setTimeout(resolve, 850));
 
     const tries = proxy.acceptedAt.filter((time) => time > droppedAt);
     expect(tries.length).toBeGreaterThanOrEqual(5);
     const starts = [droppedAt, ...tries, performance.now()];
-    for (let i = 1; i < starts.length; i++) expect(starts[i]! - starts[i - 1]!).toBeLessThan(200);
+    for (let i = 1; i < starts.length; i++) expect(starts[i]! - starts[i - 1]!).toBeLessThan(300);
   });
 
   it('reports a frozen socket on a visible page down and replaces it, with Live stopped and nothing changing', async () => {

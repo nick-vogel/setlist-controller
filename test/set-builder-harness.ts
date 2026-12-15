@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { existsSync, rmSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { cp, mkdir, mkdtemp, readdir, readFile, rm, utimes, writeFile } from 'node:fs/promises';
 import { basename, dirname, join, relative, resolve } from 'node:path';
 import { gunzipSync, gzipSync } from 'node:zlib';
@@ -46,29 +46,36 @@ export type Workspace = { dir: string; library: string; template: string; output
 const workspaces: string[] = [];
 let goldenPromise: Promise<string> | undefined;
 
-// Builds the fixture library (with generated WAVs, .asd files, mtimes, and Ableton Project Info) once per worker
-// instead of re-parsing 4 .als files and writing ~130 files in every test.
+// Builds the fixture library (with generated WAVs, .asd files, mtimes, and Ableton Project Info) inside `dir`.
+export async function prepareGoldenLibrary(dir: string): Promise<string> {
+  const library = join(dir, 'library');
+  await cp(FIXTURE_LIBRARY, library, { recursive: true });
+  for (const song of FIXTURE_SONGS) {
+    for (const { relativePath, lastModDate } of await clipFiles(join(library, song, 'MultiTrack.als'))) {
+      const wav = join(library, song, relativePath);
+      await mkdir(dirname(wav), { recursive: true });
+      await writeFile(wav, labelledWav(`${song}/${relativePath}`));
+      await writeFile(`${wav}.asd`, `Analysis of ${song}/${relativePath}`);
+      for (const file of [wav, `${wav}.asd`]) await utimes(file, lastModDate, lastModDate);
+    }
+    const projectInfo = join(library, song, PROJECT_INFO);
+    await mkdir(projectInfo);
+    for (const file of PROJECT_INFO_FILES) await writeFile(join(projectInfo, file), `${file} of ${song}`);
+  }
+  return library;
+}
+
+// Reuses the golden fixture library created once per Vitest run by test/global-setup.ts, falling back to a local copy
+// when a test runs outside Vitest globalSetup.
 function goldenLibrary(): Promise<string> {
+  const shared = process.env.SETLIST_GOLDEN_LIBRARY;
+  if (shared && existsSync(shared)) return Promise.resolve(shared);
   if (!goldenPromise) {
     goldenPromise = (async () => {
       await mkdir(join(REPO_ROOT, 'dist'), { recursive: true });
       const dir = await mkdtemp(join(REPO_ROOT, 'dist/set-builder-golden-'));
-      process.once('exit', () => rmSync(dir, { recursive: true, force: true }));
-      const library = join(dir, 'library');
-      await cp(FIXTURE_LIBRARY, library, { recursive: true });
-      for (const song of FIXTURE_SONGS) {
-        for (const { relativePath, lastModDate } of await clipFiles(join(library, song, 'MultiTrack.als'))) {
-          const wav = join(library, song, relativePath);
-          await mkdir(dirname(wav), { recursive: true });
-          await writeFile(wav, labelledWav(`${song}/${relativePath}`));
-          await writeFile(`${wav}.asd`, `Analysis of ${song}/${relativePath}`);
-          for (const file of [wav, `${wav}.asd`]) await utimes(file, lastModDate, lastModDate);
-        }
-        const projectInfo = join(library, song, PROJECT_INFO);
-        await mkdir(projectInfo);
-        for (const file of PROJECT_INFO_FILES) await writeFile(join(projectInfo, file), `${file} of ${song}`);
-      }
-      return library;
+      workspaces.push(dir);
+      return prepareGoldenLibrary(dir);
     })();
   }
   return goldenPromise;

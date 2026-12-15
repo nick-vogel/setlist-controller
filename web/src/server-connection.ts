@@ -54,8 +54,8 @@ const RETRY_DELAYS_MS = [250, 500, 1000, 1500];
 // apart.
 const CONNECT_TIMEOUT_MS = 1500;
 
-export function retryDelay(attempt: number): number {
-  return RETRY_DELAYS_MS[Math.min(attempt, RETRY_DELAYS_MS.length - 1)]!;
+export function retryDelay(attempt: number, delays: readonly number[] = RETRY_DELAYS_MS): number {
+  return delays[Math.min(attempt, delays.length - 1)]!;
 }
 
 export function connectToServer({
@@ -144,7 +144,7 @@ export function connectToServer({
       }
       socket = null;
       onStatus?.(false);
-      retry = setTimeout(open, retryDelaysMs[Math.min(attempt, retryDelaysMs.length - 1)]!);
+      retry = setTimeout(open, retryDelay(attempt, retryDelaysMs));
       attempt += 1;
     });
   };

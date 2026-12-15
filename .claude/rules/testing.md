@@ -17,5 +17,6 @@ before every merge (`docs/merge-rules.md`) without making a laptop chug.
 4. **Avoid per-test filesystem churn and real-time sleeps in the default suite.** Share read-only fixtures, inject
    clocks/timers instead of sleeping on wall-clock timeouts, and never copy `src/` to vary a config file.
 5. **Keep slow non-app checks out of the default `pnpm test` loop.** Hardware-contract simulations (`pnpm test:contract`),
-   skill trace checks (`pnpm test:skill`), and manual recording-script tests (`pnpm test:scripts`) run through their own
-   scripts instead of blocking every local test run.
+   skill trace checks (`pnpm test:skill`), and the install/recording script suites (`pnpm test:scripts`) run through
+   their own scripts (and in CI's parallel `extra` job) instead of blocking every local test run. Run `pnpm test:scripts`
+   locally on macOS whenever changing `scripts/install-*.sh` or `scripts/uninstall-*.sh`.

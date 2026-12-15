@@ -1,4 +1,4 @@
-import { existsSync } from 'node:fs';
+import { existsSync, realpathSync } from 'node:fs';
 import { stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -281,6 +281,8 @@ export type BuildSetCliOptions = {
   env?: NodeJS.ProcessEnv;
   lightsConfigPath?: string;
   stemMapPath?: string;
+  onStdout?: (line: string) => void;
+  onStderr?: (line: string) => void;
 };
 
 export type BuildSetCliResult = { code: number; stdout: string; stderr: string };
@@ -290,10 +292,12 @@ export async function runBuildSetCli(argv: string[], options: BuildSetCliOptions
   let stdout = '';
   let stderr = '';
   const out = (line: string) => {
-    stdout += `${line}\n`;
+    if (options.onStdout) options.onStdout(line);
+    else stdout += `${line}\n`;
   };
   const err = (line: string) => {
-    stderr += `${line}\n`;
+    if (options.onStderr) options.onStderr(line);
+    else stderr += `${line}\n`;
   };
   const env = options.env ?? process.env;
   const home = env.HOME || homedir();
@@ -1073,9 +1077,16 @@ function songPosition(flag: string, text: string, value: string, songs: number):
 
 }
 
-if (process.argv[1] !== undefined && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const result = await runBuildSetCli(process.argv.slice(2));
-  if (result.stdout) process.stdout.write(result.stdout);
-  if (result.stderr) process.stderr.write(result.stderr);
+function isDirectEntry(argv1: string | undefined): boolean {
+  if (argv1 === undefined) return false;
+  try {
+    return realpathSync(argv1) === realpathSync(fileURLToPath(import.meta.url));
+  } catch {
+    return resolve(argv1) === fileURLToPath(import.meta.url);
+  }
+}
+
+if (isDirectEntry(process.argv[1])) {
+  const result = await runBuildSetCli(process.argv.slice(2), { onStdout: console.log, onStderr: console.error });
   process.exitCode = result.code;
 }

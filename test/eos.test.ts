@@ -1010,7 +1010,7 @@ describe('a cue edited at the console while the lights are connected', () => {
     fake.emit('/eos/out/notify/cuelist/list/0/2', [{ int: 1 }, { int: 1 }]);
     fake.emit('/eos/out/notify/cue/2/list/0/2', [{ int: 2 }, { int: 4 }]);
     // Nothing tells when the lights have handled both, so the test gives them a moment on loopback.
-    await new Promise((resolve) => setTimeout(resolve, 30));
+    await new Promise((resolve) => setTimeout(resolve, 100));
 
     expect(counts(fake)).toBe(before);
   });
@@ -1179,7 +1179,7 @@ describe('the pre-service check on the lights', () => {
     fake.releaseReads();
     // Nothing tells when a check the lights never ask for would have run, so the test gives one a
     // moment on loopback.
-    await new Promise((resolve) => setTimeout(resolve, 30));
+    await new Promise((resolve) => setTimeout(resolve, 100));
     await producer.flush();
 
     expect(latest()?.connection).toBe('online');
@@ -1305,7 +1305,7 @@ describe('the lights online and offline', () => {
     const noAnswer = noAnswerAt(peer!.port);
     // The connect lands, the lights' ping reaches the peer, and the peer's packet reaches the lights.
     await vi.waitFor(() => expect(peer!.received()).toBeGreaterThan(0), { interval: 5 });
-    await new Promise((resolve) => setTimeout(resolve, 30));
+    await new Promise((resolve) => setTimeout(resolve, 100));
     await producer.flush();
     expect(everOnline()).toBe(false);
 
@@ -1321,7 +1321,7 @@ describe('the lights online and offline', () => {
     const packet = frame(encode('/eos/out/user', [{ int: 1 }]));
     const { producer, latest, everOnline } = await rawPeerRig((socket) => socket.write(packet.subarray(0, 2)));
     await vi.waitFor(() => expect(peer!.received()).toBeGreaterThan(0), { interval: 5 });
-    await new Promise((resolve) => setTimeout(resolve, 30));
+    await new Promise((resolve) => setTimeout(resolve, 100));
     await producer.flush();
     expect(everOnline()).toBe(false);
 
@@ -1397,7 +1397,7 @@ describe('the lights online and offline', () => {
     // connect leaves nothing to wait on, so the test gives each one a moment on loopback.
     for (let retry = 0; retry < 2; retry += 1) {
       clock.stall(RETRY_MS);
-      await new Promise((resolve) => setTimeout(resolve, 30));
+      await new Promise((resolve) => setTimeout(resolve, 100));
     }
     expect(latest()).toEqual(expect.objectContaining({ connection: 'offline', problems: [refused] }));
     expect(logs(refused)).toHaveLength(1);
@@ -2017,7 +2017,7 @@ describe('a cue Eos fires by itself on a follow time', () => {
     const before = fake.accepted();
     for (let retry = 0; retry < 2; retry += 1) {
       clock.stall(RETRY_MS);
-      await new Promise((resolve) => setTimeout(resolve, 30));
+      await new Promise((resolve) => setTimeout(resolve, 100));
     }
     expect(fake.accepted()).toBe(before);
     expect(latest()?.connection).toBe('offline');
@@ -2108,7 +2108,7 @@ describe("a fire by number that races the live cue's follow onto the same cue", 
       rig.clock.advance(t_ms - FIRST_RACING!.t_ms);
       rig.fake.follow('3');
     }
-    await new Promise((resolve) => setTimeout(resolve, 30));
+    await new Promise((resolve) => setTimeout(resolve, 100));
     await rig.shows(['Live cue 3: Goodness of God', ...SONG_LIST]);
     await neverPaused(rig, since);
   });
@@ -2130,7 +2130,7 @@ describe("a fire by number that races the live cue's follow onto the same cue", 
     await rig.shows(['Live cue 3: Goodness of God', ...SONG_LIST]);
     rig.clock.advance(RACING_GAP_MS);
     rig.fake.emit('/eos/out/event/cue/1/3/fire', ['Goodness of God']);
-    await new Promise((resolve) => setTimeout(resolve, 30));
+    await new Promise((resolve) => setTimeout(resolve, 100));
     await rig.shows(['Live cue 3: Goodness of God', ...SONG_LIST]);
     await neverPaused(rig, since);
   });
@@ -2139,7 +2139,7 @@ describe("a fire by number that races the live cue's follow onto the same cue", 
     const { rig, since } = await racedOntoChorus();
     rig.clock.advance(RACING_GAP_MS);
     rig.fake.follow('3');
-    await new Promise((resolve) => setTimeout(resolve, 30));
+    await new Promise((resolve) => setTimeout(resolve, 100));
     await neverPaused(rig, since);
     rig.clock.advance(RACING_GAP_MS);
     const paused = rig.next((snapshot) => rig.lights(snapshot)?.arm === 'paused');
@@ -2189,7 +2189,7 @@ describe("a fire by number that races the live cue's follow onto the same cue", 
     const { rig, since } = await racedOntoChorus();
     await rig.press({ kind: 'run-button', target: 'eos', button: 'go' });
     await rig.shows(['Live cue 3.5', ...SONG_LIST]);
-    await new Promise((resolve) => setTimeout(resolve, 30));
+    await new Promise((resolve) => setTimeout(resolve, 100));
     await neverPaused(rig, since);
 
     rig.fake.fireByHand('3');
@@ -2204,7 +2204,7 @@ describe("a fire by number that races the live cue's follow onto the same cue", 
     const since = rig.producer.received.length;
     rig.fake.follow('3');
     await rig.shows(['Live cue 3: Goodness of God', ...SONG_LIST]);
-    await new Promise((resolve) => setTimeout(resolve, 30));
+    await new Promise((resolve) => setTimeout(resolve, 100));
     await neverPaused(rig, since);
 
     rig.fake.fireByHand('3');
@@ -2304,7 +2304,7 @@ describe("the lights' own fire whose fire event a drop eats", () => {
     const accepted = fake.accepted();
     for (let retry = 0; retry < 2; retry += 1) {
       clock.stall(RETRY_MS);
-      await new Promise((resolve) => setTimeout(resolve, 30));
+      await new Promise((resolve) => setTimeout(resolve, 100));
     }
     expect(fake.accepted()).toBe(accepted);
     await fake.accept();
@@ -2761,7 +2761,7 @@ describe("the fire event that answers the lights' own Go and Back", () => {
     if (activeFirst) rig.fake.emit('/eos/out/active/cue/1/1', [0.0]);
     rig.fake.releaseFires();
     await vi.waitFor(() => expect(rig.latest()?.state).toEqual([expect.stringMatching(/^Live cue 1\b/)]), { timeout: 2000 });
-    await new Promise((resolve) => setTimeout(resolve, 30));
+    await new Promise((resolve) => setTimeout(resolve, 100));
     await neverPaused(rig, since);
   });
 
@@ -2783,10 +2783,10 @@ describe("the fire event that answers the lights' own Go and Back", () => {
     await vi.waitFor(() => expect(cueListMessages(rig.fake)).toHaveLength(sent + 1), { interval: 5 });
     rig.fake.emit('/eos/out/active/cue/1/3', [1.0]);
     rig.fake.emit(answer, ['']);
-    await new Promise((resolve) => setTimeout(resolve, 30));
+    await new Promise((resolve) => setTimeout(resolve, 100));
     rig.fake.emit('/eos/out/event/cue/1/3.5/fire', ['']);
     await vi.waitFor(() => expect(rig.latest()?.state).toEqual([expect.stringMatching(/^Live cue 3\.5\b/)]), { timeout: 2000 });
-    await new Promise((resolve) => setTimeout(resolve, 30));
+    await new Promise((resolve) => setTimeout(resolve, 100));
     await neverPaused(rig, since);
   });
 
@@ -2860,7 +2860,7 @@ describe("the fire event that answers the lights' own Go and Back", () => {
     await rig.press({ kind: 'run-button', target: 'eos', button: 'back' });
 
     await rig.shows([lands, ...listOf(show)]);
-    await new Promise((resolve) => setTimeout(resolve, 30));
+    await new Promise((resolve) => setTimeout(resolve, 100));
     await neverPaused(rig, since);
     rig.fake.fireByHand('6');
     await vi.waitFor(() => expect(rig.latest()).toEqual(expect.objectContaining({ arm: 'paused', pause: 'by-hand' })), { timeout: 2000 });
@@ -2879,7 +2879,7 @@ describe("the fire event that answers the lights' own Go and Back", () => {
     rig.fake.releaseNotifies();
     await rig.shows([lands, ...listOf(show)]);
 
-    await new Promise((resolve) => setTimeout(resolve, 30));
+    await new Promise((resolve) => setTimeout(resolve, 100));
     await neverPaused(rig, since);
     rig.fake.fireByHand('6');
     await vi.waitFor(() => expect(rig.latest()).toEqual(expect.objectContaining({ arm: 'paused', pause: 'by-hand' })), { timeout: 2000 });
@@ -2898,7 +2898,7 @@ describe("the fire event that answers the lights' own Go and Back", () => {
     await rig.press({ kind: 'run-button', target: 'eos', button: 'go' });
 
     await rig.shows(['Live cue 4', ...listOf(ADDED_3_7)]);
-    await new Promise((resolve) => setTimeout(resolve, 30));
+    await new Promise((resolve) => setTimeout(resolve, 100));
     await neverPaused(rig, since);
   });
 
@@ -2950,7 +2950,7 @@ describe("the fire event that answers the lights' own Go and Back", () => {
     await rig.shows([lands, ...listOf(MOVED_3_5)]);
     rig.fake.releaseNotifies();
 
-    await new Promise((resolve) => setTimeout(resolve, 30));
+    await new Promise((resolve) => setTimeout(resolve, 100));
     await neverPaused(rig, since);
   });
 
@@ -3003,7 +3003,7 @@ describe("the fire event that answers the lights' own Go and Back", () => {
     rig.fake.emit('/eos/out/active/cue/1/4', [1.0]);
     rig.fake.emit('/eos/out/event/cue/1/4/fire', ['']);
     await rig.shows(['Live cue 4', ...listOf(ADDED_3_7)]);
-    await new Promise((resolve) => setTimeout(resolve, 30));
+    await new Promise((resolve) => setTimeout(resolve, 100));
     await neverPaused(rig, since);
   });
 
@@ -3014,7 +3014,7 @@ describe("the fire event that answers the lights' own Go and Back", () => {
     await rig.shows(['Live cue 3: Goodness of God', ...listOf(ADDED_3_7)]);
     await rig.press({ kind: 'run-button', target: 'eos', button: 'go' });
     await rig.shows(['Live cue 4', ...listOf(ADDED_3_7)]);
-    await new Promise((resolve) => setTimeout(resolve, 30));
+    await new Promise((resolve) => setTimeout(resolve, 100));
     await neverPaused(rig, since);
     rig.fake.holdFires();
     const sent = cueListMessages(rig.fake).length;
@@ -3280,7 +3280,7 @@ describe('a cue linked to a cue in another list', () => {
     await pressGo(rig);
 
     await vi.waitFor(() => expect(rig.fake.received.at(-1)?.address).toBe('/eos/cues/1/fire'), { interval: 5 });
-    await new Promise((resolve) => setTimeout(resolve, 30));
+    await new Promise((resolve) => setTimeout(resolve, 100));
     await rig.shows([LIVE_4, ...RECORDED_LIST]);
     expect(rig.latest()?.listCurrent).toBe(4);
     await neverPaused(rig, since);
@@ -3361,7 +3361,7 @@ describe('a cue linked to a cue in another list', () => {
     rig.fake.releaseFires();
 
     await rig.shows(['Live cue 1: Goodness of God / Intro', ...RECORDED_LIST]);
-    await new Promise((resolve) => setTimeout(resolve, 30));
+    await new Promise((resolve) => setTimeout(resolve, 100));
     await neverPaused(rig, since);
   });
 
@@ -3444,7 +3444,7 @@ describe('a cue linked to a cue in another list', () => {
     rig.fake.releaseFires();
 
     await rig.shows(['Live cue 3.5', ...SONG_LIST]);
-    await new Promise((resolve) => setTimeout(resolve, 30));
+    await new Promise((resolve) => setTimeout(resolve, 100));
     await neverPaused(rig, since);
   });
 
@@ -3465,7 +3465,7 @@ describe('a cue linked to a cue in another list', () => {
 
     // The fake's Go is from cue 3, the cue it fired just before, so it fires cue 3.5.
     await rig.shows(['Live cue 3.5', ...SONG_LIST]);
-    await new Promise((resolve) => setTimeout(resolve, 30));
+    await new Promise((resolve) => setTimeout(resolve, 100));
     await neverPaused(rig, since);
   });
 
@@ -3479,7 +3479,7 @@ describe('a cue linked to a cue in another list', () => {
     await pressGo(rig);
     rig.fake.emit('/eos/out/event/cue/2/1/fire', ['Walk-in / Cue 1']);
     rig.fake.releaseFires();
-    await new Promise((resolve) => setTimeout(resolve, 30));
+    await new Promise((resolve) => setTimeout(resolve, 100));
     await rig.shows([LIVE_4, ...RECORDED_LIST]);
     await neverPaused(rig, since);
     rig.fake.holdReads();
@@ -3503,7 +3503,7 @@ describe('a cue linked to a cue in another list', () => {
     rig.fake.fireByHand('5');
 
     await rig.shows(['Live cue 5: Great Are You Lord / Count Off', ...RECORDED_LIST]);
-    await new Promise((resolve) => setTimeout(resolve, 30));
+    await new Promise((resolve) => setTimeout(resolve, 100));
     expect(rig.latest()).toEqual(expect.objectContaining({ arm: 'armed', pause: null }));
     rig.fake.releaseReads();
     await vi.waitFor(() => expect(rig.latest()).toEqual(expect.objectContaining({ arm: 'paused', pause: 'by-hand' })), { timeout: 2000 });
@@ -3578,7 +3578,7 @@ describe('a cue linked to a cue in another list', () => {
     await pressGo(rig);
 
     await rig.shows(['Live cue 1', ...SONG_LIST]);
-    await new Promise((resolve) => setTimeout(resolve, 30));
+    await new Promise((resolve) => setTimeout(resolve, 100));
     await neverPaused(rig, since);
   });
 

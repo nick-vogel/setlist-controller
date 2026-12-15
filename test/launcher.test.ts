@@ -136,8 +136,8 @@ describe('the launcher start', () => {
     expect(await r.recorded()).toEqual([`launchctl print ${SERVICE}`, `launchctl bootout ${SERVICE}`, `launchctl bootstrap gui/${UID} ${jobs.production}`, `open ${address}`]);
   });
 
-  // The bootout fails and the old job takes 120ms to unload, so the page answers 420ms after launch: past a
-  // 350ms wait from launch, inside a 350ms wait from the bootstrap.
+  // The bootout fails and the old job takes 450ms to unload, so the page answers 850ms after launch: well past a
+  // 500ms wait from launch (even with ~150ms Node startup), and well inside a 500ms wait from the bootstrap.
   it.concurrent('waits from the bootstrap on a restart, not from launch', async ({ onTestFinished }) => {
     const r = await fakeRig(onTestFinished, 'launcher');
     const jobs = (await jobFiles(r.home)).paths;
@@ -145,13 +145,13 @@ describe('the launcher start', () => {
     await writeFile(r.loaded, jobs.production);
     let late = false;
     const address = await page(onTestFinished, () => late && existsSync(r.loaded));
-    setTimeout(() => (late = true), 420);
+    setTimeout(() => (late = true), 850);
 
-    const result = await launcher(['start', '--connections', 'dev', '--address', address], { ...r.env, LAUNCHER_WAIT_MS: '350', LAUNCHER_UNLOAD_WAIT_MS: '500', FAKE_BOOTOUT_ERROR: 'Boot-out failed: 5: Input/output error', FAKE_UNLOAD_AFTER: '0.12' });
+    const result = await launcher(['start', '--connections', 'dev', '--address', address], { ...r.env, LAUNCHER_WAIT_MS: '500', LAUNCHER_UNLOAD_WAIT_MS: '1000', FAKE_BOOTOUT_ERROR: 'Boot-out failed: 5: Input/output error', FAKE_UNLOAD_AFTER: '0.45' });
 
     expect(result.stderr).toBe('');
     expect(result.code).toBe(0);
-    expect(result.seconds).toBeGreaterThanOrEqual(0.4);
+    expect(result.seconds).toBeGreaterThanOrEqual(0.8);
   });
 
   it('exits non-zero with what launchctl said, and leaves the server stopped, when the chosen job does not load after the bootout', async ({ onTestFinished }) => {
@@ -284,11 +284,11 @@ describe('the launcher start', () => {
     const lines = Array.from({ length: 30 }, (_, i) => `error line ${i + 1}`);
     await writeFile(log, `${lines.join('\n')}\n`);
 
-    const result = await launcher(['start', '--connections', 'production', '--address', address], r.env);
+    const result = await launcher(['start', '--connections', 'production', '--address', address], { ...r.env, LAUNCHER_WAIT_MS: '500' });
 
     expect(result.code).not.toBe(0);
-    expect(result.seconds).toBeGreaterThanOrEqual(0.35);
-    expect(result.seconds).toBeLessThan(1.5);
+    expect(result.seconds).toBeGreaterThanOrEqual(0.5);
+    expect(result.seconds).toBeLessThan(1.0);
     expect(result.stderr).toContain(address);
     expect(result.stderr).toContain(`The last lines of ${log}:\n${lines.slice(-10).join('\n')}\n`);
     expect((await r.recorded()).some((line) => line.startsWith('open'))).toBe(false);
