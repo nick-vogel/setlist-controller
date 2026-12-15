@@ -119,9 +119,9 @@
   ],
   "Good Plans": [
     { "section": "Verse 1", "occurrence": 1, "changes": [2.5, 4.5, 6.5] },
-    { "section": "Chorus", "occurrence": 1, "changes": [2.75, 4.75, 6.75] },
+    { "section": "Chorus", "occurrence": 1, "start": 0.5, "changes": [2.75, 4.75, 6.75] },
     { "section": "Verse 2", "occurrence": 1, "changes": [2.5, 4.5, 6.5] },
-    { "section": "Chorus", "occurrence": 2, "changes": [2.75, 4.75, 6.75] },
+    { "section": "Chorus", "occurrence": 2, "start": 0.5, "changes": [2.75, 4.75, 6.75] },
     { "section": "Chorus", "occurrence": 3, "changes": [2.75, 4.75, 6.75] },
     { "section": "Bridge", "occurrence": 1, "changes": [2.5, 4.5, 6.5] },
     { "section": "Bridge", "occurrence": 2, "changes": [2.5, 4.5, 6.5] },

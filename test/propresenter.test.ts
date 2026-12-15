@@ -6045,7 +6045,7 @@ describe('the slide timing file', () => {
   // A slide timing entry's start: slide 1 of its section goes up that many bars before the section's
   // start, less the lead, for a sung line that starts on a pickup.
   describe('the pickup start', () => {
-    it("names a start of 0, of 1, a start that is not a number, and one that passes Verse 1's last change as problems, in file order", async () => {
+    it("names a start of 0, a start of 1 with no lead, a start that is not a number, and one that passes Verse 1's last change as problems, in file order", async () => {
       pro = await startFakeProPresenter();
       pro.listNovember8();
       // Verse 1, from 0 to 32, shows its 2 slides on the even split, the second on bar 4, beat 16;
@@ -6066,11 +6066,39 @@ describe('the slide timing file', () => {
         fileCheck({
           notes: ['Ancient Gates: no group End, clears', 'Holy Forever: no group Outro, clears', 'Holy Forever: no group End, clears', 'Holy Forever: meter not read yet', UNNAMED_11, UNNAMED_12],
           problems: [
-            'Ancient Gates: slide timing Verse 3 1, start must be a negative number of bars',
+            'Ancient Gates: slide timing Verse 3 1, start must be a number of bars other than 0',
             "Ancient Gates: slide timing Verse 3 1, start -5 passes Verse 1's last change",
-            'Ancient Gates: slide timing Verse 3 1, start must be a negative number of bars',
-            'Ancient Gates: slide timing Verse 3 1, start must be a negative number of bars',
+            'Ancient Gates: slide timing Verse 3 1, start 1 holds slide 1 back past the lead, at most 0 bars',
+            'Ancient Gates: slide timing Verse 3 1, start must be a number of bars other than 0',
             'Holy Forever: slide timing Outro 1, no group Outro for its start',
+          ],
+        }),
+      );
+    });
+
+    it('takes a start above 0 up to the 2-beat lead, and names one past the lead and one not before slide 2 as problems', async () => {
+      pro = await startFakeProPresenter();
+      pro.listNovember8();
+      // Verse 3, from 32 to 64, shows 3 slides; half a bar is the 2-beat lead in 4/4.
+      const slideTiming = await timingFile({
+        'Ancient Gates': [
+          { section: 'Verse 3', start: 0.75 },
+          { section: 'Verse 3', changes: [0.25, 4], start: 0.5 },
+          { section: 'Verse 3', start: 0.5 },
+        ],
+      });
+      const started = await proRig({ cuePoints: TIMING_CHECKED, slideTiming, leadBeats: 'default' });
+      await started.row((row) => row.connection === 'online' && (row.pick?.options.length ?? 0) > 0 && beforePick(row));
+      started.producer.send({ kind: 'pick', target: 'propresenter', choice: NOVEMBER_8.id });
+
+      const shown = await started.row((row) => row.pick?.picked?.id === NOVEMBER_8.id && row.check.kind !== 'not-checked' && !beforePick(row));
+
+      expect(shown.check).toEqual(
+        fileCheck({
+          notes: ['Ancient Gates: no group End, clears', 'Holy Forever: no group Outro, clears', 'Holy Forever: no group End, clears', 'Holy Forever: meter not read yet', UNNAMED_11, UNNAMED_12],
+          problems: [
+            'Ancient Gates: slide timing Verse 3 1, start 0.75 holds slide 1 back past the lead, at most 0.5 bars',
+            'Ancient Gates: slide timing Verse 3 1, start 0.5 is not before slide 2, at 0.25 bars',
           ],
         }),
       );
@@ -6122,6 +6150,29 @@ describe('the slide timing file', () => {
       await clockTo(reported, 6 * BEAT_MS);
 
       expect(await triggers()).toEqual([trigger(ANCIENT_GATES, 7)]);
+    });
+
+    it("holds Verse 3's first slide back to its downbeat when its entry's start is half a bar, the 2-beat lead, and sends it once", async () => {
+      const slideTiming = await timingFile({ 'Ancient Gates': [{ section: 'Verse 3', start: 0.5 }] });
+      const { play, triggers, clockTo } = await timingRig(100, { slideTiming, leadBeats: 'default' });
+      await play(4, 104);
+      const reported = rig!.clock.now();
+
+      // Verse 3 starts on 112, 8 beats after the report at 104: half a bar after it less 2 beats is 112
+      // itself, so nothing goes on 110, where the lead alone would send it.
+      await clockTo(reported, 8 * BEAT_MS - 1);
+      expect(await triggers()).toEqual([]);
+      await clockTo(reported, 8 * BEAT_MS);
+      expect(await triggers()).toEqual([trigger(ANCIENT_GATES, 7)]);
+      await play(8.5, 112.5);
+      expect(await triggers()).toEqual([trigger(ANCIENT_GATES, 7)]);
+      // Verse 3's second slide, on the even split's bar 3, beat 124, goes on 122.
+      const downbeat = rig!.clock.now();
+      await clockTo(downbeat, 9.5 * BEAT_MS - 1);
+      expect(await triggers()).toEqual([trigger(ANCIENT_GATES, 7)]);
+      await clockTo(downbeat, 9.5 * BEAT_MS);
+
+      expect(await triggers()).toEqual([trigger(ANCIENT_GATES, 7), trigger(ANCIENT_GATES, 8)]);
     });
 
     it("sends Verse 3's first slide 2 beats before its downbeat when its entry's start passes Chorus 1's last change", async () => {
