@@ -6267,10 +6267,30 @@ describe('the slide timing file', () => {
       expect(await triggers()).toEqual([...once, trigger(ANCIENT_GATES, 7), trigger(ANCIENT_GATES, 8)]);
     });
 
+    it("keeps a 1-beat Turnaround's clear before Verse 2's held-back first slide, which goes right after it", async () => {
+      const cuePoints: CuePoint[] = [
+        { name: '1 - Intro (Ancient Gates)', time: 0 },
+        { name: '1 - Verse 1', time: 16 },
+        { name: '1 - Turnaround', time: 24 },
+        { name: '1 - Verse 2', time: 25 },
+        { name: '1 - End', time: 57 },
+      ];
+      // A quarter bar holds Verse 2's slide 1 to 26, due on 24, the Turnaround's downbeat: with no start
+      // it would be due on 23 and keep the clear, so held back later it keeps it too.
+      const slideTiming = await timingFile({ 'Ancient Gates': [{ section: 'Verse 2', start: 0.25 }] });
+      const { play, sent, clockTo } = await timingRig(12, { cuePoints, slideTiming, leadBeats: 'default' });
+      await play(4, 16);
+      await clockTo(rig!.clock.now(), 8 * BEAT_MS);
+      expect(await sent()).toEqual([trigger(ANCIENT_GATES, 1), trigger(ANCIENT_GATES, 2)]);
+      await play(8.5, 24.5);
+
+      expect(await sent()).toEqual([trigger(ANCIENT_GATES, 1), trigger(ANCIENT_GATES, 2), CLEAR, trigger(ANCIENT_GATES, 3)]);
+    });
+
     it("sends Verse 3's held-back first slide at once, unmeasured, on a start mid-section before its beat", async () => {
       const path = join(await newFolder(), 'cue-lateness.log');
       const slideTiming = await timingFile({ 'Ancient Gates': [{ section: 'Verse 3', start: 0.5 }] });
-      const { next, triggers } = await timingRig(100, { slideTiming, leadBeats: 'default', latenessLog: { path } });
+      const { next, play, triggers } = await timingRig(100, { slideTiming, leadBeats: 'default', latenessLog: { path } });
       const stopped = next((snapshot) => !snapshot.playing);
       rig!.live.setPlaying(false);
       await stopped;
@@ -6282,10 +6302,58 @@ describe('the slide timing file', () => {
       rig!.live.setPlaying(true);
       await started;
       await vi.waitFor(async () => expect(await triggers()).toEqual([trigger(ANCIENT_GATES, 7)]));
+      // Playing on across slide 1's beat, 114, sends nothing again.
+      await play(2, 115);
+      expect(await triggers()).toEqual([trigger(ANCIENT_GATES, 7)]);
       await rig!.close();
       rig = undefined;
 
       expect((await latenessLines(path)).map(({ slide, lateMs, unmeasured }) => ({ slide, lateMs, unmeasured }))).toEqual([{ slide: 7, lateMs: null, unmeasured: 'not-played-across' }]);
+    });
+
+    it("logs Verse 3's held-back first slide against its own beat less the lead when Live first reports Verse 3 past that beat", async () => {
+      const path = join(await newFolder(), 'cue-lateness.log');
+      // An eighth of a bar holds slide 1 to 112.5, due on 110.5.
+      const slideTiming = await timingFile({ 'Ancient Gates': [{ section: 'Verse 3', start: 0.125 }] });
+      const { play, triggers } = await timingRig(100, { slideTiming, leadBeats: 'default', latenessLog: { path } });
+      await play(4, 104);
+      await play(8.75, 112.75);
+      expect(await triggers()).toEqual([trigger(ANCIENT_GATES, 7)]);
+      await rig!.close();
+      rig = undefined;
+
+      // Reported on 112.75, 2.25 beats after 110.5.
+      expect((await latenessLines(path)).map(({ slide, lateMs }) => ({ slide, lateMs }))).toEqual([{ slide: 7, lateMs: 1125 }]);
+    });
+
+    it("logs the wrap of a brace set by hand from Verse 3's start into Verse 4 against the brace's end less the lead, with no held-back shift", async () => {
+      const path = join(await newFolder(), 'cue-lateness.log');
+      // Verse 3, 8 beats from 112, shows slides 7 to 9 on beats 112 (held to 114), 115 and 117; Verse 4
+      // from 120 shows slide 10.
+      const cuePoints: CuePoint[] = [...SLIDES_CUE_POINTS.slice(0, 5), { name: '1 - Verse 4', time: 120 }, { name: '1 - End', time: 152 }];
+      const slideTiming = await timingFile({ 'Ancient Gates': [{ section: 'Verse 3', start: 0.5 }] });
+      const { next, play, triggers, clockTo } = await timingRig(100, { cuePoints, slideTiming, leadBeats: 'default', latenessLog: { path } });
+      await play(4, 104);
+      await clockTo(rig!.clock.now(), 8 * BEAT_MS);
+      await play(8.5, 112.5);
+      // A brace from 112 to 124, into Verse 4, so its wrap is no loop on Verse 3 itself, and slide 1 goes
+      // the lead before 124, on 122.
+      const on = next((snapshot) => snapshot.loop !== null);
+      rig!.live.setLoop({ on: true, start: 112, length: 12 });
+      await on;
+      await play(3, 115.5);
+      await play(2, 117.5);
+      await play(3, 120.5);
+      // To half a beat before the send on 122, then across the wrap to a quarter beat past it, with the
+      // server's clock still short of the send.
+      await play(1, 121.5);
+      await play(2.75, 112.25);
+      expect((await triggers()).slice(-2)).toEqual([trigger(ANCIENT_GATES, 10), trigger(ANCIENT_GATES, 7)]);
+      await rig!.close();
+      rig = undefined;
+
+      // The wrap on 124 was due on 122, 2.25 beats before the report.
+      expect((await latenessLines(path)).at(-1)).toMatchObject({ cause: 'loop', slide: 7, lateMs: 1125 });
     });
 
     it("sends Verse 3's first slide 2 beats before its downbeat when its entry's start passes Chorus 1's last change", async () => {

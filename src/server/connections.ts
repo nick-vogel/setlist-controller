@@ -296,8 +296,8 @@ type Disabled = Extract<ConfiguredTarget, { kind: 'disabled' }>;
 // section.
 type Change = { cue: Cue; beat: number; wrap?: true; crosses?: number; downbeat?: number; passes?: number };
 
-// The beat from which the change is the slide for the playhead's place: its downbeat, for a pickup,
-// and its beat otherwise.
+// The beat from which the change is the slide for the playhead's place: its downbeat, for a slide 1 on
+// a pickup or held back, and its beat otherwise.
 const untilBeat = (change: Change) => change.downbeat ?? change.beat;
 
 // The section's plan as the screen follows it inside the section: a slide 1 held back past the
@@ -564,16 +564,23 @@ export function startConnections({
   // beat less the lead, in clock time at Live's tempo.
   const lessLead = (entry: Entry, due: number | null) => (due === null ? due : due - (leadOf(entry) * 60_000) / tempo());
   // The due time of the slide a section's cue played into goes with, from its downbeat's: for slide 1
-  // on a pickup, the pickup's, that many beats earlier at Live's tempo. For a slide 1 held back, whose
-  // beat the playhead has not reached, played into or on a loop's wrap, that many beats later.
+  // on a pickup, the pickup's, that many beats earlier at Live's tempo, and for a slide 1 held back,
+  // that many beats later. On a loop's wrap, by as many beats as the wrap moves off the brace's end
+  // (wrapOf): a held-back slide 1 on the section's own loop, and none for a brace set by hand.
   const pickupDue = (entry: Entry, given: Cue, start: number | null, due: number | null) => {
-    if (due === null || (given.cause !== 'played-into' && given.cause !== 'loop') || given.section === 'end' || start === null) return due;
+    if (due === null || given.section === 'end' || start === null) return due;
+    const beats = (count: number) => (count * 60_000) / tempo();
+    if (given.cause === 'loop') {
+      const brace = loop();
+      const wrap = brace && wrapOf(entry, brace);
+      return wrap?.downbeat !== undefined && wrap.beat > wrap.downbeat + EPSILON ? due + beats(wrap.beat - wrap.downbeat) : due;
+    }
+    if (given.cause !== 'played-into') return due;
     const plan = planOf(entry, given);
     const at = position();
     const offset = at === null ? 0 : Math.max(0, at - start);
     const shown = plan.findLast(({ beat }) => beat <= offset + EPSILON) ?? plan[0];
-    const held = shown !== undefined && shown.beat > offset + EPSILON;
-    return shown && ((given.cause === 'played-into' && shown.beat < -EPSILON) || held) ? due + (shown.beat * 60_000) / tempo() : due;
+    return shown && (shown.beat < -EPSILON || (shown === plan[0] && shown.beat > EPSILON)) ? due + beats(shown.beat) : due;
   };
   // Whether the slide on that beat went early, or one after it did, as the target's last change sent
   // early: the screen has moved on to it, so the playhead playing across the beat sends nothing.
@@ -708,11 +715,11 @@ export function startConnections({
     beat: start + beat,
     ...(beat < -EPSILON || (first && beat > EPSILON) ? { downbeat: start } : {}),
   });
-  // The slide 1 of the section that plays next (playsAfter), on a pickup or held back, that comes due,
-  // its beat less the lead, at or before the downbeat of the section at that index, which clears, as passing it;
+  // The slide 1 of the section that plays next (playsAfter), on a pickup that comes due, its beat less
+  // the lead, at or before the downbeat of the section at that index, which clears, as passing it;
   // else null. The clearing section plays from `start`, its own start in the file unless the look
   // ahead reached it by a skip or a planned jump, and the next one from its end. For the song's last
-  // section played, the crossing's first slide passes it the same way, when it carries a downbeat and
+  // section played, the crossing's first slide passes it the same way, when it is on a pickup and
   // passes no clear of its own, and the song has no End or its End falls inside the crossing's lead,
   // so an End that shows outside that lead keeps its own slide.
   const passingClear = (entry: Entry, song: Song, index: number, start = song.sections[index]?.time): Change | null => {
@@ -721,14 +728,16 @@ export function startConnections({
     const after = playsAfter(song.number, index);
     if (after === 'end') {
       const across = crossing(entry, song);
-      if (!across || across.downbeat === undefined || across.passes !== undefined || across.beat - leadOf(entry) > start + EPSILON) return null;
+      // A held-back slide 1 carries a downbeat too, but only a pickup passes a clear: one held back
+      // comes due no earlier than it would with no start, which keeps the clear.
+      if (!across || across.downbeat === undefined || across.beat >= across.downbeat - EPSILON || across.passes !== undefined || across.beat - leadOf(entry) > start + EPSILON) return null;
       return song.end === null || endInsideLead(entry, song, across) ? { ...across, passes: start } : null;
     }
     const section = song.sections[after];
     const cue = cueFor(song, after, 'played-into');
     const first = cue && planOf(entry, cue)[0];
     const from = start + (clearing.end ?? clearing.time) - clearing.time;
-    if (!section || !cue || !first || Math.abs(first.beat) <= EPSILON || from + first.beat - leadOf(entry) > start + EPSILON) return null;
+    if (!section || !cue || !first || first.beat >= -EPSILON || from + first.beat - leadOf(entry) > start + EPSILON) return null;
     return { ...slideIn(cue, from, first, true), passes: start };
   };
   // Whether the song plays on into the next song: always for a song with no End, which never stops
