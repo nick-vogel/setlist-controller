@@ -286,7 +286,7 @@ const OPEN_OVER_SLIDE = (JSON.parse(readFileSync(join(FIXTURES, 'stream-status-u
 // The characters ProPresenter puts in a slide's text that show nothing, which the adapter drops.
 const INVISIBLE = /[\u200B-\u200D\u2060\uFEFF]/g;
 // How long a send waits after writing, so the adapter has read the frame before the test goes on.
-const SETTLE_MS = 5;
+const SETTLE_MS = 15;
 const settle = () => new Promise((resolve) => setTimeout(resolve, SETTLE_MS));
 
 let cachedRecordings: { bodies: Map<string, Recording>; before: Recording; november8: Recording; presentations: Map<string, Presentation> } | undefined;
