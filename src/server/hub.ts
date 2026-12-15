@@ -90,6 +90,7 @@ export function startHub(
   onCommand: (command: Command) => void,
   onConnectionCommand: (command: ConnectionCommand) => void,
   clock: Clock = realClock,
+  heartbeatMs = HEARTBEAT_MS,
 ): Hub {
   const sockets = new WebSocketServer({ server });
   const roleOf = roleFor(secrets);
@@ -273,7 +274,7 @@ export function startHub(
   // ws forwards the HTTP server's errors here, and an error with no listener throws. The HTTP
   // server's owner handles them, such as a port that is taken.
   sockets.on('error', () => {});
-  const stopHeartbeat = realClock.every(HEARTBEAT_MS, () => {
+  const stopHeartbeat = realClock.every(heartbeatMs, () => {
     for (const [socket, state] of clients) {
       if (socket.readyState !== WebSocket.OPEN || state.inFlight) continue;
       send(socket, state, HEARTBEAT);

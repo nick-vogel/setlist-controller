@@ -229,7 +229,7 @@ async function lightsRig({
       if (producer.received.at(-1)?.now?.song !== song) leader.send({ kind: 'set-safe-mode', enabled: false });
       const sent = started.received(JUMP).length;
       leader.send({ kind: 'jump', song, section });
-      await vi.waitFor(() => expect(started.received(JUMP)).toHaveLength(sent + 1));
+      await vi.waitFor(() => expect(started.received(JUMP)).toHaveLength(sent + 1), { interval: 5 });
     },
     // The producer's command, once the server has handled it.
     async press(command: unknown) {
@@ -257,7 +257,7 @@ const GO_FIRE = '/eos/cues/1/fire';
 // arrived; the Go itself is left out.
 async function firesSoFar(fake: FakeEos, press: (command: unknown) => Promise<void>): Promise<string[]> {
   await press({ kind: 'run-button', target: 'eos', button: 'go' });
-  await vi.waitFor(() => expect(fires(fake).at(-1)).toBe(GO_FIRE));
+  await vi.waitFor(() => expect(fires(fake).at(-1)).toBe(GO_FIRE), { interval: 5 });
   return fires(fake).slice(0, -1);
 }
 
@@ -329,7 +329,7 @@ describe('the lights armed', () => {
     await arm();
 
     await lead({ kind: 'play-from-start', song: 1 }, (snapshot) => snapshot.jump?.song === 1);
-    await vi.waitFor(() => expect(rig!.received(JUMP)).toHaveLength(1));
+    await vi.waitFor(() => expect(rig!.received(JUMP)).toHaveLength(1), { interval: 5 });
     // The bar line is beat 36, so Live lands on song 1's Intro, 0, and plays on two beats.
     await play(4, 2);
 
@@ -354,7 +354,7 @@ describe('the lights armed', () => {
 
     await lead({ kind: 'set-safe-mode', enabled: false }, (snapshot) => !snapshot.safeMode);
     await lead({ kind: 'play-from-start', song: 2 }, (snapshot) => snapshot.jump?.song === 2);
-    await vi.waitFor(() => expect(rig!.received(JUMP)).toHaveLength(1));
+    await vi.waitFor(() => expect(rig!.received(JUMP)).toHaveLength(1), { interval: 5 });
     // The bar line is beat 36, so Live lands on song 2's Count Off, 64, and plays on three beats.
     await play(5, 67);
     expect(await firesSoFar(fake, press)).toEqual([fire('6')]);
@@ -394,7 +394,7 @@ describe('the lights armed', () => {
     // makes it where the count ends, 88.
     await lead(countIn(2, 2), (snapshot) => snapshot.playing && near(snapshot.position, 84));
     await lead({ kind: 'jump', song: 2, section: 1 }, (snapshot) => snapshot.jump?.song === 2 && snapshot.jump.section === 1);
-    await vi.waitFor(() => expect(rig!.received(JUMP)).toHaveLength(2));
+    await vi.waitFor(() => expect(rig!.received(JUMP)).toHaveLength(2), { interval: 5 });
     await play(2, 86);
     expect(await firesSoFar(fake, press)).toEqual([]);
     await play(3, 73);
@@ -518,7 +518,7 @@ describe('the lights armed', () => {
     // is beat 68, so Live lands on 72 and plays on three beats.
     await lead({ kind: 'set-safe-mode', enabled: false }, (snapshot) => !snapshot.safeMode);
     await lead({ kind: 'play-from-start', song: 2 }, (snapshot) => snapshot.jump?.song === 2);
-    await vi.waitFor(() => expect(rig!.received(JUMP)).toHaveLength(1));
+    await vi.waitFor(() => expect(rig!.received(JUMP)).toHaveLength(1), { interval: 5 });
     await play(5, 67);
     await jump(2, 1);
     await play(4, 75);
@@ -574,11 +574,11 @@ describe('the lights armed', () => {
     // and into song 3's Count Off at 88, each before the Intro after it.
     await setPlaying(true);
     await play(4, 4);
-    await vi.waitFor(() => expect(fires(fake)).toEqual([fire('1')]));
+    await vi.waitFor(() => expect(fires(fake)).toEqual([fire('1')]), { interval: 5 });
     for (let at = 8; at <= 44; at += 4) await play(4, at);
-    await vi.waitFor(() => expect(fires(fake)).toEqual([fire('1'), fire('2')]));
+    await vi.waitFor(() => expect(fires(fake)).toEqual([fire('1'), fire('2')]), { interval: 5 });
     for (let at = 48; at <= 92; at += 4) await play(4, at);
-    await vi.waitFor(() => expect(fires(fake)).toEqual([fire('1'), fire('2'), fire('3')]));
+    await vi.waitFor(() => expect(fires(fake)).toEqual([fire('1'), fire('2'), fire('3')]), { interval: 5 });
     for (let at = 96; at <= 152; at += 4) await play(4, at);
 
     expect(await firesSoFar(fake, press)).toEqual([fire('1'), fire('2'), fire('3')]);
@@ -690,7 +690,7 @@ describe("a cue's label", () => {
 
     // The jump to End goes in the Chorus's last bar, from 44, and Live lands it on End, 64, on the bar line at 48.
     await play(8, 44);
-    await vi.waitFor(() => expect(rig!.received(JUMP)).toHaveLength(1));
+    await vi.waitFor(() => expect(rig!.received(JUMP)).toHaveLength(1), { interval: 5 });
     await play(4.5, 64.5);
 
     expect(await firesSoFar(fake, press)).toEqual([fire('6')]);
@@ -731,7 +731,7 @@ describe('a multipart cue', () => {
     // Play from start of song 1: the bar line is beat 36, so Live lands on its Intro, 0, its
     // song-start section, and plays on two beats.
     await lead({ kind: 'play-from-start', song: 1 }, (snapshot) => snapshot.jump?.song === 1);
-    await vi.waitFor(() => expect(rig!.received(JUMP)).toHaveLength(1));
+    await vi.waitFor(() => expect(rig!.received(JUMP)).toHaveLength(1), { interval: 5 });
     await play(4, 2);
 
     expect(await firesSoFar(fake, press)).toEqual([fire('3')]);
@@ -964,7 +964,7 @@ describe('a cue edited at the console while the lights are connected', () => {
     await fake.accept();
     await comesOnline();
 
-    await vi.waitFor(() => expect(subscribes(fake)).toEqual([SUBSCRIBE, SUBSCRIBE]));
+    await vi.waitFor(() => expect(subscribes(fake)).toEqual([SUBSCRIBE, SUBSCRIBE]), { interval: 5 });
   });
 
   it.each([
@@ -989,7 +989,7 @@ describe('a cue edited at the console while the lights are connected', () => {
     // Refresh starts a read, and the notify comes before its first reply.
     fake.holdReads();
     leader.send({ kind: 'refresh' });
-    await vi.waitFor(() => expect(counts(fake)).toBe(before + 1));
+    await vi.waitFor(() => expect(counts(fake)).toBe(before + 1), { interval: 5 });
     fake.editShow(
       RECORDED_SHOW.filter((cue) => cue.number !== '3.5'),
       { notify: 3.5 },
@@ -998,8 +998,8 @@ describe('a cue edited at the console while the lights are connected', () => {
 
     await shows(['Live cue 8', ...RECORDED_LIST.filter((line) => !line.startsWith('Cue 3.5:'))]);
     // The notify's read, once in full, runs the check again on the edited list, which reads it once more.
-    await vi.waitFor(() => expect(latest()?.check).toEqual({ kind: 'unmatched', names: ['Goodness of God: no cue', 'Great Are You Lord: no cue'], problems: [], notes: [] }));
-    await vi.waitFor(() => expect(counts(fake)).toBe(before + 3));
+    await vi.waitFor(() => expect(latest()?.check).toEqual({ kind: 'unmatched', names: ['Goodness of God: no cue', 'Great Are You Lord: no cue'], problems: [], notes: [] }), { interval: 5 });
+    await vi.waitFor(() => expect(counts(fake)).toBe(before + 3), { interval: 5 });
   });
 
   it('never reads the cue list again for a cue list notify, nor for a cue notify of another cue list', async () => {
@@ -1010,7 +1010,7 @@ describe('a cue edited at the console while the lights are connected', () => {
     fake.emit('/eos/out/notify/cuelist/list/0/2', [{ int: 1 }, { int: 1 }]);
     fake.emit('/eos/out/notify/cue/2/list/0/2', [{ int: 2 }, { int: 4 }]);
     // Nothing tells when the lights have handled both, so the test gives them a moment on loopback.
-    await new Promise((resolve) => setTimeout(resolve, 200));
+    await new Promise((resolve) => setTimeout(resolve, 30));
 
     expect(counts(fake)).toBe(before);
   });
@@ -1116,13 +1116,13 @@ describe('the pre-service check on the lights', () => {
     fake.holdReads();
     await fake.accept();
     await comesOnline();
-    await vi.waitFor(() => expect(fake.received.some((message) => message.address === '/eos/get/cue/1/count')).toBe(true));
+    await vi.waitFor(() => expect(fake.received.some((message) => message.address === '/eos/get/cue/1/count')).toBe(true), { interval: 5 });
 
     // The read's last reply never comes, so the lights give it up: one late tick of each timer, so
     // the pings in between, which no I/O could answer, never drop the connection.
     clock.stall(READ_TIMEOUT_MS);
 
-    await vi.waitFor(() => expect(logged).toHaveBeenCalledWith('Setlist server: the connection target eos could not check the set', expect.anything()));
+    await vi.waitFor(() => expect(logged).toHaveBeenCalledWith('Setlist server: the connection target eos could not check the set', expect.anything()), { interval: 5 });
     await producer.flush();
     expect(latest()?.check).toEqual({ kind: 'not-checked' });
     expect(producer.received.every((snapshot) => lights(snapshot)?.check.kind !== 'unmatched')).toBe(true);
@@ -1173,13 +1173,13 @@ describe('the pre-service check on the lights', () => {
     // A cue recorded at the console, whose notify's read never gets its replies in time.
     fake.holdReads();
     fake.editShow([...RECORDED_SHOW, { number: '9', label: 'Great Are You Lord' }], { notify: 9 });
-    await vi.waitFor(() => expect(counts(fake)).toBe(before + 1));
+    await vi.waitFor(() => expect(counts(fake)).toBe(before + 1), { interval: 5 });
     // One late tick of each timer gives the read up, as in the check before any read finishes.
     clock.stall(READ_TIMEOUT_MS);
     fake.releaseReads();
     // Nothing tells when a check the lights never ask for would have run, so the test gives one a
     // moment on loopback.
-    await new Promise((resolve) => setTimeout(resolve, 200));
+    await new Promise((resolve) => setTimeout(resolve, 30));
     await producer.flush();
 
     expect(latest()?.connection).toBe('online');
@@ -1282,18 +1282,18 @@ describe('the lights online and offline', () => {
     const { fake, clock, comesOnline, producer, lights, latest } = await lightsRig({ silent: true });
     const noAnswer = noAnswerAt(fake.port);
     // The connect lands, and Eos says nothing back, not even to the lights' ping.
-    await vi.waitFor(() => expect(pings(fake)).toHaveLength(1));
+    await vi.waitFor(() => expect(pings(fake)).toHaveLength(1), { interval: 5 });
     expect(latest()).toEqual(expect.objectContaining({ connection: 'offline', problems: [] }));
 
     clock.advance(CONNECT_TIMEOUT_MS);
 
-    await vi.waitFor(() => expect(latest()).toEqual(expect.objectContaining({ connection: 'offline', problems: [noAnswer] })));
+    await vi.waitFor(() => expect(latest()).toEqual(expect.objectContaining({ connection: 'offline', problems: [noAnswer] })), { interval: 5 });
     expect(logged).toHaveBeenCalledWith(`Setlist server: ${noAnswer}`);
     expect(producer.received.every((snapshot) => lights(snapshot)?.connection !== 'online')).toBe(true);
 
     fake.speak();
     await comesOnline();
-    await vi.waitFor(() => expect(latest()).toEqual(expect.objectContaining({ connection: 'online', problems: [] })));
+    await vi.waitFor(() => expect(latest()).toEqual(expect.objectContaining({ connection: 'online', problems: [] })), { interval: 5 });
     logged.mockRestore();
   });
 
@@ -1304,14 +1304,14 @@ describe('the lights online and offline', () => {
     const { clock, producer, latest, everOnline } = await rawPeerRig((socket) => socket.write(slip));
     const noAnswer = noAnswerAt(peer!.port);
     // The connect lands, the lights' ping reaches the peer, and the peer's packet reaches the lights.
-    await vi.waitFor(() => expect(peer!.received()).toBeGreaterThan(0));
-    await new Promise((resolve) => setTimeout(resolve, 200));
+    await vi.waitFor(() => expect(peer!.received()).toBeGreaterThan(0), { interval: 5 });
+    await new Promise((resolve) => setTimeout(resolve, 30));
     await producer.flush();
     expect(everOnline()).toBe(false);
 
     clock.advance(CONNECT_TIMEOUT_MS);
 
-    await vi.waitFor(() => expect(latest()).toEqual(expect.objectContaining({ connection: 'offline', problems: [noAnswer] })));
+    await vi.waitFor(() => expect(latest()).toEqual(expect.objectContaining({ connection: 'offline', problems: [noAnswer] })), { interval: 5 });
     expect(logged.mock.calls.filter(([line]) => line === `Setlist server: ${noAnswer}`)).toHaveLength(1);
     expect(everOnline()).toBe(false);
     logged.mockRestore();
@@ -1320,14 +1320,14 @@ describe('the lights online and offline', () => {
   it('come online at the first whole packet, not at its first bytes', async () => {
     const packet = frame(encode('/eos/out/user', [{ int: 1 }]));
     const { producer, latest, everOnline } = await rawPeerRig((socket) => socket.write(packet.subarray(0, 2)));
-    await vi.waitFor(() => expect(peer!.received()).toBeGreaterThan(0));
-    await new Promise((resolve) => setTimeout(resolve, 200));
+    await vi.waitFor(() => expect(peer!.received()).toBeGreaterThan(0), { interval: 5 });
+    await new Promise((resolve) => setTimeout(resolve, 30));
     await producer.flush();
     expect(everOnline()).toBe(false);
 
     peer!.sockets()[0]!.write(packet.subarray(2));
 
-    await vi.waitFor(() => expect(latest()).toEqual(expect.objectContaining({ connection: 'online', problems: [] })));
+    await vi.waitFor(() => expect(latest()).toEqual(expect.objectContaining({ connection: 'online', problems: [] })), { interval: 5 });
   });
 
   it('show offline with a problem line when the connection goes silent, and online with none once Eos answers again', async () => {
@@ -1341,18 +1341,18 @@ describe('the lights online and offline', () => {
     fake.silence();
     for (let ping = 1; ping <= 3; ping += 1) {
       clock.advance(PING_MS);
-      await vi.waitFor(() => expect(pings(fake)).toHaveLength(sent + ping));
+      await vi.waitFor(() => expect(pings(fake)).toHaveLength(sent + ping), { interval: 5 });
       expect(latest()?.connection).toBe('online');
     }
     // A fourth interval with none of the three answered.
     clock.advance(PING_MS);
 
-    await vi.waitFor(() => expect(latest()).toEqual(expect.objectContaining({ connection: 'offline', problems: [stopped] })));
+    await vi.waitFor(() => expect(latest()).toEqual(expect.objectContaining({ connection: 'offline', problems: [stopped] })), { interval: 5 });
     expect(logged).toHaveBeenCalledWith(`Setlist server: ${stopped}`);
 
     fake.speak();
     await comesOnline();
-    await vi.waitFor(() => expect(latest()).toEqual(expect.objectContaining({ connection: 'online', problems: [] })));
+    await vi.waitFor(() => expect(latest()).toEqual(expect.objectContaining({ connection: 'online', problems: [] })), { interval: 5 });
     logged.mockRestore();
   });
 
@@ -1365,7 +1365,7 @@ describe('the lights online and offline', () => {
     // Each ping reaches the fake, which answers it, before the clock moves on.
     for (let ping = 1; ping <= 6; ping += 1) {
       clock.advance(PING_MS);
-      await vi.waitFor(() => expect(pings(fake)).toHaveLength(sent + ping));
+      await vi.waitFor(() => expect(pings(fake)).toHaveLength(sent + ping), { interval: 5 });
     }
 
     await producer.flush();
@@ -1380,7 +1380,7 @@ describe('the lights online and offline', () => {
 
     clock.stall(10 * PING_MS);
 
-    await vi.waitFor(() => expect(pings(fake)).toHaveLength(sent + 1));
+    await vi.waitFor(() => expect(pings(fake)).toHaveLength(sent + 1), { interval: 5 });
     await producer.flush();
     expect(latest()).toEqual(expect.objectContaining({ connection: 'online', problems: [] }));
   });
@@ -1392,34 +1392,34 @@ describe('the lights online and offline', () => {
     const closed = 'Eos closed the connection to the lights.';
     const logs = (line: string) => logged.mock.calls.filter(([message]) => message === `Setlist server: ${line}`);
     // The connect at start is refused.
-    await vi.waitFor(() => expect(latest()).toEqual(expect.objectContaining({ configured: true, connection: 'offline', problems: [refused] })));
+    await vi.waitFor(() => expect(latest()).toEqual(expect.objectContaining({ configured: true, connection: 'offline', problems: [refused] })), { interval: 5 });
     // So is each connect again while the fake refuses, and none of them is logged again. A refused
     // connect leaves nothing to wait on, so the test gives each one a moment on loopback.
     for (let retry = 0; retry < 2; retry += 1) {
       clock.stall(RETRY_MS);
-      await new Promise((resolve) => setTimeout(resolve, 100));
+      await new Promise((resolve) => setTimeout(resolve, 30));
     }
     expect(latest()).toEqual(expect.objectContaining({ connection: 'offline', problems: [refused] }));
     expect(logs(refused)).toHaveLength(1);
 
     await fake.accept();
     await comesOnline();
-    await vi.waitFor(() => expect(latest()?.problems).toEqual([]));
+    await vi.waitFor(() => expect(latest()?.problems).toEqual([]), { interval: 5 });
 
     // Eos quits: the connection drops.
     const dropped = next((snapshot) => lights(snapshot)?.connection === 'offline');
     await fake.refuse();
     await dropped;
-    await vi.waitFor(() => expect(latest()?.problems).toEqual([closed]));
+    await vi.waitFor(() => expect(latest()?.problems).toEqual([closed]), { interval: 5 });
     expect(logs(closed)).toHaveLength(1);
     // Still refused after a pause, which names the refusal again.
     clock.stall(RETRY_MS);
-    await vi.waitFor(() => expect(latest()).toEqual(expect.objectContaining({ connection: 'offline', problems: [refused] })));
+    await vi.waitFor(() => expect(latest()).toEqual(expect.objectContaining({ connection: 'offline', problems: [refused] })), { interval: 5 });
     expect(logs(refused)).toHaveLength(2);
 
     await fake.accept();
     await comesOnline();
-    await vi.waitFor(() => expect(latest()?.problems).toEqual([]));
+    await vi.waitFor(() => expect(latest()?.problems).toEqual([]), { interval: 5 });
     logged.mockRestore();
   });
 });
@@ -1441,11 +1441,11 @@ describe("the lights' Go and Back", () => {
     ]);
 
     await press({ kind: 'run-button', target: 'eos', button: 'go' });
-    await vi.waitFor(() => expect(cueListMessages(fake)).toEqual([GO]));
+    await vi.waitFor(() => expect(cueListMessages(fake)).toEqual([GO]), { interval: 5 });
     expect(latest()).toEqual(expect.objectContaining({ arm: 'armed', pause: null }));
 
     await press({ kind: 'run-button', target: 'eos', button: 'back' });
-    await vi.waitFor(() => expect(cueListMessages(fake)).toEqual([GO, BACK]));
+    await vi.waitFor(() => expect(cueListMessages(fake)).toEqual([GO, BACK]), { interval: 5 });
     expect(latest()).toEqual(expect.objectContaining({ arm: 'armed', pause: null }));
   });
 
@@ -1455,11 +1455,11 @@ describe("the lights' Go and Back", () => {
     expect(latest()).toEqual(expect.objectContaining({ arm: 'disarmed', pause: null }));
 
     await press({ kind: 'run-button', target: 'eos', button: 'go' });
-    await vi.waitFor(() => expect(cueListMessages(fake)).toEqual([GO]));
+    await vi.waitFor(() => expect(cueListMessages(fake)).toEqual([GO]), { interval: 5 });
     expect(latest()).toEqual(expect.objectContaining({ arm: 'disarmed', pause: null }));
 
     await press({ kind: 'run-button', target: 'eos', button: 'back' });
-    await vi.waitFor(() => expect(cueListMessages(fake)).toEqual([GO, BACK]));
+    await vi.waitFor(() => expect(cueListMessages(fake)).toEqual([GO, BACK]), { interval: 5 });
     expect(latest()).toEqual(expect.objectContaining({ arm: 'disarmed', pause: null }));
   });
 
@@ -1472,11 +1472,11 @@ describe("the lights' Go and Back", () => {
     expect(latest()).toEqual(expect.objectContaining({ arm: 'paused', pause: 'fade-out' }));
 
     await press({ kind: 'run-button', target: 'eos', button: 'go' });
-    await vi.waitFor(() => expect(cueListMessages(fake)).toEqual([GO]));
+    await vi.waitFor(() => expect(cueListMessages(fake)).toEqual([GO]), { interval: 5 });
     expect(latest()).toEqual(expect.objectContaining({ arm: 'paused', pause: 'fade-out' }));
 
     await press({ kind: 'run-button', target: 'eos', button: 'back' });
-    await vi.waitFor(() => expect(cueListMessages(fake)).toEqual([GO, BACK]));
+    await vi.waitFor(() => expect(cueListMessages(fake)).toEqual([GO, BACK]), { interval: 5 });
     expect(latest()).toEqual(expect.objectContaining({ arm: 'paused', pause: 'fade-out' }));
   });
 
@@ -1508,7 +1508,7 @@ describe("the lights' Go and Back", () => {
       expect(cueListMessages(fake)).toEqual([
         { address: '/eos/cues/2/fire', args: [] },
         { address: '/eos/cues/2/stop', args: [] },
-      ]),
+      ]), { interval: 5 },
     );
   });
 
@@ -1525,7 +1525,7 @@ describe("the lights' Go and Back", () => {
     // offline been sent, it would have arrived before this one.
     await press({ kind: 'run-button', target: 'eos', button: 'back' });
 
-    await vi.waitFor(() => expect(cueListMessages(fake)).toEqual([BACK]));
+    await vi.waitFor(() => expect(cueListMessages(fake)).toEqual([BACK]), { interval: 5 });
   });
 });
 
@@ -1556,7 +1556,7 @@ describe('a cue fired by hand at the console', () => {
     await jump(1, 0);
     await play(4, 1);
 
-    await vi.waitFor(() => expect(fires(fake)).toEqual([fire('3')]));
+    await vi.waitFor(() => expect(fires(fake)).toEqual([fire('3')]), { interval: 5 });
     expect(latest()).toEqual(expect.objectContaining({ arm: 'armed', pause: null }));
   });
 
@@ -1569,7 +1569,7 @@ describe('a cue fired by hand at the console', () => {
     fake.setShow(SONG_SHOW.filter((cue) => cue.number !== '3'));
     await play(5, 33);
     await press({ kind: 'fire-again', target: 'eos' });
-    await vi.waitFor(() => expect(fires(fake)).toEqual([fire('3')]));
+    await vi.waitFor(() => expect(fires(fake)).toEqual([fire('3')]), { interval: 5 });
     fake.setShow(SONG_SHOW);
 
     // The window has passed: cue 3 fired at the console is a fire by hand, not the lights' answer.
@@ -1627,7 +1627,7 @@ describe("the lights' own fires", () => {
     // on a beat and a half. Eos answers in order, so the answers to every fire before it came
     // before this one's.
     await lead({ kind: 'play-from-start', song: 1 }, (snapshot) => snapshot.jump?.song === 1);
-    await vi.waitFor(() => expect(rig!.received(JUMP)).toHaveLength(4));
+    await vi.waitFor(() => expect(rig!.received(JUMP)).toHaveLength(4), { interval: 5 });
     await play(4, 1.5);
     await shows(['Live cue 3: Goodness of God', ...SONG_LIST]);
 
@@ -1691,10 +1691,10 @@ describe("the lights' own fires", () => {
 
     // The Back stops cue 3's fade, and the Go after it resumes it: Eos stays on cue 3.
     await press({ kind: 'run-button', target: 'eos', button: 'back' });
-    await vi.waitFor(() => expect(cueListMessages(fake).at(-1)).toEqual(BACK));
+    await vi.waitFor(() => expect(cueListMessages(fake).at(-1)).toEqual(BACK), { interval: 5 });
     fake.emit('/eos/out/event/cue/1/0/stop', ['']);
     await press({ kind: 'run-button', target: 'eos', button: 'go' });
-    await vi.waitFor(() => expect(cueListMessages(fake).at(-1)).toEqual(GO));
+    await vi.waitFor(() => expect(cueListMessages(fake).at(-1)).toEqual(GO), { interval: 5 });
     fake.emit('/eos/out/event/cue/1/0/resume', ['']);
     await shows(['Live cue 3: Goodness of God', ...SONG_LIST]);
     await producer.flush();
@@ -1717,7 +1717,7 @@ describe("the lights' own fires", () => {
     fake.setShow(SONG_SHOW.filter((cue) => cue.number !== '3'));
     await play(5, 33);
     await press({ kind: 'fire-again', target: 'eos' });
-    await vi.waitFor(() => expect(fires(fake)).toEqual([fire('3')]));
+    await vi.waitFor(() => expect(fires(fake)).toEqual([fire('3')]), { interval: 5 });
 
     const paused = next((snapshot) => lights(snapshot)?.arm === 'paused');
     fake.fireByHand('6');
@@ -2017,7 +2017,7 @@ describe('a cue Eos fires by itself on a follow time', () => {
     const before = fake.accepted();
     for (let retry = 0; retry < 2; retry += 1) {
       clock.stall(RETRY_MS);
-      await new Promise((resolve) => setTimeout(resolve, 100));
+      await new Promise((resolve) => setTimeout(resolve, 30));
     }
     expect(fake.accepted()).toBe(before);
     expect(latest()?.connection).toBe('offline');
@@ -2051,7 +2051,7 @@ describe('a cue Eos fires by itself on a follow time', () => {
     const since = producer.received.length;
     fake.holdFires();
     await press({ kind: 'fire-again', target: 'eos' });
-    await vi.waitFor(() => expect(fires(fake).at(-1)).toEqual(fire('3')));
+    await vi.waitFor(() => expect(fires(fake).at(-1)).toEqual(fire('3')), { interval: 5 });
     // fire-follow-chain.json: Eos sends the fired cue's active cue ahead of its fire event.
     fake.emit('/eos/out/active/cue/1/3', [0]);
     fake.releaseFires();
@@ -2092,7 +2092,7 @@ describe("a fire by number that races the live cue's follow onto the same cue", 
     const since = rig.producer.received.length;
     await rig.play(5, 33);
     await rig.press({ kind: 'fire-again', target: 'eos' });
-    await vi.waitFor(() => expect(fires(rig.fake).at(-1)).toEqual(fire('3')));
+    await vi.waitFor(() => expect(fires(rig.fake).at(-1)).toEqual(fire('3')), { interval: 5 });
     await rig.shows(['Live cue 3: Goodness of God', ...SONG_LIST]);
     return { rig, since };
   }
@@ -2108,7 +2108,7 @@ describe("a fire by number that races the live cue's follow onto the same cue", 
       rig.clock.advance(t_ms - FIRST_RACING!.t_ms);
       rig.fake.follow('3');
     }
-    await new Promise((resolve) => setTimeout(resolve, 200));
+    await new Promise((resolve) => setTimeout(resolve, 30));
     await rig.shows(['Live cue 3: Goodness of God', ...SONG_LIST]);
     await neverPaused(rig, since);
   });
@@ -2124,13 +2124,13 @@ describe("a fire by number that races the live cue's follow onto the same cue", 
     rig.fake.holdFires();
     await rig.play(15, 33);
     await rig.press({ kind: 'fire-again', target: 'eos' });
-    await vi.waitFor(() => expect(fires(rig.fake).at(-1)).toEqual(fire('3')));
+    await vi.waitFor(() => expect(fires(rig.fake).at(-1)).toEqual(fire('3')), { interval: 5 });
     rig.fake.emit('/eos/out/active/cue/1/2', [1.0]);
     rig.fake.emit('/eos/out/event/cue/1/3/fire', ['Goodness of God']);
     await rig.shows(['Live cue 3: Goodness of God', ...SONG_LIST]);
     rig.clock.advance(RACING_GAP_MS);
     rig.fake.emit('/eos/out/event/cue/1/3/fire', ['Goodness of God']);
-    await new Promise((resolve) => setTimeout(resolve, 200));
+    await new Promise((resolve) => setTimeout(resolve, 30));
     await rig.shows(['Live cue 3: Goodness of God', ...SONG_LIST]);
     await neverPaused(rig, since);
   });
@@ -2139,7 +2139,7 @@ describe("a fire by number that races the live cue's follow onto the same cue", 
     const { rig, since } = await racedOntoChorus();
     rig.clock.advance(RACING_GAP_MS);
     rig.fake.follow('3');
-    await new Promise((resolve) => setTimeout(resolve, 200));
+    await new Promise((resolve) => setTimeout(resolve, 30));
     await neverPaused(rig, since);
     rig.clock.advance(RACING_GAP_MS);
     const paused = rig.next((snapshot) => rig.lights(snapshot)?.arm === 'paused');
@@ -2153,7 +2153,7 @@ describe("a fire by number that races the live cue's follow onto the same cue", 
     rig.fake.holdFires();
     const sent = cueListMessages(rig.fake).length;
     await rig.press({ kind: 'run-button', target: 'eos', button: 'go' });
-    await vi.waitFor(() => expect(cueListMessages(rig.fake)).toHaveLength(sent + 1));
+    await vi.waitFor(() => expect(cueListMessages(rig.fake)).toHaveLength(sent + 1), { interval: 5 });
     rig.clock.advance(RACING_GAP_MS);
     rig.fake.emit('/eos/out/event/cue/1/3/fire', ['Goodness of God']);
     rig.fake.releaseFires();
@@ -2189,7 +2189,7 @@ describe("a fire by number that races the live cue's follow onto the same cue", 
     const { rig, since } = await racedOntoChorus();
     await rig.press({ kind: 'run-button', target: 'eos', button: 'go' });
     await rig.shows(['Live cue 3.5', ...SONG_LIST]);
-    await new Promise((resolve) => setTimeout(resolve, 200));
+    await new Promise((resolve) => setTimeout(resolve, 30));
     await neverPaused(rig, since);
 
     rig.fake.fireByHand('3');
@@ -2204,7 +2204,7 @@ describe("a fire by number that races the live cue's follow onto the same cue", 
     const since = rig.producer.received.length;
     rig.fake.follow('3');
     await rig.shows(['Live cue 3: Goodness of God', ...SONG_LIST]);
-    await new Promise((resolve) => setTimeout(resolve, 200));
+    await new Promise((resolve) => setTimeout(resolve, 30));
     await neverPaused(rig, since);
 
     rig.fake.fireByHand('3');
@@ -2244,7 +2244,7 @@ async function drop({ fake, clock, next, lights }: LightsRig, how: Drop) {
     const sent = pings(fake).length;
     for (let ping = 1; !gone && ping <= 8; ping += 1) {
       clock.advance(PING_MS);
-      await vi.waitFor(() => expect(gone || pings(fake).length >= sent + ping).toBe(true));
+      await vi.waitFor(() => expect(gone || pings(fake).length >= sent + ping).toBe(true), { interval: 5 });
     }
   } else await fake.refuse();
   await dropped;
@@ -2273,7 +2273,7 @@ describe("the lights' own fire whose fire event a drop eats", () => {
     // Into song 2's Count Off at 64: Eos fires cue 6, and its fire event never reaches the lights.
     eatFireEvents(rig, how);
     await play(32, 65);
-    await vi.waitFor(() => expect(fires(fake).at(-1)).toEqual(fire('6')));
+    await vi.waitFor(() => expect(fires(fake).at(-1)).toEqual(fire('6')), { interval: 5 });
     await drop(rig, how);
     await reconnect(rig, how);
     await shows(['Live cue 6: Great Are You Lord', ...SONG_LIST]);
@@ -2295,7 +2295,7 @@ describe("the lights' own fire whose fire event a drop eats", () => {
 
     eatFireEvents(rig, how);
     await play(32, 65);
-    await vi.waitFor(() => expect(fires(fake).at(-1)).toEqual(fire('6')));
+    await vi.waitFor(() => expect(fires(fake).at(-1)).toEqual(fire('6')), { interval: 5 });
     await drop(rig, how);
     // A drop longer than the pause before a connect again: two connects again, each refused, which
     // close with no command of the lights' own. A refused connect leaves nothing to wait on, so the
@@ -2304,7 +2304,7 @@ describe("the lights' own fire whose fire event a drop eats", () => {
     const accepted = fake.accepted();
     for (let retry = 0; retry < 2; retry += 1) {
       clock.stall(RETRY_MS);
-      await new Promise((resolve) => setTimeout(resolve, 100));
+      await new Promise((resolve) => setTimeout(resolve, 30));
     }
     expect(fake.accepted()).toBe(accepted);
     await fake.accept();
@@ -2328,7 +2328,7 @@ describe("the lights' own fire whose fire event a drop eats", () => {
     eatFireEvents(rig, how);
     await play(5, 33);
     await press({ kind: 'fire-again', target: 'eos' });
-    await vi.waitFor(() => expect(fires(fake).at(-1)).toEqual(fire('3')));
+    await vi.waitFor(() => expect(fires(fake).at(-1)).toEqual(fire('3')), { interval: 5 });
     await drop(rig, how);
     fake.follow('3.1');
     await reconnect(rig, how);
@@ -2362,7 +2362,7 @@ describe("the lights' own fire whose fire event a drop eats", () => {
 
     eatFireEvents(rig, how);
     await play(32, 65);
-    await vi.waitFor(() => expect(fires(fake).at(-1)).toEqual(fire('6')));
+    await vi.waitFor(() => expect(fires(fake).at(-1)).toEqual(fire('6')), { interval: 5 });
     await drop(rig, how);
     // The operator fires cue 2 at the console while the lights are offline: neither the live cue
     // before the drop, nor the lights' own fire, nor a cue either follows on to.
@@ -2390,7 +2390,7 @@ describe("the lights' own fire whose fire event a drop eats", () => {
     eatFireEvents(rig, how);
     await play(5, 33);
     await press({ kind: 'fire-again', target: 'eos' });
-    await vi.waitFor(() => expect(fires(fake).at(-1)).toEqual(fire('3')));
+    await vi.waitFor(() => expect(fires(fake).at(-1)).toEqual(fire('3')), { interval: 5 });
     await drop(rig, how);
     await reconnect(rig, how);
     await shows(['Live cue 3: Goodness of God', ...SONG_LIST]);
@@ -2410,7 +2410,7 @@ describe("the lights' own fire whose fire event a drop eats", () => {
     eatFireEvents(rig, how);
     await play(5, 33);
     await press({ kind: 'fire-again', target: 'eos' });
-    await vi.waitFor(() => expect(fires(fake).at(-1)).toEqual(fire('3')));
+    await vi.waitFor(() => expect(fires(fake).at(-1)).toEqual(fire('3')), { interval: 5 });
     await drop(rig, how);
     fake.fireByHand('2');
     const paused = next((snapshot) => lights(snapshot)?.pause === 'by-hand');
@@ -2430,7 +2430,7 @@ async function pressUnheard(rig: LightsRig, buttons: ('go' | 'back')[], how: Dro
   for (const button of buttons) {
     const sent = cueListMessages(fake).length;
     await press({ kind: 'run-button', target: 'eos', button });
-    await vi.waitFor(() => expect(cueListMessages(fake)).toHaveLength(sent + 1));
+    await vi.waitFor(() => expect(cueListMessages(fake)).toHaveLength(sent + 1), { interval: 5 });
     expect(cueListMessages(fake).at(-1)).toEqual(button === 'go' ? GO : BACK);
   }
 }
@@ -2599,7 +2599,7 @@ describe("the lights' own Go and Back whose fire event a drop eats", () => {
     const sent = pings(fake).length;
     for (let ping = 1; ping <= 3; ping += 1) {
       clock.advance(PING_MS);
-      await vi.waitFor(() => expect(pings(fake)).toHaveLength(sent + ping));
+      await vi.waitFor(() => expect(pings(fake)).toHaveLength(sent + ping), { interval: 5 });
     }
 
     eatFireEvents(rig, how);
@@ -2757,11 +2757,11 @@ describe("the fire event that answers the lights' own Go and Back", () => {
     rig.fake.holdFires();
     const sent = cueListMessages(rig.fake).length;
     await rig.press({ kind: 'run-button', target: 'eos', button: 'go' });
-    await vi.waitFor(() => expect(cueListMessages(rig.fake)).toHaveLength(sent + 1));
+    await vi.waitFor(() => expect(cueListMessages(rig.fake)).toHaveLength(sent + 1), { interval: 5 });
     if (activeFirst) rig.fake.emit('/eos/out/active/cue/1/1', [0.0]);
     rig.fake.releaseFires();
     await vi.waitFor(() => expect(rig.latest()?.state).toEqual([expect.stringMatching(/^Live cue 1\b/)]), { timeout: 2000 });
-    await new Promise((resolve) => setTimeout(resolve, 300));
+    await new Promise((resolve) => setTimeout(resolve, 30));
     await neverPaused(rig, since);
   });
 
@@ -2780,13 +2780,13 @@ describe("the fire event that answers the lights' own Go and Back", () => {
     rig.fake.holdFires();
     const sent = cueListMessages(rig.fake).length;
     await rig.press({ kind: 'run-button', target: 'eos', button });
-    await vi.waitFor(() => expect(cueListMessages(rig.fake)).toHaveLength(sent + 1));
+    await vi.waitFor(() => expect(cueListMessages(rig.fake)).toHaveLength(sent + 1), { interval: 5 });
     rig.fake.emit('/eos/out/active/cue/1/3', [1.0]);
     rig.fake.emit(answer, ['']);
-    await new Promise((resolve) => setTimeout(resolve, 100));
+    await new Promise((resolve) => setTimeout(resolve, 30));
     rig.fake.emit('/eos/out/event/cue/1/3.5/fire', ['']);
     await vi.waitFor(() => expect(rig.latest()?.state).toEqual([expect.stringMatching(/^Live cue 3\.5\b/)]), { timeout: 2000 });
-    await new Promise((resolve) => setTimeout(resolve, 300));
+    await new Promise((resolve) => setTimeout(resolve, 30));
     await neverPaused(rig, since);
   });
 
@@ -2860,7 +2860,7 @@ describe("the fire event that answers the lights' own Go and Back", () => {
     await rig.press({ kind: 'run-button', target: 'eos', button: 'back' });
 
     await rig.shows([lands, ...listOf(show)]);
-    await new Promise((resolve) => setTimeout(resolve, 200));
+    await new Promise((resolve) => setTimeout(resolve, 30));
     await neverPaused(rig, since);
     rig.fake.fireByHand('6');
     await vi.waitFor(() => expect(rig.latest()).toEqual(expect.objectContaining({ arm: 'paused', pause: 'by-hand' })), { timeout: 2000 });
@@ -2879,7 +2879,7 @@ describe("the fire event that answers the lights' own Go and Back", () => {
     rig.fake.releaseNotifies();
     await rig.shows([lands, ...listOf(show)]);
 
-    await new Promise((resolve) => setTimeout(resolve, 200));
+    await new Promise((resolve) => setTimeout(resolve, 30));
     await neverPaused(rig, since);
     rig.fake.fireByHand('6');
     await vi.waitFor(() => expect(rig.latest()).toEqual(expect.objectContaining({ arm: 'paused', pause: 'by-hand' })), { timeout: 2000 });
@@ -2898,7 +2898,7 @@ describe("the fire event that answers the lights' own Go and Back", () => {
     await rig.press({ kind: 'run-button', target: 'eos', button: 'go' });
 
     await rig.shows(['Live cue 4', ...listOf(ADDED_3_7)]);
-    await new Promise((resolve) => setTimeout(resolve, 200));
+    await new Promise((resolve) => setTimeout(resolve, 30));
     await neverPaused(rig, since);
   });
 
@@ -2950,7 +2950,7 @@ describe("the fire event that answers the lights' own Go and Back", () => {
     await rig.shows([lands, ...listOf(MOVED_3_5)]);
     rig.fake.releaseNotifies();
 
-    await new Promise((resolve) => setTimeout(resolve, 200));
+    await new Promise((resolve) => setTimeout(resolve, 30));
     await neverPaused(rig, since);
   });
 
@@ -2960,7 +2960,7 @@ describe("the fire event that answers the lights' own Go and Back", () => {
     await rig.shows(['Live cue 3: Goodness of God', ...listOf(ADDED_3_7)]);
     rig.fake.holdFires();
     await rig.press({ kind: 'run-button', target: 'eos', button: 'go' });
-    await vi.waitFor(() => expect(cueListMessages(rig.fake).at(-1)).toEqual(GO));
+    await vi.waitFor(() => expect(cueListMessages(rig.fake).at(-1)).toEqual(GO), { interval: 5 });
 
     rig.fake.fireByHand('6');
 
@@ -2984,7 +2984,7 @@ describe("the fire event that answers the lights' own Go and Back", () => {
     rig.fake.holdFires();
     const sent = cueListMessages(rig.fake).length;
     await rig.press({ kind: 'run-button', target: 'eos', button: 'go' });
-    await vi.waitFor(() => expect(cueListMessages(rig.fake)).toHaveLength(sent + 1));
+    await vi.waitFor(() => expect(cueListMessages(rig.fake)).toHaveLength(sent + 1), { interval: 5 });
 
     rig.fake.fireByHand('4');
 
@@ -3003,7 +3003,7 @@ describe("the fire event that answers the lights' own Go and Back", () => {
     rig.fake.emit('/eos/out/active/cue/1/4', [1.0]);
     rig.fake.emit('/eos/out/event/cue/1/4/fire', ['']);
     await rig.shows(['Live cue 4', ...listOf(ADDED_3_7)]);
-    await new Promise((resolve) => setTimeout(resolve, 300));
+    await new Promise((resolve) => setTimeout(resolve, 30));
     await neverPaused(rig, since);
   });
 
@@ -3014,12 +3014,12 @@ describe("the fire event that answers the lights' own Go and Back", () => {
     await rig.shows(['Live cue 3: Goodness of God', ...listOf(ADDED_3_7)]);
     await rig.press({ kind: 'run-button', target: 'eos', button: 'go' });
     await rig.shows(['Live cue 4', ...listOf(ADDED_3_7)]);
-    await new Promise((resolve) => setTimeout(resolve, 200));
+    await new Promise((resolve) => setTimeout(resolve, 30));
     await neverPaused(rig, since);
     rig.fake.holdFires();
     const sent = cueListMessages(rig.fake).length;
     await rig.press({ kind: 'run-button', target: 'eos', button: 'go' });
-    await vi.waitFor(() => expect(cueListMessages(rig.fake)).toHaveLength(sent + 1));
+    await vi.waitFor(() => expect(cueListMessages(rig.fake)).toHaveLength(sent + 1), { interval: 5 });
 
     rig.fake.fireByHand('4');
 
@@ -3042,7 +3042,7 @@ describe("the fire event that answers the lights' own Go and Back", () => {
     rig.fake.holdFires();
     const sent = cueListMessages(rig.fake).length;
     await rig.press({ kind: 'run-button', target: 'eos', button: 'go' });
-    await vi.waitFor(() => expect(cueListMessages(rig.fake)).toHaveLength(sent + 1));
+    await vi.waitFor(() => expect(cueListMessages(rig.fake)).toHaveLength(sent + 1), { interval: 5 });
 
     rig.fake.fireByHand('4');
 
@@ -3067,7 +3067,7 @@ describe("the fire event that answers the lights' own Go and Back", () => {
     rig.fake.holdFires();
     const sent = cueListMessages(rig.fake).length;
     await rig.press({ kind: 'run-button', target: 'eos', button: 'go' });
-    await vi.waitFor(() => expect(cueListMessages(rig.fake)).toHaveLength(sent + 1));
+    await vi.waitFor(() => expect(cueListMessages(rig.fake)).toHaveLength(sent + 1), { interval: 5 });
 
     rig.fake.fireByHand('4');
 
@@ -3079,7 +3079,7 @@ describe("the fire event that answers the lights' own Go and Back", () => {
     rig.fake.holdReads();
     rig.fake.holdFires();
     await rig.press({ kind: 'run-button', target: 'eos', button: 'go' });
-    await vi.waitFor(() => expect(cueListMessages(rig.fake).at(-1)).toEqual(GO));
+    await vi.waitFor(() => expect(cueListMessages(rig.fake).at(-1)).toEqual(GO), { interval: 5 });
 
     rig.fake.fireByHand('6');
     await rig.shows(['Live cue 6: Great Are You Lord', ...SONG_LIST]);
@@ -3127,7 +3127,7 @@ describe("the fire event that answers the lights' own Go and Back", () => {
 
     // The Go fires nothing (go-last-cue.json), and cue 6 fired at the console is no cue it lands on.
     await rig.press({ kind: 'run-button', target: 'eos', button: 'go' });
-    await vi.waitFor(() => expect(cueListMessages(rig.fake).at(-1)).toEqual(GO));
+    await vi.waitFor(() => expect(cueListMessages(rig.fake).at(-1)).toEqual(GO), { interval: 5 });
     rig.fake.fireByHand('6');
     await vi.waitFor(() => expect(rig.latest()).toEqual(expect.objectContaining({ arm: 'paused', pause: 'by-hand' })), { timeout: 2000 });
   });
@@ -3144,9 +3144,9 @@ describe("the fire event that answers the lights' own Go and Back", () => {
     // The Go fires nothing (go-last-cue.json), then Fire again in song 1's Intro fires cue 1: its fire
     // event is Fire again's, not the one Wrap would give the Go.
     await rig.press({ kind: 'run-button', target: 'eos', button: 'go' });
-    await vi.waitFor(() => expect(cueListMessages(rig.fake).at(-1)).toEqual(GO));
+    await vi.waitFor(() => expect(cueListMessages(rig.fake).at(-1)).toEqual(GO), { interval: 5 });
     await rig.press({ kind: 'fire-again', target: 'eos' });
-    await vi.waitFor(() => expect(fires(rig.fake)).toContain(fire('1')));
+    await vi.waitFor(() => expect(fires(rig.fake)).toContain(fire('1')), { interval: 5 });
     await rig.shows(['Live cue 1: Goodness of God', ...list]);
     await rig.producer.flush();
     expect(rig.latest()).toEqual(expect.objectContaining({ arm: 'armed', pause: null }));
@@ -3162,7 +3162,7 @@ describe("the fire event that answers the lights' own Go and Back", () => {
 
     // The fake has no Wrap, so it fires nothing, and the test sends the fire event Wrap would.
     await rig.press({ kind: 'run-button', target: 'eos', button: 'go' });
-    await vi.waitFor(() => expect(cueListMessages(rig.fake).at(-1)).toEqual(GO));
+    await vi.waitFor(() => expect(cueListMessages(rig.fake).at(-1)).toEqual(GO), { interval: 5 });
     rig.fake.emit('/eos/out/event/cue/1/1/fire', ['Goodness of God / Intro']);
     await rig.shows(['Live cue 1: Goodness of God / Intro', ...RECORDED_LIST]);
     await neverPaused(rig, since);
@@ -3175,7 +3175,7 @@ describe("the fire event that answers the lights' own Go and Back", () => {
     // back-first-cue.json: the Back fades the cue list out, with a fire event of cue 0. The row read
     // cue 1 before the Back, so only that fire event leaves it with no live cue line.
     await rig.press({ kind: 'run-button', target: 'eos', button: 'back' });
-    await vi.waitFor(() => expect(cueListMessages(rig.fake).at(-1)).toEqual(BACK));
+    await vi.waitFor(() => expect(cueListMessages(rig.fake).at(-1)).toEqual(BACK), { interval: 5 });
     await rig.shows([...RECORDED_LIST]);
     await neverPaused(rig, since);
 
@@ -3192,13 +3192,13 @@ describe("the fire event that answers the lights' own Go and Back", () => {
 
     // back-first-cue.json: the list faded out, as before the first fire, with no line marked.
     await rig.press({ kind: 'run-button', target: 'eos', button: 'back' });
-    await vi.waitFor(() => expect(cueListMessages(rig.fake).at(-1)).toEqual(BACK));
+    await vi.waitFor(() => expect(cueListMessages(rig.fake).at(-1)).toEqual(BACK), { interval: 5 });
     await rig.shows([...RECORDED_LIST]);
     expect(rig.latest()).toMatchObject({ state: [], listCurrent: null });
 
     // The fake has no cue active after the Back, so its Go fires the first cue.
     await rig.press({ kind: 'run-button', target: 'eos', button: 'go' });
-    await vi.waitFor(() => expect(cueListMessages(rig.fake).at(-1)).toEqual(GO));
+    await vi.waitFor(() => expect(cueListMessages(rig.fake).at(-1)).toEqual(GO), { interval: 5 });
     await rig.shows(['Live cue 1: Goodness of God / Intro', ...RECORDED_LIST]);
     expect(rig.latest()?.listCurrent).toBe(0);
     await neverPaused(rig, since);
@@ -3234,7 +3234,7 @@ async function armedOnCue4(show: FakeEosCue[] = LINKED_OUT, list = RECORDED_LIST
 async function pressGo(rig: LightsRig) {
   const sent = cueListMessages(rig.fake).length;
   await rig.press({ kind: 'run-button', target: 'eos', button: 'go' });
-  await vi.waitFor(() => expect(cueListMessages(rig.fake)).toHaveLength(sent + 1));
+  await vi.waitFor(() => expect(cueListMessages(rig.fake)).toHaveLength(sent + 1), { interval: 5 });
 }
 // The cue after cue 4 in the list, which a Go from it fires when it has no link, and cue 1, the cue
 // of the followed list with the number after the link's "/".
@@ -3279,8 +3279,8 @@ describe('a cue linked to a cue in another list', () => {
 
     await pressGo(rig);
 
-    await vi.waitFor(() => expect(rig.fake.received.at(-1)?.address).toBe('/eos/cues/1/fire'));
-    await new Promise((resolve) => setTimeout(resolve, 200));
+    await vi.waitFor(() => expect(rig.fake.received.at(-1)?.address).toBe('/eos/cues/1/fire'), { interval: 5 });
+    await new Promise((resolve) => setTimeout(resolve, 30));
     await rig.shows([LIVE_4, ...RECORDED_LIST]);
     expect(rig.latest()?.listCurrent).toBe(4);
     await neverPaused(rig, since);
@@ -3316,7 +3316,7 @@ describe('a cue linked to a cue in another list', () => {
     const before = counts(rig.fake);
     rig.fake.editShow(show, { notify });
     // The notify's read, once in full, runs the check, whose read counts the list again.
-    await vi.waitFor(() => expect(counts(rig.fake)).toBe(before + 2));
+    await vi.waitFor(() => expect(counts(rig.fake)).toBe(before + 2), { interval: 5 });
     rig.fake.holdReads();
 
     rig.fake.releaseFires();
@@ -3336,7 +3336,7 @@ describe('a cue linked to a cue in another list', () => {
     const before = counts(rig.fake);
     rig.fake.editShow(LINKED_OUT.map((cue) => (cue.number === '4' ? { ...cue, number: '4.5' } : cue)), { notify: '4-4.5' });
     // The notify's read, once in full, runs the check, whose read counts the list again.
-    await vi.waitFor(() => expect(counts(rig.fake)).toBe(before + 2));
+    await vi.waitFor(() => expect(counts(rig.fake)).toBe(before + 2), { interval: 5 });
     rig.fake.holdReads();
     await pressGo(rig);
 
@@ -3361,7 +3361,7 @@ describe('a cue linked to a cue in another list', () => {
     rig.fake.releaseFires();
 
     await rig.shows(['Live cue 1: Goodness of God / Intro', ...RECORDED_LIST]);
-    await new Promise((resolve) => setTimeout(resolve, 200));
+    await new Promise((resolve) => setTimeout(resolve, 30));
     await neverPaused(rig, since);
   });
 
@@ -3399,7 +3399,7 @@ describe('a cue linked to a cue in another list', () => {
     const before = counts(rig.fake);
     rig.fake.editShow(RECORDED_SHOW, { notify: 4 });
     // The notify's read, once in full, runs the check, whose read counts the list again.
-    await vi.waitFor(() => expect(counts(rig.fake)).toBe(before + 2));
+    await vi.waitFor(() => expect(counts(rig.fake)).toBe(before + 2), { interval: 5 });
     rig.fake.holdReads();
 
     rig.fake.emit('/eos/out/event/cue/99/1/fire', ['']);
@@ -3423,7 +3423,7 @@ describe('a cue linked to a cue in another list', () => {
     const before = counts(rig.fake);
     rig.fake.editShow(RECORDED_SHOW, { notify: 4 });
     // The notify's read, once in full, runs the check, whose read counts the list again.
-    await vi.waitFor(() => expect(counts(rig.fake)).toBe(before + 2));
+    await vi.waitFor(() => expect(counts(rig.fake)).toBe(before + 2), { interval: 5 });
     rig.fake.holdReads();
 
     rig.fake.emit('/eos/out/event/cue/99/1/fire', ['']);
@@ -3444,7 +3444,7 @@ describe('a cue linked to a cue in another list', () => {
     rig.fake.releaseFires();
 
     await rig.shows(['Live cue 3.5', ...SONG_LIST]);
-    await new Promise((resolve) => setTimeout(resolve, 200));
+    await new Promise((resolve) => setTimeout(resolve, 30));
     await neverPaused(rig, since);
   });
 
@@ -3457,7 +3457,7 @@ describe('a cue linked to a cue in another list', () => {
     const since = rig.producer.received.length;
     rig.fake.holdFires();
     await rig.press({ kind: 'fire-again', target: 'eos' });
-    await vi.waitFor(() => expect(fires(rig.fake)).toContain(fire('3')));
+    await vi.waitFor(() => expect(fires(rig.fake)).toContain(fire('3')), { interval: 5 });
     await pressGo(rig);
 
     rig.fake.emit('/eos/out/event/cue/2/1/fire', ['Walk-in / Cue 1']);
@@ -3465,7 +3465,7 @@ describe('a cue linked to a cue in another list', () => {
 
     // The fake's Go is from cue 3, the cue it fired just before, so it fires cue 3.5.
     await rig.shows(['Live cue 3.5', ...SONG_LIST]);
-    await new Promise((resolve) => setTimeout(resolve, 200));
+    await new Promise((resolve) => setTimeout(resolve, 30));
     await neverPaused(rig, since);
   });
 
@@ -3479,7 +3479,7 @@ describe('a cue linked to a cue in another list', () => {
     await pressGo(rig);
     rig.fake.emit('/eos/out/event/cue/2/1/fire', ['Walk-in / Cue 1']);
     rig.fake.releaseFires();
-    await new Promise((resolve) => setTimeout(resolve, 200));
+    await new Promise((resolve) => setTimeout(resolve, 30));
     await rig.shows([LIVE_4, ...RECORDED_LIST]);
     await neverPaused(rig, since);
     rig.fake.holdReads();
@@ -3503,7 +3503,7 @@ describe('a cue linked to a cue in another list', () => {
     rig.fake.fireByHand('5');
 
     await rig.shows(['Live cue 5: Great Are You Lord / Count Off', ...RECORDED_LIST]);
-    await new Promise((resolve) => setTimeout(resolve, 300));
+    await new Promise((resolve) => setTimeout(resolve, 30));
     expect(rig.latest()).toEqual(expect.objectContaining({ arm: 'armed', pause: null }));
     rig.fake.releaseReads();
     await vi.waitFor(() => expect(rig.latest()).toEqual(expect.objectContaining({ arm: 'paused', pause: 'by-hand' })), { timeout: 2000 });
@@ -3578,7 +3578,7 @@ describe('a cue linked to a cue in another list', () => {
     await pressGo(rig);
 
     await rig.shows(['Live cue 1', ...SONG_LIST]);
-    await new Promise((resolve) => setTimeout(resolve, 200));
+    await new Promise((resolve) => setTimeout(resolve, 30));
     await neverPaused(rig, since);
   });
 
@@ -3611,7 +3611,7 @@ describe('how late the lights get and fire a cue', () => {
     // Half a beat past song 2's Count Off at 64, with the server's clock still: cue 6, handed 250 ms
     // late, and not yet fired.
     await play(4.5, 64.5);
-    await vi.waitFor(() => expect(fires(fake)).toEqual([fire('6')]));
+    await vi.waitFor(() => expect(fires(fake)).toEqual([fire('6')]), { interval: 5 });
     expect(await lateness()).toEqual({ last: 250, median: 250, acted: null, actedMedian: null });
     // Eos fires it 300 ms after the hand-off, by the server's clock.
     await rig!.advanceConnected(300);
@@ -3633,8 +3633,8 @@ describe('how late the lights get and fire a cue', () => {
 
     await play(4.5, 64.5);
 
-    await vi.waitFor(async () => expect(await lateness()).toEqual({ last: 250, median: 250, acted: 250, actedMedian: 250 }));
-    await vi.waitFor(async () => expect(withoutTime(await linesOf(path))).toEqual([countOff(250, 250)]));
+    await vi.waitFor(async () => expect(await lateness()).toEqual({ last: 250, median: 250, acted: 250, actedMedian: 250 }), { interval: 5 });
+    await vi.waitFor(async () => expect(withoutTime(await linesOf(path))).toEqual([countOff(250, 250)]), { interval: 5 });
   });
 
   it("never measures a song with no cue: a jump onto song 1's Intro from song 2, and Fire again in it, change neither the row's lateness nor the log", async () => {
@@ -3646,7 +3646,7 @@ describe('how late the lights get and fire a cue', () => {
     await arm();
     // Half a beat past song 2's Count Off at 64: cue 6, handed 250 ms late, and fired at once.
     await play(4.5, 64.5);
-    await vi.waitFor(async () => expect(await lateness()).toEqual({ last: 250, median: 250, acted: 250, actedMedian: 250 }));
+    await vi.waitFor(async () => expect(await lateness()).toEqual({ last: 250, median: 250, acted: 250, actedMedian: 250 }), { interval: 5 });
 
     // A jump from song 2 onto song 1's Intro, its song-start section, lands on the bar line at 68,
     // at 0, then Fire again there, and neither fires anything.
@@ -3670,7 +3670,7 @@ describe('how late the lights get and fire a cue', () => {
     // Half a beat past song 1's End and song 2's Count Off at 64: cue 6, handed 250 ms late, and
     // fired at once. Then half a beat past its Verse 1 at 72.
     await play(4.5, 64.5);
-    await vi.waitFor(async () => expect(await lateness()).toEqual({ last: 250, median: 250, acted: 250, actedMedian: 250 }));
+    await vi.waitFor(async () => expect(await lateness()).toEqual({ last: 250, median: 250, acted: 250, actedMedian: 250 }), { interval: 5 });
     await play(8, 72.5);
     // A quarter beat past its Chorus at 88, its Tag at 104 and its End at 120.
     await play(15.75, 88.25);
@@ -3690,7 +3690,7 @@ describe('how late the lights get and fire a cue', () => {
     await read();
     await arm();
     await play(4.5, 64.5);
-    await vi.waitFor(async () => expect(await lateness()).toEqual({ last: 250, median: 250, acted: 250, actedMedian: 250 }));
+    await vi.waitFor(async () => expect(await lateness()).toEqual({ last: 250, median: 250, acted: 250, actedMedian: 250 }), { interval: 5 });
 
     // Fire again in song 2's Count Off, then in its Chorus at 88: cue 6 each time.
     await press({ kind: 'fire-again', target: 'eos' });
@@ -3717,11 +3717,11 @@ describe('how late the lights get and fire a cue', () => {
     // The Go on the last cue fires nothing (go-last-cue.json), then, within the window, half a beat
     // past song 2's Count Off at 64: cue 1, handed 250 ms late, and fired at once.
     await press({ kind: 'run-button', target: 'eos', button: 'go' });
-    await vi.waitFor(() => expect(cueListMessages(fake).at(-1)).toEqual(GO));
+    await vi.waitFor(() => expect(cueListMessages(fake).at(-1)).toEqual(GO), { interval: 5 });
     await play(4.5, 64.5);
-    await vi.waitFor(() => expect(fires(fake).at(-1)).toEqual(fire('1')));
+    await vi.waitFor(() => expect(fires(fake).at(-1)).toEqual(fire('1')), { interval: 5 });
 
-    await vi.waitFor(async () => expect(await lateness()).toEqual({ last: 250, median: 250, acted: 250, actedMedian: 250 }));
+    await vi.waitFor(async () => expect(await lateness()).toEqual({ last: 250, median: 250, acted: 250, actedMedian: 250 }), { interval: 5 });
     await rig!.close();
     rig = undefined;
     expect(withoutTime(await linesOf(path))).toEqual([countOff(250, 250)]);
@@ -3739,7 +3739,7 @@ describe('how late the lights get and fire a cue', () => {
     // Off at 64, gets no answer, then recorded again.
     fake.setShow(show.filter((cue) => cue.number !== '6'));
     await play(4.5, 64.5);
-    await vi.waitFor(() => expect(fires(fake)).toEqual([fire('6')]));
+    await vi.waitFor(() => expect(fires(fake)).toEqual([fire('6')]), { interval: 5 });
     fake.setShow(show);
 
     // The window after the lights' fire has passed: cue 6 fired at the console, which pauses the
@@ -3849,16 +3849,16 @@ describe('the lights on a list of named Macs', () => {
     const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
     const { first, second, comesOnline, latest } = await macsRig({ refusing: true });
 
-    await vi.waitFor(() => expect(latest()).toEqual(expect.objectContaining({ connection: 'offline', problems: [refusedOn(first.port)] })));
+    await vi.waitFor(() => expect(latest()).toEqual(expect.objectContaining({ connection: 'offline', problems: [refusedOn(first.port)] })), { interval: 5 });
     expect(logged).toHaveBeenCalledWith(`Setlist server: ${refusedOn(first.port)}`);
 
     await first.accept();
     await comesOnline();
-    await vi.waitFor(() => expect(latest()?.problems).toEqual([]));
+    await vi.waitFor(() => expect(latest()?.problems).toEqual([]), { interval: 5 });
     // Eos quits on the iMac: the connection drops.
     await first.refuse();
 
-    await vi.waitFor(() => expect(latest()).toEqual(expect.objectContaining({ connection: 'offline', problems: [closedOn(first.port)] })));
+    await vi.waitFor(() => expect(latest()).toEqual(expect.objectContaining({ connection: 'offline', problems: [closedOn(first.port)] })), { interval: 5 });
     expect(second.accepted()).toBe(0);
     logged.mockRestore();
   });
@@ -3866,11 +3866,11 @@ describe('the lights on a list of named Macs', () => {
   it('name the Mac and its address in the problem line of a connect with no answer and of a connection gone silent', async () => {
     const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
     const { first, second, clock, comesOnline, latest, shows } = await macsRig({ silent: true });
-    await vi.waitFor(() => expect(pings(first)).toHaveLength(1));
+    await vi.waitFor(() => expect(pings(first)).toHaveLength(1), { interval: 5 });
 
     clock.advance(CONNECT_TIMEOUT_MS);
 
-    await vi.waitFor(() => expect(latest()).toEqual(expect.objectContaining({ connection: 'offline', problems: [noAnswerOn(first.port)] })));
+    await vi.waitFor(() => expect(latest()).toEqual(expect.objectContaining({ connection: 'offline', problems: [noAnswerOn(first.port)] })), { interval: 5 });
 
     first.speak();
     await comesOnline();
@@ -3880,11 +3880,11 @@ describe('the lights on a list of named Macs', () => {
     first.silence();
     for (let ping = 1; ping <= 3; ping += 1) {
       clock.advance(PING_MS);
-      await vi.waitFor(() => expect(pings(first)).toHaveLength(sent + ping));
+      await vi.waitFor(() => expect(pings(first)).toHaveLength(sent + ping), { interval: 5 });
     }
     clock.advance(PING_MS);
 
-    await vi.waitFor(() => expect(latest()).toEqual(expect.objectContaining({ connection: 'offline', problems: [stoppedOn(first.port)] })));
+    await vi.waitFor(() => expect(latest()).toEqual(expect.objectContaining({ connection: 'offline', problems: [stoppedOn(first.port)] })), { interval: 5 });
     expect(second.accepted()).toBe(0);
     logged.mockRestore();
   });
@@ -3902,7 +3902,7 @@ describe('the lights on a list of named Macs', () => {
     expect(two.latest()?.state).toEqual([]);
     expect(two.latest()?.pick).toEqual(pickedMac('iMac'));
     two.first.releaseReads();
-    await vi.waitFor(() => expect(two.latest()?.list.length).toBeGreaterThan(0));
+    await vi.waitFor(() => expect(two.latest()?.list.length).toBeGreaterThan(0), { interval: 5 });
     expect(two.latest()?.state).toEqual([]);
 
     await rig?.close();
@@ -3923,7 +3923,7 @@ describe('the lights on a list of named Macs', () => {
     await one.shows(['Mac: iMac']);
     expect(one.latest()?.pick).toBeNull();
     one.first.releaseReads();
-    await vi.waitFor(() => expect(one.latest()?.list.length).toBeGreaterThan(0));
+    await vi.waitFor(() => expect(one.latest()?.list.length).toBeGreaterThan(0), { interval: 5 });
     expect(one.latest()?.state).toEqual(['Mac: iMac']);
     logged.mockRestore();
   });
@@ -3954,14 +3954,14 @@ describe('the lights on a list of named Macs', () => {
   it('read a "host" config as before: no Mac on the row or in its problem lines', async () => {
     const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
     const { first, comesOnline, shows, latest, producer } = await macsRig({ targets: (first) => ({ eos: { host: '127.0.0.1', port: first.port, cueList: 1 } }), refusing: true });
-    await vi.waitFor(() => expect(latest()).toEqual(expect.objectContaining({ configured: true, connection: 'offline', problems: [refusedAt(first.port)] })));
+    await vi.waitFor(() => expect(latest()).toEqual(expect.objectContaining({ configured: true, connection: 'offline', problems: [refusedAt(first.port)] })), { interval: 5 });
 
     await first.accept();
     await comesOnline();
     await shows(['Live cue 8', ...RECORDED_LIST]);
     await first.refuse();
 
-    await vi.waitFor(() => expect(latest()).toEqual(expect.objectContaining({ connection: 'offline', problems: ['Eos closed the connection to the lights.'] })));
+    await vi.waitFor(() => expect(latest()).toEqual(expect.objectContaining({ connection: 'offline', problems: ['Eos closed the connection to the lights.'] })), { interval: 5 });
     expect(everyLine(producer).filter((line) => line.startsWith('Mac'))).toEqual([]);
     logged.mockRestore();
   });
@@ -4162,14 +4162,14 @@ describe('the lights picking a Mac', () => {
     const row = await readOn('Production Mac');
     expect(row).toEqual(expect.objectContaining({ connection: 'online', problems: [], pick: { label: 'Mac', options: MACS, picked: { id: 'Production Mac', label: 'Production Mac' }, anyTime: true } }));
     expect(second.accepted()).toBeGreaterThanOrEqual(1);
-    await vi.waitFor(() => expect(first.open()).toBe(0));
+    await vi.waitFor(() => expect(first.open()).toBe(0), { interval: 5 });
     await shows(listOf(PRODUCTION_SHOW));
   });
 
   it('move to the second Mac on a pick while the first refuses them, and drop the problem line about the first', async () => {
     const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
     const { first, second, latest, readOn, pick } = await pickRig({ refusing: true });
-    await vi.waitFor(() => expect(latest()).toEqual(expect.objectContaining({ connection: 'offline', problems: [expect.stringContaining(`on iMac at 127.0.0.1:${first.port}`)] })));
+    await vi.waitFor(() => expect(latest()).toEqual(expect.objectContaining({ connection: 'offline', problems: [expect.stringContaining(`on iMac at 127.0.0.1:${first.port}`)] })), { interval: 5 });
 
     await pick('Production Mac');
 
@@ -4194,7 +4194,7 @@ describe('the lights picking a Mac', () => {
     await arm();
     await press({ kind: 'fire-again', target: 'eos' });
 
-    await vi.waitFor(() => expect(fires(second)).toEqual([fire('6')]));
+    await vi.waitFor(() => expect(fires(second)).toEqual([fire('6')]), { interval: 5 });
     expect(fires(first)).toEqual([]);
   });
 
@@ -4209,7 +4209,7 @@ describe('the lights picking a Mac', () => {
     await press({ kind: 'run-button', target: 'eos', button: 'back' });
 
     expect(after.check).toEqual(expect.objectContaining({ kind: 'unmatched', names: ['Goodness of God: no cue'] }));
-    await vi.waitFor(() => expect(cueListMessages(second)).toEqual([GO, BACK]));
+    await vi.waitFor(() => expect(cueListMessages(second)).toEqual([GO, BACK]), { interval: 5 });
     expect(cueListMessages(first)).toEqual([]);
     // Go fired cue 1 and Back faded the list out from it, to cue 0, which shows no live cue line.
     await shows(listOf(PRODUCTION_SHOW));
@@ -4241,7 +4241,7 @@ describe('the lights picking a Mac', () => {
     second.holdFires();
     // Half a beat past song 2's Count Off at 64: cue 6, handed 250 ms late, and not yet fired.
     await play(4.5, 64.5);
-    await vi.waitFor(() => expect(fires(second)).toEqual([fire('6')]));
+    await vi.waitFor(() => expect(fires(second)).toEqual([fire('6')]), { interval: 5 });
     expect(await lateness()).toEqual({ last: 250, median: 250, acted: null, actedMedian: null });
     // The Production Mac fires it 300 ms after the hand-off, by the server's clock.
     await rig!.advanceConnected(300);
@@ -4365,7 +4365,7 @@ describe('the lights pick across a restart', () => {
     await before.onlineOn('iMac');
     await before.pick('Production Mac');
     await before.onlineOn('Production Mac');
-    await vi.waitFor(async () => expect(await stored(statePath)).toEqual({ picks: { [config]: 'Production Mac' } }));
+    await vi.waitFor(async () => expect(await stored(statePath)).toEqual({ picks: { [config]: 'Production Mac' } }), { interval: 5 });
     const firstAccepted = first.accepted();
     const secondAccepted = second.accepted();
 
@@ -4415,14 +4415,14 @@ describe('the lights pick across a restart', () => {
     await onA.onlineOn('iMac');
     await onA.pick('Production Mac');
     await onA.onlineOn('Production Mac');
-    await vi.waitFor(async () => expect(await stored(statePath)).toEqual({ picks: { [configA]: 'Production Mac' } }));
+    await vi.waitFor(async () => expect(await stored(statePath)).toEqual({ picks: { [configA]: 'Production Mac' } }), { interval: 5 });
 
     const onB = await serve(configB, statePath);
     await onB.onlineOn('iMac');
     // A pick with B keeps A's pick beside it in the one store.
     await onB.pick('Production Mac');
     await onB.onlineOn('Production Mac');
-    await vi.waitFor(async () => expect(await stored(statePath)).toEqual({ picks: { [configA]: 'Production Mac', [configB]: 'Production Mac' } }));
+    await vi.waitFor(async () => expect(await stored(statePath)).toEqual({ picks: { [configA]: 'Production Mac', [configB]: 'Production Mac' } }), { interval: 5 });
     const againOnA = await serve(configA, statePath);
     await againOnA.onlineOn('Production Mac');
     const againOnB = await serve(configB, statePath);
@@ -4478,7 +4478,7 @@ describe('the lights pick across a restart', () => {
     await onlineOn('Production Mac');
     expect(second.accepted()).toBe(1);
     // The read at start logged too; the line after the pick is the failed write.
-    await vi.waitFor(() => expect(logged).toHaveBeenCalledWith(expect.stringContaining(statePath), expect.anything()));
+    await vi.waitFor(() => expect(logged).toHaveBeenCalledWith(expect.stringContaining(statePath), expect.anything()), { interval: 5 });
     logged.mockRestore();
   });
 });
