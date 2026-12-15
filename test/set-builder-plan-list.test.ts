@@ -17,9 +17,10 @@ import {
   removeWorkspaces,
   setPath,
   snapshotFolder,
+  runBuildSet,
   type Workspace,
 } from './set-builder-harness.ts';
-import { runScript, type ScriptResult } from './package-script.ts';
+import type { ScriptResult } from './package-script.ts';
 
 // `pnpm build-set --plan --list`, what the plan resolves to, with nothing written, and the tempo and meter warnings the
 // list and the build's summary give when the plan and a song disagree. Every test points the command at the fake
@@ -78,7 +79,7 @@ async function tokenFile(workspace: Workspace): Promise<string> {
 // The command as the operator runs it, as pnpm runs the package.json script (test/package-script.ts), against the
 // fake and the workspace's token file, with any other environment `env` gives.
 function run(args: string[], fake: PlanningCenter, token: string, env: Record<string, string> = {}): Promise<ScriptResult> {
-  return runScript('build-set', args, { env: { PCO_API_BASE: fake.base, PCO_ENV: token, ...env } });
+  return runBuildSet(args, { env: { PCO_API_BASE: fake.base, PCO_ENV: token, ...env } });
 }
 
 // An answer a test gives at `path`, in place of the recorded answer there.

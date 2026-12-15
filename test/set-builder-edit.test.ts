@@ -38,6 +38,7 @@ import {
   removeLocator,
   removeWorkspaces,
   REPO_ROOT,
+  runBuildSet,
   setPath,
   singleTrack,
   slots,
@@ -49,7 +50,7 @@ import {
   writeConnectionsConfig,
   type Workspace,
 } from './set-builder-harness.ts';
-import { runScript, type ScriptResult } from './package-script.ts';
+import type { ScriptResult } from './package-script.ts';
 
 const fakes: { close(): Promise<void> }[] = [];
 let rig: Rig | undefined;
@@ -62,7 +63,7 @@ afterEach(async () => {
 });
 
 function run(args: string[], env: NodeJS.ProcessEnv = {}): Promise<ScriptResult> {
-  return runScript('build-set', args, { env });
+  return runBuildSet(args, { env });
 }
 
 const buildPaths = (workspace: Workspace) => [
@@ -190,7 +191,7 @@ describe('set-recipe.json generation', { timeout: 30_000 }, () => {
     await addPadTrack(workspace);
     await addPad(workspace, 'A', 120);
 
-    const built = await runScript('build-set', ['grace', 'goodness', '--pad', '1', '--date', DATE, ...buildPaths(workspace)]);
+    const built = await runBuildSet(['grace', 'goodness', '--pad', '1', '--date', DATE, ...buildPaths(workspace)]);
 
     expect(built.stderr).toBe('');
     expect(built.code).toBe(0);

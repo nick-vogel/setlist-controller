@@ -2,8 +2,9 @@ import { existsSync } from 'node:fs';
 import { stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { parseArgs, type ParseArgsOptionsConfig } from 'node:util';
-import { APP_SUPPORT } from '../server/app-support.ts';
+import { LIGHTS_PICKS_FILE } from '../server/lights-picks.ts';
 import { SET_MANIFEST_FILE } from '../shared/set-manifest.ts';
 import { DEV_CONNECTIONS_FILE, PRODUCTION_CONNECTIONS_FILE } from '../shared/setup.ts';
 import { valueOf } from './als.ts';
@@ -230,11 +231,6 @@ exit 1. A song that has no folder, cannot be read or has no locators prints its 
 exit 1. A plan song --skip leaves out has no skeleton and no problem. --skeleton takes no flag but --library and
 --pads, and --plan --skeleton adds --date, --service-type, --plan-id and --skip.`;
 
-function usage(problem: string): never {
-  console.error(`${problem}\n\n${USAGE}`);
-  process.exit(2);
-}
-
 // The command's flags. --list takes only those of LIST_OPTIONS beside it, and --plan --list only those of
 // PLAN_LIST_OPTIONS; every other one is a build's alone. Both take --date, --output-root and --replace, so they look for
 // the set folder the build would write and say whether --replace, which names that set folder, replaces it.
@@ -278,36 +274,76 @@ const PLAN_SKELETON_OPTIONS: string[] = ['skeleton', 'plan', 'library', 'pads', 
 // one, and the playlist to take the songs' colours from when the date does not name one.
 const LIGHTS_OPTIONS: string[] = ['lights', 'date', 'output-root', 'show-folder', 'connections-config', 'dev', 'playlist'];
 
-function editUsage(problem: string): never {
-  console.error(`${problem}\n\n${EDIT_USAGE}`);
-  process.exit(2);
-}
+class UsageExit extends Error {}
 
-const isEdit = process.argv[2] === 'edit';
-let parsed;
-try {
-  parsed = parseArgs({ args: isEdit ? [] : process.argv.slice(2), allowPositionals: true, options: OPTIONS });
-} catch (error) {
-  usage(error instanceof Error ? error.message : String(error));
-}
-const { values, positionals } = parsed;
-const from = (process.env.npm_lifecycle_event === 'build-set' && process.env.INIT_CWD) || process.cwd();
-const library = resolve(from, values.library ?? join(homedir(), 'Music/MultiTracks'));
-const padsPath = values.pads === undefined ? undefined : resolve(from, values.pads);
+export type BuildSetCliOptions = {
+  cwd?: string;
+  env?: NodeJS.ProcessEnv;
+  lightsConfigPath?: string;
+  stemMapPath?: string;
+};
 
-if (isEdit) {
-  await edit(process.argv.slice(3));
-} else if (values.skeleton === true) {
-  await skeleton();
-} else if (values.list === true && values.plan === true) {
-  await planList();
-} else if (values.list === true) {
-  await list();
-} else if (values.lights === true) {
-  await lights();
-} else {
-  await build();
-}
+export type BuildSetCliResult = { code: number; stdout: string; stderr: string };
+
+export async function runBuildSetCli(argv: string[], options: BuildSetCliOptions = {}): Promise<BuildSetCliResult> {
+  let code = 0;
+  let stdout = '';
+  let stderr = '';
+  const out = (line: string) => {
+    stdout += `${line}\n`;
+  };
+  const err = (line: string) => {
+    stderr += `${line}\n`;
+  };
+  const env = options.env ?? process.env;
+  const home = env.HOME || homedir();
+  const appSupport = join(home, 'Library', 'Application Support', 'setlist-controller');
+  const lightsConfigPath = options.lightsConfigPath;
+  const stemMapPath = options.stemMapPath ?? DEFAULT_STEM_MAP_PATH;
+
+  function usage(problem: string): never {
+    err(`${problem}\n\n${USAGE}`);
+    throw new UsageExit();
+  }
+
+  function editUsage(problem: string): never {
+    err(`${problem}\n\n${EDIT_USAGE}`);
+    throw new UsageExit();
+  }
+
+  const isEdit = argv[0] === 'edit';
+  let parsed;
+  try {
+    parsed = parseArgs({ args: isEdit ? [] : argv, allowPositionals: true, options: OPTIONS });
+  } catch (error) {
+    err(`${error instanceof Error ? error.message : String(error)}\n\n${USAGE}`);
+    return { code: 2, stdout, stderr };
+  }
+  const { values, positionals } = parsed;
+  const from = options.cwd ?? ((env.npm_lifecycle_event === 'build-set' && env.INIT_CWD) || process.cwd());
+  const library = resolve(from, values.library ?? join(home, 'Music/MultiTracks'));
+  const padsPath = values.pads === undefined ? undefined : resolve(from, values.pads);
+
+  try {
+    if (isEdit) {
+      await edit(argv.slice(1));
+    } else if (values.skeleton === true) {
+      await skeleton();
+    } else if (values.list === true && values.plan === true) {
+      await planList();
+    } else if (values.list === true) {
+      await list();
+    } else if (values.lights === true) {
+      await lights();
+    } else {
+      await build();
+    }
+  } catch (error) {
+    if (error instanceof UsageExit) return { code: 2, stdout, stderr };
+    throw error;
+  }
+  return { code, stdout, stderr };
+
 
 async function edit(args: string[]): Promise<void> {
   const { folder, action } = await parseEditArgs(args);
@@ -319,25 +355,27 @@ async function edit(args: string[]): Promise<void> {
       limits: eosLimits(),
       proPresenterTimeoutMs: proPresenterTimeout(),
       proPresenterAgainMs: proPresenterAgain(),
+      lightsPicks: join(appSupport, LIGHTS_PICKS_FILE),
+      lightsConfigPath,
     });
   } catch (error) {
-    console.error(error instanceof Error ? error.message : String(error));
-    process.exitCode = 1;
+    err(error instanceof Error ? error.message : String(error));
+    code = 1;
     return;
   }
   if (!result.ok) {
     fail(result.problems);
     return;
   }
-  console.log(summary(result.date, result.songs, result.warnings, result.setPath));
-  for (const line of result.lightsLines) console.log(line);
+  out(summary(result.date, result.songs, result.warnings, result.setPath));
+  for (const line of result.lightsLines) out(line);
   if (result.manifestProblem !== undefined) {
-    console.error(result.manifestProblem);
-    process.exitCode = 1;
+    err(result.manifestProblem);
+    code = 1;
   }
   if (result.lightsProblem !== undefined) {
-    console.error(result.lightsProblem);
-    process.exitCode = 1;
+    err(result.lightsProblem);
+    code = 1;
   }
 }
 
@@ -429,7 +467,7 @@ async function parseEditArgs(args: string[]): Promise<{ folder: string; action: 
     const info = await stat(resolved).catch(() => undefined);
     folder = info?.isFile() && resolved.endsWith('.als') ? dirname(resolved) : resolved;
   } else {
-    const root = resolve(from, editOutputRoot ?? join(homedir(), 'Music/Ableton/Sets'));
+    const root = resolve(from, editOutputRoot ?? join(home, 'Music/Ableton/Sets'));
     folder = setFolder(root, date ?? defaultSetDate(new Date()));
   }
 
@@ -463,8 +501,10 @@ async function lights(): Promise<void> {
     proPresenterAgainMs: proPresenterAgain(),
     playlist: values.playlist,
     previousTitles: recorded.ok ? recorded.recipe.lights?.labelled : undefined,
+    lightsPicks: join(appSupport, LIGHTS_PICKS_FILE),
+    lightsConfigPath,
   });
-  for (const line of run.lines) console.log(line);
+  for (const line of run.lines) out(line);
   if (run.problem !== undefined) {
     fail([run.problem]);
   } else {
@@ -477,8 +517,8 @@ async function lights(): Promise<void> {
         labelled: run.labelled,
       },
     })).catch((error: unknown) => {
-      console.error(`${LIGHTS_UNRECORDED} ${oneLine(error)}`);
-      process.exitCode = 1;
+      err(`${LIGHTS_UNRECORDED} ${oneLine(error)}`);
+      code = 1;
     });
   }
 }
@@ -497,12 +537,12 @@ async function list(): Promise<void> {
   const replace = replaces(date);
   const listing = await listSongs({ library, pads: padsPath });
   if (listing.ok) {
-    for (const song of listing.songs) console.log(songLine(song));
+    for (const song of listing.songs) out(songLine(song));
     const found = existingSet(date, replace);
-    if (found !== undefined) console.log(existingSetLine(found));
+    if (found !== undefined) out(existingSetLine(found));
   } else {
-    console.error(listing.problem);
-    process.exitCode = 1;
+    err(listing.problem);
+    code = 1;
   }
 }
 
@@ -535,9 +575,9 @@ async function planList(): Promise<void> {
   const meters = await Promise.all(folders.map((folder) => (folder === undefined ? undefined : startingMeter(library, folder))));
   const locators = await Promise.all(folders.map((folder) => (folder === undefined ? undefined : locatorNames(library, folder))));
   const warnings = [...planWarnings(plan.songs, folders, meters), ...chartWarnings(plan.songs, skipped), ...headingWarnings(plan.songs, locators, skipped)];
-  for (const line of planListing({ date, plan, picks, skipped, transitions, problems, sources, warnings, existingSet: existingSet(date, replace) })) console.log(line);
+  for (const line of planListing({ date, plan, picks, skipped, transitions, problems, sources, warnings, existingSet: existingSet(date, replace) })) out(line);
   if (listingHasProblems({ picks, problems })) {
-    process.exitCode = 1;
+    code = 1;
     return;
   }
   try {
@@ -606,8 +646,8 @@ async function skeleton(): Promise<void> {
     const songNote = leftOutNote(song.title, leftOut);
     if (songNote !== undefined) notes.push(songNote);
   }
-  for (const line of skeletonLines(songs)) console.log(line);
-  for (const line of notes) console.error(line);
+  for (const line of skeletonLines(songs)) out(line);
+  for (const line of notes) err(line);
   if (problems.length > 0) fail(problems);
 }
 
@@ -656,7 +696,7 @@ async function build(): Promise<void> {
   try {
     const stemMap = await stemMapFile();
     // Read before anything is written, so a lights config that is missing or broken is the build's one problem line.
-    const lights = await readLightsConfig();
+    const lights = await readLightsConfig(lightsConfigPath);
     const manifest = setManifestPath();
     const result = await buildSet({
       library,
@@ -670,7 +710,7 @@ async function build(): Promise<void> {
       pads: padsPath,
       ...(plan === undefined ? {} : { numbers: plan.numbers }),
       recipe: {
-        stemMapPath: DEFAULT_STEM_MAP_PATH,
+        stemMapPath: stemMapPath,
         setManifest: manifest,
         showFolder: showFolder(),
         ...(values.plan === true
@@ -699,19 +739,19 @@ async function build(): Promise<void> {
       // The set is built either way, so its summary prints; a manifest left unwritten would keep last week's charts on
       // this week's set, so it is one line on stderr and exit 1.
       const written = await writeSetManifest(manifest, buildManifest(result.songs, planSongs, result.durations)).then(() => undefined, oneLine);
-      console.log(summary(date, result.songs, warnings, result.setPath, plan?.numbers));
+      out(summary(date, result.songs, warnings, result.setPath, plan?.numbers));
       await weeklyShow(date, lights);
       if (written !== undefined) {
-        console.error(`The set is built, but the set manifest ${manifest} cannot be written: ${written}. The chart view still shows the last manifest's charts.`);
-        process.exitCode = 1;
+        err(`The set is built, but the set manifest ${manifest} cannot be written: ${written}. The chart view still shows the last manifest's charts.`);
+        code = 1;
       }
     } else {
-      for (const problem of result.problems) console.error(problem);
-      process.exitCode = 1;
+      for (const problem of result.problems) err(problem);
+      code = 1;
     }
   } catch (error) {
-    console.error(error instanceof Error ? error.message : String(error));
-    process.exitCode = 1;
+    err(error instanceof Error ? error.message : String(error));
+    code = 1;
   }
 }
 
@@ -724,10 +764,10 @@ async function weeklyShow(date: string, config: LightsConfig): Promise<void> {
   const folder = showFolder();
   try {
     const path = await makeWeeklyShow({ showFolder: folder, config, date });
-    for (const line of path === undefined ? [noTemplateLine(folder, config.templateShowName)] : weeklyShowLines(path)) console.log(line);
+    for (const line of path === undefined ? [noTemplateLine(folder, config.templateShowName)] : weeklyShowLines(path)) out(line);
   } catch (error) {
-    console.error(`The set is built, but the weekly show file cannot be made in ${folder}: ${oneLine(error)}. The lights step is not done.`);
-    process.exitCode = 1;
+    err(`The set is built, but the weekly show file cannot be made in ${folder}: ${oneLine(error)}. The lights step is not done.`);
+    code = 1;
   }
 }
 
@@ -849,7 +889,7 @@ function skips(songs: number): Skipped {
 // The plan for `date`, of --service-type and --plan-id, read with the token from its file before any request; or
 // undefined, with the token's or the plan's problems printed and exit 1.
 async function readWeekPlan(date: string): Promise<Plan | undefined> {
-  const connected = await connect(process.env, from);
+  const connected = await connect(env, from);
   if (!connected.ok) return fail([connected.problem]);
   const reading = await readPlan({
     ...connected.connection,
@@ -862,8 +902,8 @@ async function readWeekPlan(date: string): Promise<Plan | undefined> {
 
 // Prints each problem on stderr and sets exit 1.
 function fail(problems: string[]): undefined {
-  for (const problem of problems) console.error(problem);
-  process.exitCode = 1;
+  for (const problem of problems) err(problem);
+  code = 1;
   return undefined;
 }
 
@@ -871,9 +911,9 @@ function fail(problems: string[]): undefined {
 // EOS_SETTLE_MS for the wait after a Go To Cue and EOS_KEY_GAP_MS for the gap between the key messages of a save when
 // each is a number of 0 or more, all for the tests and not a user setting, like PCO_TIMEOUT_MS; else Eos's own limits.
 function eosLimits(): EosLimits {
-  const value = Number(process.env.EOS_TIMEOUT_MS);
-  const settleMs = nonNegative(process.env.EOS_SETTLE_MS) ?? EOS_LIMITS.settleMs;
-  const keyGapMs = nonNegative(process.env.EOS_KEY_GAP_MS) ?? EOS_LIMITS.keyGapMs;
+  const value = Number(env.EOS_TIMEOUT_MS);
+  const settleMs = nonNegative(env.EOS_SETTLE_MS) ?? EOS_LIMITS.settleMs;
+  const keyGapMs = nonNegative(env.EOS_KEY_GAP_MS) ?? EOS_LIMITS.keyGapMs;
   return Number.isFinite(value) && value > 0 ? { answerMs: value, savedMs: value, settleMs, keyGapMs } : { ...EOS_LIMITS, settleMs, keyGapMs };
 }
 
@@ -886,14 +926,14 @@ function nonNegative(text: string | undefined): number | undefined {
 // How long a request of the lights mode to ProPresenter waits for its answer: PROPRESENTER_TIMEOUT_MS when it is a
 // positive number, for the tests and not a user setting, like EOS_TIMEOUT_MS; else ProPresenter's own limit.
 function proPresenterTimeout(): number {
-  const value = Number(process.env.PROPRESENTER_TIMEOUT_MS);
+  const value = Number(env.PROPRESENTER_TIMEOUT_MS);
   return Number.isFinite(value) && value > 0 ? value : PROPRESENTER_TIMEOUT_MS;
 }
 
 // How long the lights mode waits before it asks ProPresenter for a picture again: PROPRESENTER_AGAIN_MS when it is a
 // number of 0 or more, for the tests and not a user setting, like EOS_SETTLE_MS; else ProPresenter's own second.
 function proPresenterAgain(): number {
-  return nonNegative(process.env.PROPRESENTER_AGAIN_MS) ?? PROPRESENTER_AGAIN_MS;
+  return nonNegative(env.PROPRESENTER_AGAIN_MS) ?? PROPRESENTER_AGAIN_MS;
 }
 
 // The transitions of a typed command: each flag's, a --gap giving none.
@@ -909,27 +949,27 @@ function templatePath(): string {
 // The folder a build writes the set folder in, and the one --list and --plan --list look in for the set folder for the
 // date: --output-root, or ~/Music/Ableton/Sets.
 function outputRoot(): string {
-  return resolve(from, values['output-root'] ?? join(homedir(), 'Music/Ableton/Sets'));
+  return resolve(from, values['output-root'] ?? join(home, 'Music/Ableton/Sets'));
 }
 
 // The show folder a build looks in for the template show file and makes the weekly show file in, and the lights mode
 // looks in for the weekly show file: --show-folder,
 // resolved against the folder the command runs from as --output-root is, or Eos's own show folder, ~/Documents/ETC.
 function showFolder(): string {
-  return resolve(from, values['show-folder'] ?? join(homedir(), 'Documents/ETC'));
+  return resolve(from, values['show-folder'] ?? join(home, 'Documents/ETC'));
 }
 
 // The connections config the lights mode reads Eos's address and cue list from: --connections-config, resolved against
 // the folder the command runs from as --output-root is, or in the app's support folder the Production one, which names
 // the stage's Eos and ProPresenter, or the Dev one under --dev.
 function connectionsConfigPath(): string {
-  return resolve(from, values['connections-config'] ?? join(APP_SUPPORT, values.dev === true ? DEV_CONNECTIONS_FILE : PRODUCTION_CONNECTIONS_FILE));
+  return resolve(from, values['connections-config'] ?? join(appSupport, values.dev === true ? DEV_CONNECTIONS_FILE : PRODUCTION_CONNECTIONS_FILE));
 }
 
 // The set manifest a build writes: --set-manifest, resolved against the folder the command runs from as --output-root
 // is, or the server's own default, set-manifest.json in the app's support folder.
 function setManifestPath(): string {
-  return resolve(from, values['set-manifest'] ?? join(APP_SUPPORT, SET_MANIFEST_FILE));
+  return resolve(from, values['set-manifest'] ?? join(appSupport, SET_MANIFEST_FILE));
 }
 
 // Whether the command replaces the set folder for the date: true when --replace names it, false with no --replace. A
@@ -962,7 +1002,7 @@ function existingSet(date: string, replace: boolean): { folder: string; replace:
 // one line that names the file and keeps the cause's own message, such as the line and column of a stray comma. A map
 // of the wrong shape throws one line that names the file too, before the build walks the map (stemMapShape).
 function stemMapFile(): Promise<StemMap> {
-  return readStemMapFile(DEFAULT_STEM_MAP_PATH);
+  return readStemMapFile(stemMapPath);
 }
 
 // The set's name, each song with the bar it starts on, the tempo and meter it starts in and the transition after it,
@@ -1029,4 +1069,13 @@ function songPosition(flag: string, text: string, value: string, songs: number):
   const position = /^\d+$/.test(text) ? Number(text) : 0;
   if (position < 1 || position > songs) usage(`--${flag} must name a song by its position, a whole number from 1 to ${songs}, not "${value}".`);
   return position;
+}
+
+}
+
+if (process.argv[1] !== undefined && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const result = await runBuildSetCli(process.argv.slice(2));
+  if (result.stdout) process.stdout.write(result.stdout);
+  if (result.stderr) process.stderr.write(result.stderr);
+  process.exitCode = result.code;
 }

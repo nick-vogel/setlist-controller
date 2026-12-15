@@ -46,6 +46,8 @@ export type EditOptions = {
   limits?: EosLimits;
   proPresenterTimeoutMs?: number;
   proPresenterAgainMs?: number;
+  lightsPicks?: string | undefined;
+  lightsConfigPath?: string | undefined;
 };
 
 export type EditResult =
@@ -181,6 +183,8 @@ export async function editSet(options: EditOptions): Promise<EditResult> {
       proPresenterAgainMs: options.proPresenterAgainMs ?? PROPRESENTER_AGAIN_MS,
       playlist: recipe.lights.playlist,
       previousTitles: recipe.lights.labelled ?? recipe.songs.map((song) => song.title),
+      lightsPicks: options.lightsPicks,
+      lightsConfigPath: options.lightsConfigPath,
     });
     lightsLines = run.lines;
     lightsProblem = run.problem;

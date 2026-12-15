@@ -13,7 +13,7 @@ import type { SetCharts, SetManifest } from '../src/shared/set-manifest.ts';
 import type { Snapshot } from '../src/shared/snapshot.ts';
 import { CHURCH_SHOW, startFakeEos } from './fake-eos.ts';
 import { startFakeProPresenter } from './fake-propresenter.ts';
-import { runScript, type ScriptResult } from './package-script.ts';
+import type { ScriptResult } from './package-script.ts';
 import { loaded, readSetup, startRig, type Rig } from './harness.ts';
 import {
   addPad,
@@ -36,6 +36,7 @@ import {
   readSetXml,
   readStemMap,
   removeWorkspaces,
+  runBuildSet,
   setPath,
   snapshotFolder,
   STEM_MAP_PATH,
@@ -62,7 +63,7 @@ afterEach(async () => {
 });
 
 function run(args: string[], env: NodeJS.ProcessEnv = {}): Promise<ScriptResult> {
-  return runScript('build-set', args, { env });
+  return runBuildSet(args, { env });
 }
 
 const buildPaths = (workspace: Workspace) => [

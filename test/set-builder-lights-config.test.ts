@@ -1,4 +1,3 @@
-import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { cp, mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
@@ -13,15 +12,16 @@ import {
   lightsPaths,
   projectFolder,
   REPO_ROOT,
+  runBuildSet,
   setPath,
   snapshotFolder,
   writeConnectionsConfig,
   type Workspace,
 } from './set-builder-harness.ts';
 import {
-  appWith,
   buildPaths,
   fakeEos,
+  lightsConfigFile,
   problemLine,
   run,
   shared,
@@ -34,7 +34,6 @@ import {
   withShowOpen,
   writes,
 } from './set-builder-lights-harness.ts';
-import { outputOf } from './package-script.ts';
 
 // The lights mode of the set builder, `pnpm build-set --lights` (test/set-builder-lights-harness.ts): the lights
 // config, the usage errors, and the problems found before a song cue is written.
@@ -49,17 +48,13 @@ describe('pnpm build-set, the song cue label of the lights config', () => {
     { name: 'gives no songCueLabel', config: NAMES, line: `${SHAPE} songCueLabel is missing.` },
     { name: 'gives songCueLabel as a list', config: { ...NAMES, songCueLabel: ['Song {n}'] }, line: `${SHAPE} songCueLabel is a list.` },
     { name: 'gives a songCueLabel with no {n} in it', config: { ...NAMES, songCueLabel: 'Song 1' }, line: `${SHAPE} songCueLabel holds no {n}.` },
-  ])('prints one problem line without a stack, exits 1, builds no set and makes no copy when config/lights.json $name', { timeout: 30_000 }, async ({ config, line }) => {
-    const workspace = await createWorkspace();
-    const app = join(workspace.dir, 'app');
-    await cp(join(REPO_ROOT, 'src'), join(app, 'src'), { recursive: true });
-    await mkdir(join(app, 'config'));
-    await cp(join(REPO_ROOT, 'config/stem-map.json'), join(app, 'config/stem-map.json'));
-    await writeFile(join(app, 'config/lights.json'), `${JSON.stringify(config, null, 2)}\n`);
+  ])('prints one problem line without a stack, exits 1, builds no set and makes no copy when config/lights.json $name', async ({ config, line }) => {
+    const workspace = await createWorkspace({ sharedLibrary: true });
+    const lightsConfigPath = await lightsConfigFile(workspace, config);
     await addTemplateShow(workspace, '2026-11-10 09-00-00', 'the template show file');
     const before = await snapshotFolder(workspace.showFolder);
 
-    const result = await outputOf(spawn(process.execPath, [join(app, 'src/set-builder/main.ts'), 'grace', '--date', DATE, ...buildPaths(workspace)], { cwd: workspace.dir }));
+    const result = await runBuildSet(['grace', '--date', DATE, ...buildPaths(workspace)], { cwd: workspace.dir, lightsConfigPath });
 
     expect(result.stderr.trimEnd()).toBe(line);
     expect(result.code).toBe(1);
@@ -69,17 +64,12 @@ describe('pnpm build-set, the song cue label of the lights config', () => {
     expect(await snapshotFolder(workspace.showFolder)).toEqual(before);
   });
 
-  it('stops the lights mode on a lights config with a problem too, with the same one line, before it reads the set or connects to Eos', { timeout: 30_000 }, async () => {
+  it('stops the lights mode on a lights config with a problem too, with the same one line, before it reads the set or connects to Eos', async () => {
     const workspace = stage();
-    const app = join(workspace.dir, `app ${stages}`);
-    await cp(join(REPO_ROOT, 'src'), join(app, 'src'), { recursive: true });
-    await mkdir(join(app, 'config'));
-    await writeFile(join(app, 'config/lights.json'), `${JSON.stringify(NAMES, null, 2)}\n`);
+    const lightsConfigPath = await lightsConfigFile(workspace, NAMES);
     const { eos, config } = await fakeEos(workspace);
 
-    const result = await outputOf(
-      spawn(process.execPath, [join(app, 'src/set-builder/main.ts'), '--lights', '--date', '2027-01-03', ...lightsPaths(workspace, config)], { cwd: workspace.dir, env: { ...process.env, HOME: workspace.dir } }),
-    );
+    const result = await run(['--lights', '--date', '2027-01-03', ...lightsPaths(workspace, config)], { HOME: workspace.dir }, { cwd: workspace.dir, lightsConfigPath });
 
     expect(problemLine(result)).toBe(`${SHAPE} songCueLabel is missing.`);
     expect(result.code).toBe(1);
@@ -110,13 +100,13 @@ describe('pnpm build-set, the colour channels and the saturation of the lights c
     { name: 'gives saturation in quotes', config: { ...GOOD, saturation: '80' }, line: `${SATURATION} saturation is a string.` },
     { name: 'gives a saturation over 100', config: { ...GOOD, saturation: 120 }, line: `${SATURATION} saturation is 120.` },
     { name: 'gives a saturation under 0', config: { ...GOOD, saturation: -1 }, line: `${SATURATION} saturation is -1.` },
-  ])('prints one problem line without a stack, exits 1, builds no set and makes no copy when config/lights.json $name', { timeout: 30_000 }, async ({ config, line }) => {
-    const workspace = await createWorkspace();
-    const main = await appWith(workspace, config);
+  ])('prints one problem line without a stack, exits 1, builds no set and makes no copy when config/lights.json $name', async ({ config, line }) => {
+    const workspace = await createWorkspace({ sharedLibrary: true });
+    const lightsConfigPath = await lightsConfigFile(workspace, config);
     await addTemplateShow(workspace, '2026-11-10 09-00-00', 'the template show file');
     const before = await snapshotFolder(workspace.showFolder);
 
-    const result = await outputOf(spawn(process.execPath, [main, 'grace', '--date', DATE, ...buildPaths(workspace)], { cwd: workspace.dir }));
+    const result = await runBuildSet(['grace', '--date', DATE, ...buildPaths(workspace)], { cwd: workspace.dir, lightsConfigPath });
 
     expect(problemLine(result)).toBe(line);
     expect(result.code).toBe(1);
@@ -126,12 +116,12 @@ describe('pnpm build-set, the colour channels and the saturation of the lights c
     expect(await snapshotFolder(workspace.showFolder)).toEqual(before);
   });
 
-  it('stops the lights mode on them too, with the same one line, before it reads the set or connects to Eos', { timeout: 30_000 }, async () => {
+  it('stops the lights mode on them too, with the same one line, before it reads the set or connects to Eos', async () => {
     const workspace = stage();
-    const main = await appWith(workspace, { ...GOOD, saturation: 120 });
+    const lightsConfigPath = await lightsConfigFile(workspace, { ...GOOD, saturation: 120 });
     const { eos, config } = await fakeEos(workspace);
 
-    const result = await outputOf(spawn(process.execPath, [main, '--lights', '--date', THREE_PICTURES, ...lightsPaths(workspace, config)], { cwd: workspace.dir, env: { ...process.env, HOME: workspace.dir } }));
+    const result = await run(['--lights', '--date', THREE_PICTURES, ...lightsPaths(workspace, config)], { HOME: workspace.dir }, { cwd: workspace.dir, lightsConfigPath });
 
     expect(problemLine(result)).toBe(`${SATURATION} saturation is 120.`);
     expect(result.code).toBe(1);
