@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { cp, mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { join, relative } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { parseSet } from '../src/server/set-parser.ts';
@@ -22,6 +22,7 @@ import {
   readSet,
   REPO_ROOT,
   removeWorkspaces,
+  runBuildSet,
   projectFolder,
   setPath,
   snapshotFolder,
@@ -37,7 +38,7 @@ afterEach(removeWorkspaces);
 // Every path flag points into the test's workspace: the command's defaults write to ~/Music. `env` is added to the
 // environment the command runs in.
 function run(args: string[], cwd = REPO_ROOT, env: NodeJS.ProcessEnv = {}): Promise<ScriptResult> {
-  return runScript('build-set', args, { cwd, env });
+  return runBuildSet(args, { cwd, env });
 }
 
 // The usage text with each run of white space, its line breaks included, as one space, so a sentence reads whole
@@ -761,13 +762,12 @@ describe('pnpm build-set', { timeout: 30_000 }, () => {
       },
     },
   ])('prints one problem line without a stack, exits 1 and writes nothing when config/stem-map.json is $name', async ({ stemMap, group }) => {
-    const workspace = await createWorkspace();
-    const app = join(workspace.dir, 'app');
-    await cp(join(REPO_ROOT, 'src'), join(app, 'src'), { recursive: true });
-    await mkdir(join(app, 'config'));
-    await stemMap(join(app, 'config'));
+    const workspace = await createWorkspace({ sharedLibrary: true });
+    const configDir = join(workspace.dir, 'config');
+    await mkdir(configDir);
+    await stemMap(configDir);
 
-    const result = await outputOf(spawn(process.execPath, [join(app, 'src/set-builder/main.ts'), 'grace', '--date', DATE, ...paths(workspace)], { cwd: workspace.dir }));
+    const result = await runBuildSet(['grace', '--date', DATE, ...paths(workspace)], { cwd: workspace.dir, stemMapPath: join(configDir, 'stem-map.json') });
 
     expect(result.code).toBe(1);
     expect(result.stdout).toBe('');
@@ -776,6 +776,19 @@ describe('pnpm build-set', { timeout: 30_000 }, () => {
     expect(result.stderr).toContain('config/stem-map.json');
     if (group !== undefined) expect(result.stderr).toContain(group);
     expect(existsSync(projectFolder(workspace))).toBe(false);
+  });
+
+  it('subprocess smoke: builds a set and returns usage exit 2 through the real CLI entry point', async () => {
+    const workspace = await createWorkspace({ sharedLibrary: true });
+
+    const built = await runScript('build-set', ['grace', '--date', DATE, ...paths(workspace)]);
+    expect(built.code).toBe(0);
+    expect(built.stderr).toBe('');
+    expect(existsSync(setPath(workspace))).toBe(true);
+
+    const bad = await runScript('build-set', ['grace', '--bogus']);
+    expect(bad.code).toBe(2);
+    expect(bad.stderr).toContain('Usage:');
   });
 });
 

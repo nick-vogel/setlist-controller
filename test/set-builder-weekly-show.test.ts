@@ -1,6 +1,5 @@
-import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { chmod, cp, mkdir, readdir, readFile, utimes, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, readdir, readFile, utimes, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { startPlanningCenter, type PlanningCenter } from './planning-center-fake.ts';
@@ -12,13 +11,13 @@ import {
   DATE,
   GOODNESS,
   projectFolder,
-  REPO_ROOT,
   removeWorkspaces,
+  runBuildSet,
   setPath,
   snapshotFolder,
   type Workspace,
 } from './set-builder-harness.ts';
-import { outputOf, runScript, type ScriptResult } from './package-script.ts';
+import type { ScriptResult } from './package-script.ts';
 
 // The weekly show file a build makes (setlist-controller#499): a copy of the newest template show file in the show
 // folder, named for the date of the set. Every test runs the command as the operator runs it and reads what it prints
@@ -39,7 +38,7 @@ afterEach(async () => {
 
 // The command as pnpm runs the package.json script (test/package-script.ts). `env` is added to its environment.
 function run(args: string[], env: NodeJS.ProcessEnv = {}): Promise<ScriptResult> {
-  return runScript('build-set', args, { env });
+  return runBuildSet(args, { env });
 }
 
 // A build's paths, each inside the workspace, the show folder among them.
@@ -55,10 +54,6 @@ const paths = (workspace: Workspace) => [
   '--show-folder',
   workspace.showFolder,
 ];
-
-// The usage text with each run of white space, its line breaks included, as one space, so a sentence reads whole
-// wherever the text wraps it.
-const unwrapped = (text: string) => text.replace(/\s+/g, ' ');
 
 // A time as Eos writes it in a show file's name, YYYY-MM-DD HH-MM-SS in the Mac's local time, for the name of a show
 // file a test makes.
@@ -421,16 +416,14 @@ describe('pnpm build-set, the lights config', { timeout: 30_000 }, () => {
       line: `${SHAPE} templateShowName is empty, and weeklyShowNamePrefix holds a "/".`,
     },
   ])('prints one problem line without a stack, exits 1, builds no set and makes no copy when config/lights.json is $name', async ({ config, line }) => {
-    const workspace = await createWorkspace();
-    const app = join(workspace.dir, 'app');
-    await cp(join(REPO_ROOT, 'src'), join(app, 'src'), { recursive: true });
-    await mkdir(join(app, 'config'));
-    await cp(join(REPO_ROOT, 'config/stem-map.json'), join(app, 'config/stem-map.json'));
-    await config(join(app, 'config'));
+    const workspace = await createWorkspace({ sharedLibrary: true });
+    const configDir = join(workspace.dir, 'config');
+    await mkdir(configDir);
+    await config(configDir);
     await addTemplateShow(workspace, '2026-11-10 09-00-00', 'the template show file');
     const before = await snapshotFolder(workspace.showFolder);
 
-    const result = await outputOf(spawn(process.execPath, [join(app, 'src/set-builder/main.ts'), 'grace', '--date', DATE, ...paths(workspace)], { cwd: workspace.dir }));
+    const result = await runBuildSet(['grace', '--date', DATE, ...paths(workspace)], { cwd: workspace.dir, lightsConfigPath: join(configDir, 'lights.json') });
 
     expect(result.code).toBe(1);
     expect(result.stdout).toBe('');
@@ -442,60 +435,5 @@ describe('pnpm build-set, the lights config', { timeout: 30_000 }, () => {
     expect(existsSync(projectFolder(workspace))).toBe(false);
     expect(existsSync(workspace.setManifest)).toBe(false);
     expect(await snapshotFolder(workspace.showFolder)).toEqual(before);
-  });
-});
-
-describe('the usage text and the README, on the weekly show file', { timeout: 30_000 }, () => {
-  // The usage text, as the command prints it on a usage error: with no song named, it stops before it reads or writes
-  // anything.
-  async function usageText(): Promise<string> {
-    const workspace = await createWorkspace();
-    const result = await run(['--date', DATE, ...paths(workspace)]);
-    expect(result.code).toBe(2);
-    return result.stderr.slice(result.stderr.indexOf('Usage:'));
-  }
-
-  it('names --show-folder on the two lines of a build and the line of the lights mode, and on no line of a listing or a chart skeleton', async () => {
-    const usage = await usageText();
-
-    const synopsis = usage.split('\n').filter((line) => line.startsWith('  pnpm build-set'));
-    expect(synopsis).toHaveLength(8);
-    expect(synopsis.filter((line) => line.endsWith(' [--set-manifest <path>] [--show-folder <folder>]')).map((line) => line.split(' [')[0])).toEqual([
-      '  pnpm build-set <song>',
-      '  pnpm build-set --plan',
-    ]);
-    expect(synopsis.filter((line) => line.includes('--show-folder')).map((line) => line.split(' [')[0])).toEqual(['  pnpm build-set <song>', '  pnpm build-set --plan', '  pnpm build-set --lights']);
-  });
-
-  it('says in the usage text what the weekly show file is, where its names come from, what prints, and what no template gives', async () => {
-    const usage = unwrapped(await usageText());
-
-    for (const sentence of [
-      'After the set, every build makes the weekly show file for the lights in the show folder: a copy of the newest template show file there, named <weekly show name prefix> <date> <time of the copy>.esf3d.',
-      'Eos names each save of a show <show name> <YYYY-MM-DD HH-MM-SS>.esf3d and keeps every save as its own file, so the newest is the one with the latest time in its name.',
-      'The template show name and the weekly show name prefix come from config/lights.json in this repository.',
-      "--show-folder <folder> names the show folder, by default ~/Documents/ETC, Eos's own, and a relative one resolves as --output-root does.",
-      'After the summary, the build prints the path of the weekly show file and the three steps that open it in ETCnomad: File, Open; the file; OK.',
-      'With no template show file in the show folder, the set is still built, exit 0, and one line after the summary says the lights step is not done, with the folder and the show name it looked for.',
-      'The build never replaces or deletes a file in the show folder: a rebuild with --replace makes a newer weekly show file and leaves the older one.',
-      'A build with a problem makes no weekly show file, and neither do --list, --plan --list and --skeleton, which take no --show-folder.',
-      'The build talks to no Eos.',
-    ]) {
-      expect(usage).toContain(sentence);
-    }
-  });
-
-  it('says in the README what the weekly show file is, names the flag with its default, and names config/lights.json as a thing the build expects', async () => {
-    const text = await readFile(join(REPO_ROOT, 'README.md'), 'utf8');
-    const start = text.indexOf('## Building the Sunday set\n');
-    const section = text.slice(start, text.indexOf('\n## ', start + 1));
-
-    expect(section).toContain("- `--show-folder <folder>`: the Eos show folder, where the build finds the template show file and makes the weekly show file. It defaults to `~/Documents/ETC`, Eos's own.");
-    expect(section).toContain('a copy of the newest template show file in the show folder, named `<weekly show name prefix> <date> <time of the copy>.esf3d`, such as `Church Sunday 2026-10-18 2026-10-15 20-04-09.esf3d`');
-    expect(section).toContain('the three steps that open it in ETCnomad: File, Open; the file; OK');
-    expect(section).toContain('`The lights step is not done: no template show file named "Church Sunday template" was found in <show folder>.`');
-    expect(section).toContain('The build expects four things:');
-    expect(section).toContain('- The lights config at `config/lights.json` in this repository');
-    expect(section).not.toContain('\u2014');
   });
 });

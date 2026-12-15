@@ -68,6 +68,7 @@ export type LightsOptions = {
   // cues already labelled by an earlier `--lights` run can be matched and updated in place.
   previousTitles?: string[] | undefined;
   lightsPicks?: string | undefined;
+  lightsConfigPath?: string | undefined;
 };
 
 // Eos's address, the number of the cue list the song cues are in, and the name of the Mac it is on, the one the summary
@@ -102,11 +103,12 @@ export async function lightsStep({
   playlist,
   previousTitles,
   lightsPicks = join(APP_SUPPORT, LIGHTS_PICKS_FILE),
+  lightsConfigPath,
 }: LightsOptions): Promise<LightsRun> {
   // A lights config that is missing or broken is the mode's one problem line, as it is the build's.
   let config: LightsConfig;
   try {
-    config = await readLightsConfig();
+    config = await readLightsConfig(lightsConfigPath);
   } catch (error) {
     return { lines: [], problem: oneLine(error) };
   }

@@ -44,6 +44,7 @@ export type ServerOptions = {
   // heartbeat does, so tests that step Live without advancing `clock` still receive trailing flushes;
   // tests of the hub's pacing pass a manual clock here.
   hubClock?: Clock;
+  heartbeatMs?: number;
   // Where the foot pedal's messages come from. With none, the pedal does nothing. Production passes
   // the CoreMIDI adapter, which start-up.ts opens through the loader main.ts hands it from
   // native-loaders.ts, so the server itself never loads it.
@@ -102,7 +103,7 @@ export const DEFAULTS = {
   webRoot: resolve(import.meta.dirname, '../../dist/web'),
   clock: realClock,
   hubClock: realClock,
-} satisfies Required<Omit<ServerOptions, 'midiInput' | 'pedalConfigPath' | 'targets' | 'connectionsConfigPath' | 'targetKinds' | 'flags' | 'setManifestPath' | 'leaderSecret' | 'producerSecret' | 'latenessLog' | 'powerSource'>>;
+} satisfies Required<Omit<ServerOptions, 'heartbeatMs' | 'midiInput' | 'pedalConfigPath' | 'targets' | 'connectionsConfigPath' | 'targetKinds' | 'flags' | 'setManifestPath' | 'leaderSecret' | 'producerSecret' | 'latenessLog' | 'powerSource'>>;
 
 // AbletonOSC has no cue point listener, so the set is read again on this beat. The controller sends
 // the read only while Live is stopped, as it does for the leader's Refresh.
@@ -118,7 +119,7 @@ const CANCELS_SCHEDULE = new Set<Command['kind']>(['stop', 'jump', 'next', 'prev
 
 export async function startServer(options: ServerOptions): Promise<Server> {
   const { httpHost, httpPort, oscSendPort, oscReceivePort, webRoot, clock, hubClock } = { ...DEFAULTS, ...options };
-  const { midiInput, pedalConfigPath, targets = [], connectionsConfigPath, targetKinds = {}, flags: registry = FLAGS, setManifestPath, leaderSecret, producerSecret, latenessLog, powerSource } = options;
+  const { heartbeatMs, midiInput, pedalConfigPath, targets = [], connectionsConfigPath, targetKinds = {}, flags: registry = FLAGS, setManifestPath, leaderSecret, producerSecret, latenessLog, powerSource } = options;
   const log = latenessLog ? openLatenessLog(latenessLog) : null;
   const secrets: HubSecrets = { leader: leaderSecret, producer: producerSecret };
   // Read once at start, so the setup screen's first read of the pedal already says what is wrong with it.
@@ -385,6 +386,7 @@ export async function startServer(options: ServerOptions): Promise<Server> {
     (given) => (given.kind === 'refresh' ? refresh() : command(given)),
     (command) => connections.command(command),
     hubClock,
+    heartbeatMs,
   );
   const live = await startLiveBridge({
     sendPort: oscSendPort,

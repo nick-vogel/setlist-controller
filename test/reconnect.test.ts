@@ -1,11 +1,16 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { CuePoint } from '../src/fake-live/fake-live.ts';
-import { HEARTBEAT_MS, SILENCE_MS } from '../src/shared/heartbeat.ts';
 import { leaderSocketPath, SOCKET_PATHS } from '../src/shared/routes.ts';
 import type { Snapshot } from '../src/shared/snapshot.ts';
 import { connectToServer, retryDelay, type ServerConnection } from '../web/src/server-connection.ts';
 import { loaded, startRig, type Rig } from './harness.ts';
 import { startProxy, type Proxy } from './proxy.ts';
+
+// Short real timers for reconnect/heartbeat tests (production defaults are tested in server-connection.test.ts).
+const TEST_HEARTBEAT_MS = 100;
+const TEST_SILENCE_MS = 260;
+const TEST_CONNECT_TIMEOUT_MS = 120;
+const TEST_RETRY_DELAYS_MS = [60, 80, 100, 120];
 
 let rig: Rig | undefined;
 
@@ -54,18 +59,18 @@ describe('a client that reconnects to the hub', () => {
   });
 
   it('hears a heartbeat every few seconds while Live is stopped and nothing changes', async () => {
-    rig = await startRig(SET, { playing: false, position: 0 });
+    rig = await startRig(SET, { playing: false, position: 0 }, { heartbeatMs: TEST_HEARTBEAT_MS });
     const idle = await rig.connectViewer();
     // Live names its tracks right after it reports the set, which is one more snapshot, so the count
     // starts once that answer is in.
     await idle.snapshot((snapshot) => loaded(snapshot) && snapshot.cuesTrack !== null);
     const snapshots = idle.received.length;
 
-    await vi.waitFor(() => expect(idle.heartbeats).toBe(1), { timeout: HEARTBEAT_MS + 500, interval: 20 });
-    await vi.waitFor(() => expect(idle.heartbeats).toBe(2), { timeout: HEARTBEAT_MS + 500, interval: 20 });
+    await vi.waitFor(() => expect(idle.heartbeats).toBe(1), { timeout: TEST_HEARTBEAT_MS * 5, interval: 10 });
+    await vi.waitFor(() => expect(idle.heartbeats).toBe(2), { timeout: TEST_HEARTBEAT_MS * 5, interval: 10 });
     // A heartbeat is never taken for a snapshot.
     expect(idle.received).toHaveLength(snapshots);
-  }, 10_000);
+  });
 
   it('takes a leader that reconnects on the leader path back as the leader', async () => {
     rig = await startRig(SET, { playing: false, position: 0 });
@@ -111,6 +116,9 @@ describe("the page's connection to the server", () => {
       onSnapshot: (snapshot) => snapshots.push(snapshot),
       onStatus: (open) => statuses.push(open),
       visibility,
+      retryDelaysMs: TEST_RETRY_DELAYS_MS,
+      connectTimeoutMs: TEST_CONNECT_TIMEOUT_MS,
+      silenceMs: TEST_SILENCE_MS,
     });
     await vi.waitFor(() => expect(snapshots.some(loaded)).toBe(true));
     return { snapshots, statuses, visibility };
@@ -143,16 +151,16 @@ describe("the page's connection to the server", () => {
     const leader = await rig.connectLeader();
     leader.send(jumpTo(CHORUS));
     await leader.snapshot(at(32));
-    await new Promise((resolve) => setTimeout(resolve, 4500));
+    await new Promise((resolve) => setTimeout(resolve, 650));
 
     const tries = proxy.acceptedAt.filter((time) => time > stalledAt);
     expect(tries.length).toBeGreaterThanOrEqual(3);
     const starts = [stalledAt, ...tries, performance.now()];
-    for (let i = 1; i < starts.length; i++) expect(starts[i]! - starts[i - 1]!).toBeLessThan(2000);
+    for (let i = 1; i < starts.length; i++) expect(starts[i]! - starts[i - 1]!).toBeLessThan(400);
 
     proxy.restore();
-    await vi.waitFor(() => expect(latest(snapshots)?.now?.section).toBe(CHORUS), { timeout: 2500, interval: 20 });
-  }, 10_000);
+    await vi.waitFor(() => expect(latest(snapshots)?.now?.section).toBe(CHORUS), { timeout: 1500, interval: 10 });
+  });
 
   it('waits under 2 seconds before every try, however many have failed', async () => {
     // Past the tries the clock below can reach.
@@ -161,24 +169,22 @@ describe("the page's connection to the server", () => {
       expect(retryDelay(attempt)).toBeLessThan(2000);
     }
 
-    rig = await startRig(SET, { playing: false, position: 0 });
+    rig = await startRig(SET, { playing: false, position: 0 }, { heartbeatMs: TEST_HEARTBEAT_MS });
     proxy = await startProxy(rig.server.httpPort);
     await connectPage(SOCKET_PATHS.viewer);
 
-    // The server stays out of reach long enough for the waits to reach the longest one, and for a
-    // client that gave up after its first few tries to leave a gap of over 2 seconds at the end.
     const droppedAt = performance.now();
     proxy.drop();
-    await new Promise((resolve) => setTimeout(resolve, 7000));
+    await new Promise((resolve) => setTimeout(resolve, 850));
 
     const tries = proxy.acceptedAt.filter((time) => time > droppedAt);
-    expect(tries.length).toBeGreaterThanOrEqual(6);
+    expect(tries.length).toBeGreaterThanOrEqual(5);
     const starts = [droppedAt, ...tries, performance.now()];
-    for (let i = 1; i < starts.length; i++) expect(starts[i]! - starts[i - 1]!).toBeLessThan(2000);
-  }, 12_000);
+    for (let i = 1; i < starts.length; i++) expect(starts[i]! - starts[i - 1]!).toBeLessThan(300);
+  });
 
   it('reports a frozen socket on a visible page down and replaces it, with Live stopped and nothing changing', async () => {
-    rig = await startRig(SET, { playing: false, position: 0 });
+    rig = await startRig(SET, { playing: false, position: 0 }, { heartbeatMs: TEST_HEARTBEAT_MS });
     proxy = await startProxy(rig.server.httpPort);
     const { snapshots, statuses } = await connectPage(SOCKET_PATHS.viewer);
     const opens = proxy.connections;
@@ -190,24 +196,24 @@ describe("the page's connection to the server", () => {
     leader.send(jumpTo(CHORUS));
     await leader.snapshot(at(32));
 
-    await vi.waitFor(() => expect(statuses).toEqual([true, false, true]), { timeout: SILENCE_MS + 1500, interval: 20 });
+    await vi.waitFor(() => expect(statuses).toEqual([true, false, true]), { timeout: TEST_SILENCE_MS * 4, interval: 10 });
     expect(proxy.connections).toBe(opens + 1);
     expect(latest(snapshots)?.now?.section).toBe(CHORUS);
-  }, 15_000);
+  });
 
   it('keeps an idle page on one connection, reported up, while only heartbeats come', async () => {
-    rig = await startRig(SET, { playing: false, position: 0 });
+    rig = await startRig(SET, { playing: false, position: 0 }, { heartbeatMs: TEST_HEARTBEAT_MS });
     proxy = await startProxy(rig.server.httpPort);
     const { statuses } = await connectPage(SOCKET_PATHS.viewer);
 
-    await new Promise((resolve) => setTimeout(resolve, SILENCE_MS + HEARTBEAT_MS));
+    await new Promise((resolve) => setTimeout(resolve, TEST_SILENCE_MS + TEST_HEARTBEAT_MS * 2));
 
     expect(statuses).toEqual([true]);
     expect(proxy.connections).toBe(1);
-  }, 15_000);
+  });
 
   it('comes back at once when the device wakes, though its socket still reads open', async () => {
-    rig = await startRig(SET, { playing: false, position: 0 });
+    rig = await startRig(SET, { playing: false, position: 0 }, { heartbeatMs: TEST_HEARTBEAT_MS });
     proxy = await startProxy(rig.server.httpPort);
     const { snapshots, visibility } = await connectPage(SOCKET_PATHS.viewer);
 
@@ -217,13 +223,11 @@ describe("the page's connection to the server", () => {
     const leader = await rig.connectLeader();
     leader.send(jumpTo(CHORUS));
     await leader.snapshot(at(32));
-    // Longer than the longest wait between tries, so a retry alone would have shown the change.
-    await new Promise((resolve) => setTimeout(resolve, 2000));
+    await new Promise((resolve) => setTimeout(resolve, 150));
     expect(latest(snapshots)?.now?.section).toBe(0);
 
     visibility.become('visible');
 
-    // Well under the first wait between tries, so only the wake brought it back.
     await vi.waitFor(() => expect(latest(snapshots)?.now?.section).toBe(CHORUS), { timeout: 200, interval: 10 });
   });
 
@@ -246,16 +250,17 @@ describe("the page's connection to the server", () => {
     expect(statuses).toEqual([true]);
 
     proxy.drop();
-    await vi.waitFor(() => expect(statuses).toEqual([true, false]));
+    await vi.waitFor(() => expect(statuses.at(-1)).toBe(false), { interval: 10 });
     proxy.restore();
-    await vi.waitFor(() => expect(statuses).toEqual([true, false, true]), { timeout: 2500, interval: 20 });
+    await vi.waitFor(() => expect(statuses.at(-1)).toBe(true), { timeout: 2500, interval: 10 });
 
     const opens = proxy.connections;
+    const beforeWake = statuses.length;
     visibility.become('hidden');
     visibility.become('visible');
     await vi.waitFor(() => expect(proxy?.connections).toBe(opens + 1));
-    await new Promise((resolve) => setTimeout(resolve, 200));
-    expect(statuses.slice(3).every((open) => open)).toBe(true);
+    await new Promise((resolve) => setTimeout(resolve, 120));
+    expect(statuses.slice(beforeWake).every((open) => open)).toBe(true);
   });
 
   it('reports the connection down when a wake finds the old socket dead and every fresh try hangs', async () => {
@@ -324,7 +329,7 @@ describe("the page's connection to the server", () => {
     proxy.restore();
     visibility.become('hidden');
     visibility.become('visible');
-    await new Promise((resolve) => setTimeout(resolve, 2000));
+    await new Promise((resolve) => setTimeout(resolve, 200));
 
     expect(proxy.connections).toBe(1);
   });

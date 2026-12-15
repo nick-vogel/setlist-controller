@@ -145,6 +145,7 @@ export type RigOptions = {
   // Times the hub's position-only broadcast pacing (~20 Hz). Defaults to real time, matching
   // production, while tests of the pacing pass a manual clock they move by hand.
   hubClock?: Clock;
+  heartbeatMs?: number;
   // The playback Mac's power source, such as manualPowerSource() (power.ts), which the test sets by
   // hand. Given, the server adds the Playback Mac row after the others. None by default, so the power
   // is not known and no test's rows change.
@@ -154,7 +155,7 @@ export type RigOptions = {
 export async function startRig(
   cuePoints: CuePoint[],
   setup: LiveSetup = {},
-  { liveRunning = true, pedalConfig, targets, connectionsConfig = NO_CONNECTIONS, targetKinds, flags, latenessLog, setManifest, hubClock, power }: RigOptions = {},
+  { liveRunning = true, pedalConfig, targets, connectionsConfig = NO_CONNECTIONS, targetKinds, flags, latenessLog, setManifest, hubClock, heartbeatMs, power }: RigOptions = {},
 ): Promise<Rig> {
   let live = await startFakeLive({ cuePoints, ...setup });
   let running = true;
@@ -176,6 +177,7 @@ export async function startRig(
     oscReceivePort: 0,
     clock,
     hubClock,
+    heartbeatMs,
     midiInput: midi,
     pedalConfigPath: pedalConfig,
     targets,

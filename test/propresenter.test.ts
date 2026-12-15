@@ -202,10 +202,10 @@ describe('online and offline', () => {
     const before = versions();
 
     clock.advance(POLL_MS);
-    await vi.waitFor(() => expect(versions()).toBe(before + 1));
+    await vi.waitFor(() => expect(versions()).toBe(before + 1), { interval: 5 });
     await pro.idle();
     clock.advance(POLL_MS);
-    await vi.waitFor(() => expect(versions()).toBe(before + 2));
+    await vi.waitFor(() => expect(versions()).toBe(before + 2), { interval: 5 });
   });
 });
 
@@ -515,7 +515,7 @@ describe('the status stream', () => {
 
     clock.advance(10_000);
 
-    await vi.waitFor(() => expect(streamRequests()).toHaveLength(2));
+    await vi.waitFor(() => expect(streamRequests()).toHaveLength(2), { interval: 5 });
     await pro!.streaming();
     expect(versions()).toBe(before + 1);
     expect(await latest()).toMatchObject({ connection: 'online', problems: [] });
@@ -528,7 +528,7 @@ describe('the status stream', () => {
     await pro!.idle();
     expect(streamRequests()).toHaveLength(streams - 1);
     clock.advance(1);
-    await vi.waitFor(() => expect(streamRequests()).toHaveLength(streams));
+    await vi.waitFor(() => expect(streamRequests()).toHaveLength(streams), { interval: 5 });
     await pro!.streaming();
   };
 
@@ -1017,9 +1017,11 @@ describe('the playlist pick', () => {
 
     expect((await row((row) => row.pick?.picked !== null)).pick?.picked).toEqual(OCTOBER_25);
     const read = (path: string) => pro!.requests.some((request) => request.path === path);
-    await vi.waitFor(() => expect(read(`/v1/presentation/${THERE_IS_FREEDOM}`)).toBe(true));
+    const presentations = () => [...new Set(pro!.requests.filter(({ path }) => path.startsWith('/v1/presentation/')).map(({ path }) => path.split('/')[3]))].sort();
+    await vi.waitFor(() => expect(presentations()).toHaveLength(9), { interval: 5 });
+    await pro!.idle();
     expect(read(`/v1/playlist/${OCTOBER_25.id}`)).toBe(true);
-    expect([...new Set(pro!.requests.filter(({ path }) => path.startsWith('/v1/presentation/')).map(({ path }) => path.split('/')[3]))].sort()).toEqual(
+    expect(presentations()).toEqual(
       ['15C678B7', 'DFF092C1', '894B40A0', '27B59282', '964FAA23', '58C14FDA', '4CC08029', '46AE4CBD', '1D17EA27'].sort().map((start) => expect.stringMatching(new RegExp(`^${start}-`))),
     );
   });
@@ -1155,7 +1157,7 @@ describe('the cue', () => {
 
     // The bar line after 32 is 36, so Live lands on the pre chorus, 16, and plays on a beat.
     await lead({ kind: 'jump', song: 1, section: 1 }, (snapshot) => snapshot.jump?.section === 1);
-    await vi.waitFor(() => expect(rig!.received(JUMP)).toHaveLength(1));
+    await vi.waitFor(() => expect(rig!.received(JUMP)).toHaveLength(1), { interval: 5 });
     await play(5, 17);
     await lead({ kind: 'loop' }, (snapshot) => snapshot.loop?.section?.section === 1);
     await play(15, 16);
@@ -1281,7 +1283,7 @@ describe('the cue', () => {
 
     // In Ancient Gates' Count Off, before its first section with a group.
     producer.send({ kind: 'fire-again', target: 'propresenter' });
-    await vi.waitFor(() => expect(pro!.triggers()).toHaveLength(1));
+    await vi.waitFor(() => expect(pro!.triggers()).toHaveLength(1), { interval: 5 });
     expect(await sent()).toEqual([trigger(ANCIENT_GATES, 0)]);
 
     // In its Turnaround, after its Verse 1.
@@ -1290,7 +1292,7 @@ describe('the cue', () => {
     await play(8, 24);
     expect((await sent()).slice(1)).toEqual([trigger(ANCIENT_GATES, 0), trigger(ANCIENT_GATES, 1), CLEAR]);
     producer.send({ kind: 'fire-again', target: 'propresenter' });
-    await vi.waitFor(() => expect(pro!.slideCommands()).toHaveLength(2));
+    await vi.waitFor(() => expect(pro!.slideCommands()).toHaveLength(2), { interval: 5 });
 
     expect((await sent()).slice(4)).toEqual([CLEAR]);
   });
@@ -1423,12 +1425,12 @@ describe('the cue', () => {
     // From the third Chorus, a jump back to the second: the bar line after 64 is 68, so Live lands on
     // 48 and plays on a beat.
     await lead({ kind: 'jump', song: 1, section: 3 }, (snapshot) => snapshot.jump?.section === 3);
-    await vi.waitFor(() => expect(rig!.received(JUMP)).toHaveLength(1));
+    await vi.waitFor(() => expect(rig!.received(JUMP)).toHaveLength(1), { interval: 5 });
     await play(5, 49);
     expect((await triggers()).slice(2)).toEqual([trigger(WORTHY_OF_IT_ALL, 11)]);
 
     producer.send({ kind: 'fire-again', target: 'propresenter' });
-    await vi.waitFor(() => expect(pro!.triggers()).toHaveLength(4));
+    await vi.waitFor(() => expect(pro!.triggers()).toHaveLength(4), { interval: 5 });
 
     expect((await triggers()).slice(2)).toEqual([trigger(WORTHY_OF_IT_ALL, 11), trigger(WORTHY_OF_IT_ALL, 11)]);
   });
@@ -1517,7 +1519,7 @@ describe('the lateness of a cue', () => {
     // 16: handed 250 ms late.
     pro!.hang();
     await play(8.5, 16.5);
-    await vi.waitFor(() => expect(pro!.triggers()).toEqual([trigger(THERE_IS_FREEDOM, 5)]));
+    await vi.waitFor(() => expect(pro!.triggers()).toEqual([trigger(THERE_IS_FREEDOM, 5)]), { interval: 5 });
     await rig!.advanceConnected(300);
     pro!.answer();
 
@@ -1556,11 +1558,11 @@ describe('the lateness of a cue', () => {
 
     pro!.hang();
     await play(8.5, 16.5);
-    await vi.waitFor(() => expect(pro!.triggers()).toEqual([trigger(THERE_IS_FREEDOM, 5)]));
+    await vi.waitFor(() => expect(pro!.triggers()).toEqual([trigger(THERE_IS_FREEDOM, 5)]), { interval: 5 });
     pro!.dropStreams();
     await row((row) => row.connection === 'offline');
 
-    await vi.waitFor(async () => expect(await linesOf(path)).toEqual([lineFor('pre chorus', 250, null, 'There Is Freedom', 5)]));
+    await vi.waitFor(async () => expect(await linesOf(path)).toEqual([lineFor('pre chorus', 250, null, 'There Is Freedom', 5)]), { interval: 5 });
     expect((await latest()).lateness).toMatchObject({ last: 250, acted: null, actedMedian: null });
   });
 
@@ -1578,7 +1580,7 @@ describe('the lateness of a cue', () => {
     await play(16, 32.5);
     expect(await sent()).toEqual([]);
 
-    await vi.waitFor(async () => expect(await linesOf(path)).toEqual([lineFor('Chorus', 250, null, 'No Such Song')]));
+    await vi.waitFor(async () => expect(await linesOf(path)).toEqual([lineFor('Chorus', 250, null, 'No Such Song')]), { interval: 5 });
     await rig!.close();
     rig = undefined;
     expect(await linesOf(path)).toEqual([lineFor('Chorus', 250, null, 'No Such Song'), lineFor('End', 250, null, 'No Such Song')]);
@@ -1598,7 +1600,7 @@ describe('the lateness of a cue', () => {
     await play(16, 64.5);
     expect(await sent()).toEqual([CLEAR, CLEAR]);
 
-    await vi.waitFor(async () => expect(await linesOf(path)).toEqual([lineFor('Outro', 250, 250), lineFor('End', 250, 250)]));
+    await vi.waitFor(async () => expect(await linesOf(path)).toEqual([lineFor('Outro', 250, 250), lineFor('End', 250, 250)]), { interval: 5 });
   });
 
   it("acts on the clears of Ancient Gates' Turnaround, Interlude and End on their section starts", async () => {
@@ -1615,7 +1617,7 @@ describe('the lateness of a cue', () => {
     expect(await sent()).toEqual([CLEAR, CLEAR, CLEAR]);
 
     await vi.waitFor(async () =>
-      expect(await linesOf(path)).toEqual([lineFor('Turnaround', 250, 250, 'Ancient Gates'), lineFor('Interlude', 250, 250, 'Ancient Gates'), lineFor('End', 250, 250, 'Ancient Gates')]),
+      expect(await linesOf(path)).toEqual([lineFor('Turnaround', 250, 250, 'Ancient Gates'), lineFor('Interlude', 250, 250, 'Ancient Gates'), lineFor('End', 250, 250, 'Ancient Gates')]), { interval: 5 },
     );
   });
 });
@@ -1664,7 +1666,7 @@ async function press(producer: Awaited<ReturnType<typeof proRig>>['producer'], .
   for (const button of buttons) {
     const before = commandsReceived().length;
     producer.send({ kind: 'run-button', target: 'propresenter', button });
-    await vi.waitFor(() => expect(commandsReceived().length).toBe(before + 1));
+    await vi.waitFor(() => expect(commandsReceived().length).toBe(before + 1), { interval: 5 });
   }
   await pro!.idle();
 }
@@ -1810,7 +1812,7 @@ describe('the manual buttons', () => {
     const offline = next((snapshot) => proRow(snapshot)?.connection === 'offline');
     producer.send({ kind: 'run-button', target: 'propresenter', button: 'previous' });
     await offline;
-    await vi.waitFor(() => expect(errors.mock.calls.map(([line]) => String(line))).toContainEqual(expect.stringMatching(/^Setlist server: ProPresenter gave no answer to Previous slide \(\/v1\/presentation\/active\/previous\/trigger\) after \d+ ms\.$/)));
+    await vi.waitFor(() => expect(errors.mock.calls.map(([line]) => String(line))).toContainEqual(expect.stringMatching(/^Setlist server: ProPresenter gave no answer to Previous slide \(\/v1\/presentation\/active\/previous\/trigger\) after \d+ ms\.$/)), { interval: 5 });
     pro!.answer();
   });
 
@@ -1868,7 +1870,7 @@ describe('the manual buttons', () => {
     const online = next((snapshot) => proRow(snapshot)?.connection === 'online');
     clock.advance(POLL_MS);
     await online;
-    await vi.waitFor(() => expect(streamRequests()).toHaveLength(2));
+    await vi.waitFor(() => expect(streamRequests()).toHaveLength(2), { interval: 5 });
 
     // No presentation is active in the fake, so next has nothing to move. The row is read from the
     // snapshot the press brings, before the held stream request times out on the rig's 1 s.
@@ -1924,14 +1926,14 @@ describe('the manual buttons', () => {
     // ProPresenter holds every request. Half a beat past the pre chorus at 16, its trigger goes out.
     pro!.hang();
     await play(8.5, 16.5);
-    await vi.waitFor(() => expect(pro!.triggers()).toEqual([trigger(THERE_IS_FREEDOM, 5)]));
+    await vi.waitFor(() => expect(pro!.triggers()).toEqual([trigger(THERE_IS_FREEDOM, 5)]), { interval: 5 });
 
     producer.send({ kind: 'run-button', target: 'propresenter', button });
     const received = await heldPreChorusAnd(from, path);
     pro!.answer();
 
     expect(received).toEqual([trigger(THERE_IS_FREEDOM, 5)]);
-    await vi.waitFor(() => expect(preChorusAnd(from, path)).toEqual([trigger(THERE_IS_FREEDOM, 5), path]));
+    await vi.waitFor(() => expect(preChorusAnd(from, path)).toEqual([trigger(THERE_IS_FREEDOM, 5), path]), { interval: 5 });
   });
 
   it("never sends a Clear slide press still waiting behind the pre chorus's trigger when ProPresenter goes offline", async () => {
@@ -1942,7 +1944,7 @@ describe('the manual buttons', () => {
     // which puts ProPresenter offline.
     pro!.hang();
     await play(8.5, 16.5);
-    await vi.waitFor(() => expect(pro!.triggers()).toEqual([trigger(THERE_IS_FREEDOM, 5)]));
+    await vi.waitFor(() => expect(pro!.triggers()).toEqual([trigger(THERE_IS_FREEDOM, 5)]), { interval: 5 });
     const offline = next((snapshot) => proRow(snapshot)?.connection === 'offline');
     producer.send({ kind: 'run-button', target: 'propresenter', button: 'clear' });
     await offline;
@@ -1967,7 +1969,7 @@ describe('the manual buttons move the slides', () => {
     producer.send({ kind: 'disarm', target: 'propresenter' });
     await row((row) => row.arm === 'disarmed');
     producer.send({ kind: 'fire-again', target: 'propresenter' });
-    await vi.waitFor(() => expect(pro!.triggers()).toEqual([trigger(ANCIENT_GATES, 1)]));
+    await vi.waitFor(() => expect(pro!.triggers()).toEqual([trigger(ANCIENT_GATES, 1)]), { interval: 5 });
     await pro.idle();
 
     await press(producer, 'next');
@@ -2110,12 +2112,12 @@ describe('the manual buttons move the slides', () => {
     // ProPresenter holds the Turnaround's clear, and the press goes in line behind it.
     pro.hang();
     await play(3.5, 24);
-    await vi.waitFor(() => expect(commandsReceived().slice(2)).toEqual([CLEAR]));
+    await vi.waitFor(() => expect(commandsReceived().slice(2)).toEqual([CLEAR]), { interval: 5 });
     producer.send({ kind: 'run-button', target: 'propresenter', button: 'next' });
     await new Promise((resolve) => setTimeout(resolve, 100));
     pro.answer();
 
-    await vi.waitFor(() => expect(commandsReceived().slice(2)).toEqual([CLEAR, trigger(ANCIENT_GATES, 3)]));
+    await vi.waitFor(() => expect(commandsReceived().slice(2)).toEqual([CLEAR, trigger(ANCIENT_GATES, 3)]), { interval: 5 });
     await pro.idle();
     expect(pro.showing()).toEqual({ uuid: ANCIENT_GATES, index: 3 });
   });
@@ -2138,12 +2140,12 @@ describe('the manual buttons move the slides', () => {
     expect(await sent()).toEqual([trigger(ANCIENT_GATES, 1), trigger(ANCIENT_GATES, 2)]);
     pro.hang();
     await play(3.5, 24);
-    await vi.waitFor(() => expect(commandsReceived().slice(2)).toEqual([CLEAR]));
+    await vi.waitFor(() => expect(commandsReceived().slice(2)).toEqual([CLEAR]), { interval: 5 });
     producer.send({ kind: 'run-button', target: 'propresenter', button });
     producer.send({ kind: 'run-button', target: 'propresenter', button });
     await new Promise((resolve) => setTimeout(resolve, 100));
     pro.answer();
-    await vi.waitFor(() => expect(commandsReceived().slice(2)).toEqual([CLEAR, trigger(ANCIENT_GATES, first), path]));
+    await vi.waitFor(() => expect(commandsReceived().slice(2)).toEqual([CLEAR, trigger(ANCIENT_GATES, first), path]), { interval: 5 });
     await pro.idle();
     expect(pro.showing()).toEqual({ uuid: ANCIENT_GATES, index: second });
 
@@ -2199,7 +2201,7 @@ describe('the manual buttons move the slides', () => {
     producer.send({ kind: 'disarm', target: 'propresenter' });
     await row((row) => row.arm === 'disarmed');
     producer.send({ kind: 'fire-again', target: 'propresenter' });
-    await vi.waitFor(() => expect(pro!.triggers()).toEqual([trigger(ANCIENT_GATES, 1)]));
+    await vi.waitFor(() => expect(pro!.triggers()).toEqual([trigger(ANCIENT_GATES, 1)]), { interval: 5 });
     await pro.idle();
 
     await press(producer, 'clear', button);
@@ -2401,7 +2403,7 @@ describe('the pause by hand', () => {
     expect(await row((row) => row.arm === 'armed')).toMatchObject({ arm: 'armed', pause: null });
     // The bar line after 32 is 36, so Live lands on the pre chorus, 16, and plays on a beat.
     await lead({ kind: 'jump', song: 1, section: 1 }, (snapshot) => snapshot.jump?.section === 1);
-    await vi.waitFor(() => expect(rig!.received(JUMP)).toHaveLength(1));
+    await vi.waitFor(() => expect(rig!.received(JUMP)).toHaveLength(1), { interval: 5 });
     await play(5, 17);
     expect(await triggers()).toEqual([trigger(THERE_IS_FREEDOM, 5), trigger(THERE_IS_FREEDOM, 5)]);
   });
@@ -2570,7 +2572,7 @@ describe('the pause by hand', () => {
     // Fire again, long after, then the same gap.
     clock.advance(PAST_WINDOW_MS);
     producer.send({ kind: 'fire-again', target: 'propresenter' });
-    await vi.waitFor(() => expect(pro!.triggers()).toHaveLength(2));
+    await vi.waitFor(() => expect(pro!.triggers()).toHaveLength(2), { interval: 5 });
     await pro!.idle();
     clock.advance(358);
     await pro!.send(CHORUS);
@@ -2718,7 +2720,7 @@ describe('the pause by hand', () => {
     await pro!.streaming();
     pro!.hang();
     producer.send({ kind: 'run-button', target: 'propresenter', button: 'next' });
-    await vi.waitFor(() => expect(pro!.slideCommands()).toHaveLength(1));
+    await vi.waitFor(() => expect(pro!.slideCommands()).toHaveLength(1), { interval: 5 });
     clock.advance(5000);
     await pro!.send(CHORUS);
 
@@ -2736,7 +2738,7 @@ describe('the pause by hand', () => {
     clock.advance(PAST_WINDOW_MS);
     pro!.hang();
     producer.send({ kind: 'run-button', target: 'propresenter', button: 'next' });
-    await vi.waitFor(() => expect(pro!.slideCommands()).toHaveLength(1));
+    await vi.waitFor(() => expect(pro!.slideCommands()).toHaveLength(1), { interval: 5 });
     clock.advance(5000);
 
     pro!.answer();
@@ -2896,7 +2898,7 @@ describe('the pause by hand', () => {
     const cues = () => pro!.requests.map(({ path }) => path).filter((path) => path === CLEAR || path === trigger(THERE_IS_FREEDOM, 11));
     pro!.hang();
     await play(8, 32);
-    await vi.waitFor(() => expect(cues()).toEqual([CLEAR]));
+    await vi.waitFor(() => expect(cues()).toEqual([CLEAR]), { interval: 5 });
     await play(8, 40);
     await pro!.sendSlide(THERE_IS_FREEDOM, 11);
     expect((await latest()).state.length).toBeGreaterThan(0);
@@ -2904,7 +2906,7 @@ describe('the pause by hand', () => {
 
     // The clear's 204 comes back after Verse 3's cue was handed: it is no longer the latest command.
     pro!.answer();
-    await vi.waitFor(async () => expect(await sent()).toEqual([CLEAR, trigger(THERE_IS_FREEDOM, 11)]));
+    await vi.waitFor(async () => expect(await sent()).toEqual([CLEAR, trigger(THERE_IS_FREEDOM, 11)]), { interval: 5 });
 
     expect((await latest()).state.length).toBeGreaterThan(0);
   });
@@ -3096,7 +3098,7 @@ describe('the pause by hand', () => {
       started.clock.advance(PAST_WINDOW_MS);
       pro!.hang();
       await started.play(8, 24);
-      await vi.waitFor(() => expect(pro!.triggers()).toEqual([trigger(THERE_IS_FREEDOM, 1), trigger(THERE_IS_FREEDOM, 2)]));
+      await vi.waitFor(() => expect(pro!.triggers()).toEqual([trigger(THERE_IS_FREEDOM, 1), trigger(THERE_IS_FREEDOM, 2)]), { interval: 5 });
       started.clock.advance(5000);
       return started;
     }
@@ -3954,7 +3956,7 @@ describe('the slides inside a section', () => {
     await play(4, 36);
     // A jump to Chorus 1 waits for the bar line on 40.
     await lead({ kind: 'jump', song: 1, section: 3 }, (snapshot) => snapshot.jump?.section === 3);
-    await vi.waitFor(() => expect(rig!.received(JUMP)).toHaveLength(1));
+    await vi.waitFor(() => expect(rig!.received(JUMP)).toHaveLength(1), { interval: 5 });
 
     const moved = next((snapshot) => near(snapshot.position, 24));
     rig!.live.setPosition(24);
@@ -3991,7 +3993,7 @@ describe('the slides inside a section', () => {
 
     // The bar line after 112.5 is 116, so the change on beat 3, 115, comes while the jump waits.
     await lead({ kind: 'jump', song: 1, section: 1 }, (snapshot) => snapshot.jump?.section === 1);
-    await vi.waitFor(() => expect(rig!.received(JUMP)).toHaveLength(1));
+    await vi.waitFor(() => expect(rig!.received(JUMP)).toHaveLength(1), { interval: 5 });
     await play(3, 115.5);
     await play(1, 16.5);
 
@@ -4062,11 +4064,11 @@ describe('the slides inside a section', () => {
     const { producer, row, triggers } = await slidesRig(36);
 
     producer.send({ kind: 'fire-again', target: 'propresenter' });
-    await vi.waitFor(() => expect(pro!.triggers()).toHaveLength(1));
+    await vi.waitFor(() => expect(pro!.triggers()).toHaveLength(1), { interval: 5 });
     producer.send({ kind: 'disarm', target: 'propresenter' });
     await row((row) => row.arm === 'disarmed');
     producer.send({ kind: 'fire-again', target: 'propresenter' });
-    await vi.waitFor(() => expect(pro!.triggers()).toHaveLength(2));
+    await vi.waitFor(() => expect(pro!.triggers()).toHaveLength(2), { interval: 5 });
 
     expect(await triggers()).toEqual([trigger(ANCIENT_GATES, 2), trigger(ANCIENT_GATES, 2)]);
   });
@@ -4081,7 +4083,7 @@ describe('the slides inside a section', () => {
     rig!.live.holdReplies();
     rig!.live.advance(2 * BEAT_MS);
     leader.send({ kind: 'stop' });
-    await vi.waitFor(() => expect(rig!.received('/live/song/stop_playing')).toHaveLength(1));
+    await vi.waitFor(() => expect(rig!.received('/live/song/stop_playing')).toHaveLength(1), { interval: 5 });
     const stopped = next((snapshot) => !snapshot.playing);
     rig!.live.releaseReplies();
     await stopped;
@@ -4289,7 +4291,7 @@ describe('the lyric lead', () => {
     // so the server still has Live playing when the time comes.
     rig!.live.holdReplies();
     leader.send({ kind: 'stop' });
-    await vi.waitFor(() => expect(rig!.received('/live/song/stop_playing')).toHaveLength(1));
+    await vi.waitFor(() => expect(rig!.received('/live/song/stop_playing')).toHaveLength(1), { interval: 5 });
     await clockTo(reported, 2 * BEAT_MS + 100);
     expect(await triggers()).toEqual([]);
     const stopped = next((snapshot) => !snapshot.playing);
@@ -4307,7 +4309,7 @@ describe('the lyric lead', () => {
     // Verse 1's first slide, on 16, would go on 14. The bar line after 10.5 is 12, where Live lands
     // the jump on Verse 2, at 48.
     await lead({ kind: 'jump', song: 1, section: 2 }, (snapshot) => snapshot.jump?.section === 2);
-    await vi.waitFor(() => expect(rig!.received(JUMP)).toHaveLength(1));
+    await vi.waitFor(() => expect(rig!.received(JUMP)).toHaveLength(1), { interval: 5 });
     await clockTo(reported, 3.5 * BEAT_MS + 100);
     expect(await triggers()).toEqual([]);
     await play(2, 48.5);
@@ -4324,7 +4326,7 @@ describe('the lyric lead', () => {
     // The bar line after 104.5 is 108, where Live lands the jump on Verse 3, at 112. Its slides go on
     // 112, 115 and 117; the landing's report, at 113.5, is past 113, where the second goes early.
     await lead({ kind: 'jump', song: 1, section: 4 }, (snapshot) => snapshot.jump?.section === 4);
-    await vi.waitFor(() => expect(rig!.received(JUMP)).toHaveLength(1));
+    await vi.waitFor(() => expect(rig!.received(JUMP)).toHaveLength(1), { interval: 5 });
     await play(5, 113.5);
     const reported = rig!.clock.now();
     expect((await sent()).slice(before)).toEqual([trigger(ANCIENT_GATES, 8)]);
@@ -4465,7 +4467,7 @@ describe('the lyric lead', () => {
     expect(await triggers()).toEqual([trigger(ANCIENT_GATES, 1), trigger(ANCIENT_GATES, 2)]);
 
     producer.send({ kind: 'fire-again', target: 'propresenter' });
-    await vi.waitFor(() => expect(pro!.triggers()).toHaveLength(3));
+    await vi.waitFor(() => expect(pro!.triggers()).toHaveLength(3), { interval: 5 });
     await play(1.5, 32.5);
 
     expect(await triggers()).toEqual([trigger(ANCIENT_GATES, 1), trigger(ANCIENT_GATES, 2), trigger(ANCIENT_GATES, 2)]);
@@ -4644,7 +4646,7 @@ describe('the lyric lead', () => {
     // The press at 109.5; Live's report of the loop comes 600 ms later, past 110.
     rig!.live.holdReplies();
     leader.send({ kind: 'loop' });
-    await vi.waitFor(() => expect(rig!.received('/live/song/set/loop')).toHaveLength(1));
+    await vi.waitFor(() => expect(rig!.received('/live/song/set/loop')).toHaveLength(1), { interval: 5 });
     await clockTo(reported, 0.5 * BEAT_MS + 350);
     // The press scheduled the wrap's slide at once, so it went on 110, with Live's report still held.
     expect(await triggers()).toEqual([trigger(ANCIENT_GATES, 5), trigger(ANCIENT_GATES, 6), trigger(ANCIENT_GATES, 5)]);
@@ -4675,7 +4677,7 @@ describe('the lyric lead', () => {
     rig!.live.holdReplies();
     rig!.live.advance(0.25 * BEAT_MS);
     leader.send({ kind: 'loop' });
-    await vi.waitFor(() => expect(rig!.received('/live/song/set/loop')).toHaveLength(1));
+    await vi.waitFor(() => expect(rig!.received('/live/song/set/loop')).toHaveLength(1), { interval: 5 });
     // The press braces Chorus 1 from the report at 111.8, so the wrap's slide went at once.
     expect(await triggers()).toEqual([trigger(ANCIENT_GATES, 5), trigger(ANCIENT_GATES, 6), trigger(ANCIENT_GATES, 7), trigger(ANCIENT_GATES, 5)]);
     const looped = next((snapshot) => snapshot.loop?.section?.section === 3);
@@ -4697,7 +4699,7 @@ describe('the lyric lead', () => {
 
     rig!.live.holdReplies();
     leader.send({ kind: 'loop' });
-    await vi.waitFor(() => expect(rig!.received('/live/song/set/loop')).toHaveLength(2));
+    await vi.waitFor(() => expect(rig!.received('/live/song/set/loop')).toHaveLength(2), { interval: 5 });
     await clockTo(reported, 0.5 * BEAT_MS + 350);
     // The press scheduled Verse 3's first slide at once, so it went on 110, with Live's report held.
     expect(await triggers()).toEqual([trigger(ANCIENT_GATES, 5), trigger(ANCIENT_GATES, 6), trigger(ANCIENT_GATES, 7)]);
@@ -4719,7 +4721,7 @@ describe('the lyric lead', () => {
 
     rig!.live.loseNext('/live/song/set/loop');
     leader.send({ kind: 'loop' });
-    await vi.waitFor(() => expect(rig!.live.lost.map(({ address }) => address)).toEqual(['/live/song/set/loop']));
+    await vi.waitFor(() => expect(rig!.live.lost.map(({ address }) => address)).toEqual(['/live/song/set/loop']), { interval: 5 });
     await rig!.advanceConnected(LOOP_REPORT_MS);
     // A report at 106, past the controller's wait for the loop; Verse 3's first slide, on 112, goes on
     // 110, 4 beats after it.
@@ -5114,7 +5116,7 @@ describe('the lyric lead', () => {
     await pro!.streaming();
     await play(2.5, 43.5);
 
-    await vi.waitFor(async () => expect((await sent()).slice(before)).toEqual([trigger(HOLY_FOREVER, 0), trigger(HOLY_FOREVER, 0)]));
+    await vi.waitFor(async () => expect((await sent()).slice(before)).toEqual([trigger(HOLY_FOREVER, 0), trigger(HOLY_FOREVER, 0)]), { interval: 5 });
   });
 
   it("sends Holy Forever's Count Off slide again for Ancient Gates' End, and no clear, when a slide pressed by hand paused ProPresenter after the slide went early and the producer armed it again", async () => {
@@ -5363,7 +5365,7 @@ describe('the lyric lead', () => {
     const reported = rig!.clock.now();
     expect((await sent()).slice(before)).toEqual([CLEAR]);
     await clockTo(reported, 0.05 * BEAT_MS + 1);
-    await vi.waitFor(async () => expect((await sent()).slice(before)).toEqual([CLEAR, trigger(HOLY_FOREVER, 0)]));
+    await vi.waitFor(async () => expect((await sent()).slice(before)).toEqual([CLEAR, trigger(HOLY_FOREVER, 0)]), { interval: 5 });
     await play(2.5, 44.45);
 
     expect((await sent()).slice(before)).toEqual([CLEAR, trigger(HOLY_FOREVER, 0)]);
@@ -5430,7 +5432,7 @@ describe('the lyric lead', () => {
     const received = await heldCues(from);
     pro!.answer();
     expect(received).toEqual([trigger(ANCIENT_GATES, 6)]);
-    await vi.waitFor(async () => expect((await sent()).slice(before)).toEqual([trigger(ANCIENT_GATES, 6), trigger(ANCIENT_GATES, 9)]));
+    await vi.waitFor(async () => expect((await sent()).slice(before)).toEqual([trigger(ANCIENT_GATES, 6), trigger(ANCIENT_GATES, 9)]), { interval: 5 });
   });
 
   // A press goes out after the cue handed before it, and moves from that cue's slide
@@ -5459,7 +5461,7 @@ describe('the lyric lead', () => {
     const received = await heldCues(from);
     pro!.answer();
     expect(received).toEqual([trigger(ANCIENT_GATES, 6)]);
-    await vi.waitFor(() => expect(cuesAndNext()).toEqual([trigger(ANCIENT_GATES, 6), trigger(ANCIENT_GATES, 7), NEXT, trigger(ANCIENT_GATES, 9)]));
+    await vi.waitFor(() => expect(cuesAndNext()).toEqual([trigger(ANCIENT_GATES, 6), trigger(ANCIENT_GATES, 7), NEXT, trigger(ANCIENT_GATES, 9)]), { interval: 5 });
     expect((await sent()).slice(before)).toEqual([trigger(ANCIENT_GATES, 6), trigger(ANCIENT_GATES, 7), trigger(ANCIENT_GATES, 9)]);
   });
 
@@ -5480,7 +5482,7 @@ describe('the lyric lead', () => {
     const received = await heldCues(from);
     pro!.answer();
     expect(received).toEqual([trigger(ANCIENT_GATES, 2)]);
-    await vi.waitFor(async () => expect((await sent()).slice(before)).toEqual([trigger(ANCIENT_GATES, 2), CLEAR, trigger(ANCIENT_GATES, 4)]));
+    await vi.waitFor(async () => expect((await sent()).slice(before)).toEqual([trigger(ANCIENT_GATES, 2), CLEAR, trigger(ANCIENT_GATES, 4)]), { interval: 5 });
   });
 
   it("sends the Turnaround's clear straight after Verse 1's held first slide, dropping its second slide handed between them", async () => {
@@ -5497,7 +5499,7 @@ describe('the lyric lead', () => {
     const received = await heldCues(from);
     pro!.answer();
     expect(received).toEqual([trigger(ANCIENT_GATES, 1)]);
-    await vi.waitFor(async () => expect((await sent()).slice(before)).toEqual([trigger(ANCIENT_GATES, 1), CLEAR]));
+    await vi.waitFor(async () => expect((await sent()).slice(before)).toEqual([trigger(ANCIENT_GATES, 1), CLEAR]), { interval: 5 });
   });
 
   it("sends nothing for Holy Forever early when Ancient Gates is set to stop at its End inside the lead, and the End clears", async () => {
@@ -5567,7 +5569,7 @@ describe('the lyric lead', () => {
     expect((await sent()).slice(before)).toEqual([trigger(HOLY_FOREVER, 0)]);
 
     await lead({ kind: 'next' }, (snapshot) => snapshot.jump?.section === 'end');
-    await vi.waitFor(() => expect(rig!.received(JUMP)).toHaveLength(1));
+    await vi.waitFor(() => expect(rig!.received(JUMP)).toHaveLength(1), { interval: 5 });
     // Playback reaches the End on 43 while the jump waits, which raises it as the jump's landing. Live
     // still makes the jump on the bar line, 44, back to the End, and plays on into the Count Off.
     await play(2.5, 43.5);
@@ -5589,7 +5591,7 @@ describe('the lyric lead', () => {
     // 42, so it never went early. Playback reaches the End on 43, inside its lead, while the jump
     // waits, which raises the End as the jump's landing.
     await lead({ kind: 'next' }, (snapshot) => snapshot.jump?.section === 'end');
-    await vi.waitFor(() => expect(rig!.received(JUMP)).toHaveLength(1));
+    await vi.waitFor(() => expect(rig!.received(JUMP)).toHaveLength(1), { interval: 5 });
     await play(2.5, 43.5);
     expect((await sent()).slice(before)).toEqual([trigger(HOLY_FOREVER, 0)]);
     // Live still makes the jump on the bar line, 44, back to the End, and plays on into the Count Off.
@@ -5608,7 +5610,7 @@ describe('the lyric lead', () => {
     expect((await sent()).slice(before)).toEqual([trigger(HOLY_FOREVER, 0)]);
 
     await lead({ kind: 'next' }, (snapshot) => snapshot.jump?.section === 'end');
-    await vi.waitFor(() => expect(rig!.received(JUMP)).toHaveLength(1));
+    await vi.waitFor(() => expect(rig!.received(JUMP)).toHaveLength(1), { interval: 5 });
     await play(3.5, 44.5);
 
     expect((await sent()).slice(before)).toEqual([trigger(HOLY_FOREVER, 0)]);
@@ -5627,7 +5629,7 @@ describe('the lyric lead', () => {
     // Next drops the Intro's slide waiting for 42. The End on 43 sends no clear, and schedules it again,
     // past its send time, so it goes at once.
     await lead({ kind: 'next' }, (snapshot) => snapshot.jump?.section === 'end');
-    await vi.waitFor(() => expect(rig!.received(JUMP)).toHaveLength(1));
+    await vi.waitFor(() => expect(rig!.received(JUMP)).toHaveLength(1), { interval: 5 });
     await play(2.5, 43.5);
 
     expect((await sent()).slice(before)).toEqual([trigger(HOLY_FOREVER, 0), trigger(HOLY_FOREVER, 0)]);
@@ -5639,7 +5641,7 @@ describe('the lyric lead', () => {
     const before = (await sent()).length;
 
     await lead({ kind: 'next' }, (snapshot) => snapshot.jump?.section === 'end');
-    await vi.waitFor(() => expect(rig!.received(JUMP)).toHaveLength(1));
+    await vi.waitFor(() => expect(rig!.received(JUMP)).toHaveLength(1), { interval: 5 });
     await play(2.5, 43.5);
 
     expect((await sent()).slice(before)).toEqual([CLEAR]);
@@ -5657,7 +5659,7 @@ describe('the lyric lead', () => {
     await row((row) => row.arm === 'armed');
 
     await lead({ kind: 'next' }, (snapshot) => snapshot.jump?.section === 'end');
-    await vi.waitFor(() => expect(rig!.received(JUMP)).toHaveLength(1));
+    await vi.waitFor(() => expect(rig!.received(JUMP)).toHaveLength(1), { interval: 5 });
     // One report carries the playhead from 40 across 42 to the shared beat.
     await play(4.5, 44.5);
 
@@ -6265,7 +6267,7 @@ describe('the slide timing file', () => {
       await play(7, 111);
       const reported = rig!.clock.now();
       producer.send({ kind: 'fire-again', target: 'propresenter' });
-      await vi.waitFor(async () => expect(await triggers()).toEqual([trigger(ANCIENT_GATES, 7), trigger(ANCIENT_GATES, 7)]));
+      await vi.waitFor(async () => expect(await triggers()).toEqual([trigger(ANCIENT_GATES, 7), trigger(ANCIENT_GATES, 7)]), { interval: 5 });
 
       // Verse 3's second slide, on 124, goes on 122, 11 beats after the report, with no report between.
       await clockTo(reported, 11 * BEAT_MS - 1);
@@ -6297,12 +6299,12 @@ describe('the slide timing file', () => {
       const before = (await triggers()).length;
       // The bar line after 10.5 is 12, where Live lands the jump on Verse 3, at 112.
       await lead({ kind: 'jump', song: 1, section: 4 }, (snapshot) => snapshot.jump?.section === 4);
-      await vi.waitFor(() => expect(rig!.received(JUMP)).toHaveLength(1));
+      await vi.waitFor(() => expect(rig!.received(JUMP)).toHaveLength(1), { interval: 5 });
       await play(2, 112.5);
       expect((await triggers()).slice(before)).toEqual([trigger(ANCIENT_GATES, 7)]);
       producer.send({ kind: 'fire-again', target: 'propresenter' });
 
-      await vi.waitFor(async () => expect((await triggers()).slice(before)).toEqual([trigger(ANCIENT_GATES, 7), trigger(ANCIENT_GATES, 7)]));
+      await vi.waitFor(async () => expect((await triggers()).slice(before)).toEqual([trigger(ANCIENT_GATES, 7), trigger(ANCIENT_GATES, 7)]), { interval: 5 });
     });
 
     it("sends Verse 3's first slide at once on a start mid-section", async () => {
@@ -6321,7 +6323,7 @@ describe('the slide timing file', () => {
       await new Promise((r) => setTimeout(r, 200));
       console.log('DBG played', JSON.stringify((await triggers()).slice(before)), JSON.stringify(rig!.live.received.filter((m) => !m.address.includes('version')).map((m) => [m.address, ...m.args]).slice(-8)), JSON.stringify(rig!.server && 0));
 
-      await vi.waitFor(async () => expect((await triggers()).slice(before)).toEqual([trigger(ANCIENT_GATES, 7)]));
+      await vi.waitFor(async () => expect((await triggers()).slice(before)).toEqual([trigger(ANCIENT_GATES, 7)]), { interval: 5 });
     });
 
     // A bar seek while stopped moves the playhead across sections and sends nothing, and Play from the
@@ -6346,7 +6348,7 @@ describe('the slide timing file', () => {
       leader.send({ kind: 'play' });
       await started;
 
-      await vi.waitFor(async () => expect(await triggers()).toEqual([trigger(ANCIENT_GATES, 7)]));
+      await vi.waitFor(async () => expect(await triggers()).toEqual([trigger(ANCIENT_GATES, 7)]), { interval: 5 });
     });
 
     // The leader's Loop press in Chorus 1's last fraction of a beat, after Verse 3's first slide went
@@ -6367,7 +6369,7 @@ describe('the slide timing file', () => {
       rig!.live.holdReplies();
       rig!.live.advance(0.25 * BEAT_MS);
       leader.send({ kind: 'loop' });
-      await vi.waitFor(() => expect(rig!.received('/live/song/set/loop')).toHaveLength(1));
+      await vi.waitFor(() => expect(rig!.received('/live/song/set/loop')).toHaveLength(1), { interval: 5 });
       // The press braces Chorus 1 from the report at 111.8, so the wrap's slide went at once.
       expect(await triggers()).toEqual([trigger(ANCIENT_GATES, 7), trigger(ANCIENT_GATES, 5)]);
       const looped = next((snapshot) => snapshot.loop?.section?.section === 3);
@@ -6773,7 +6775,7 @@ describe('the slide timing file', () => {
       rig!.live.holdReplies();
       rig!.live.advance(0.75 * beatMs);
       leader.send({ kind: 'jump', song: 1, section: 0 });
-      await vi.waitFor(() => expect(rig!.received('/live/song/cue_point/jump')).toHaveLength(1));
+      await vi.waitFor(() => expect(rig!.received('/live/song/cue_point/jump')).toHaveLength(1), { interval: 5 });
       const vamp = next((snapshot) => near(snapshot.position, 96.2) && snapshot.jump?.section === 0);
       rig!.live.releaseReplies();
       await vamp;
@@ -6900,7 +6902,7 @@ describe('the slide timing file', () => {
       const reported = rig!.clock.now();
       rig!.live.holdReplies();
       leader.send({ kind: 'stop' });
-      await vi.waitFor(() => expect(rig!.received('/live/song/stop_playing')).toHaveLength(1));
+      await vi.waitFor(() => expect(rig!.received('/live/song/stop_playing')).toHaveLength(1), { interval: 5 });
       await clockTo(reported, 4 * BEAT_MS + 100);
       expect(await triggers()).toEqual([]);
       const stopped = next((snapshot) => !snapshot.playing);
@@ -6916,7 +6918,7 @@ describe('the slide timing file', () => {
       await play(4.5, 104.5);
       const reported = rig!.clock.now();
       await lead({ kind: 'jump', song: 1, section: 1 }, (snapshot) => snapshot.jump?.section === 1);
-      await vi.waitFor(() => expect(rig!.received(JUMP)).toHaveLength(1));
+      await vi.waitFor(() => expect(rig!.received(JUMP)).toHaveLength(1), { interval: 5 });
       await clockTo(reported, 3.5 * BEAT_MS + 100);
 
       expect(await triggers()).toEqual([]);
@@ -6961,7 +6963,7 @@ describe('the slide timing file', () => {
       await play(7.8, 111.8);
       await lead({ kind: 'loop' }, (snapshot) => snapshot.loop?.section?.section === 3);
       // Past the wrap's pickup on 110 and before the brace's end on 112: the wrap's slide goes at once.
-      await vi.waitFor(async () => expect(await triggers()).toEqual([trigger(ANCIENT_GATES, 7), trigger(ANCIENT_GATES, 5)]));
+      await vi.waitFor(async () => expect(await triggers()).toEqual([trigger(ANCIENT_GATES, 7), trigger(ANCIENT_GATES, 5)]), { interval: 5 });
       await play(0.7, 80.5);
 
       expect(await triggers()).toEqual([trigger(ANCIENT_GATES, 7), trigger(ANCIENT_GATES, 5)]);
@@ -6978,7 +6980,7 @@ describe('the slide timing file', () => {
       await play(7, 111);
       // Past Verse 3's pickup on 110 and before its downbeat on 112: its first slide goes at once.
       await lead({ kind: 'loop' }, (snapshot) => snapshot.loop === null);
-      await vi.waitFor(async () => expect(await triggers()).toEqual([trigger(ANCIENT_GATES, 5), trigger(ANCIENT_GATES, 7)]));
+      await vi.waitFor(async () => expect(await triggers()).toEqual([trigger(ANCIENT_GATES, 5), trigger(ANCIENT_GATES, 7)]), { interval: 5 });
       await play(1.5, 112.5);
 
       expect(await triggers()).toEqual([trigger(ANCIENT_GATES, 5), trigger(ANCIENT_GATES, 7)]);
@@ -7136,7 +7138,7 @@ describe('the slide timing file', () => {
 
       // The jump goes in Verse 2's last bar, and Live lands it on Verse 3 on the bar line at 80.
       await play(4, 76);
-      await vi.waitFor(() => expect(rig!.received(JUMP)).toHaveLength(1));
+      await vi.waitFor(() => expect(rig!.received(JUMP)).toHaveLength(1), { interval: 5 });
       await play(4.5, 112.5);
 
       expect(await triggers()).not.toContain(trigger(ANCIENT_GATES, 5));
@@ -7146,7 +7148,7 @@ describe('the slide timing file', () => {
     it("shows the planned jump's target's slides once it lands", async () => {
       const { play, triggers } = await timingRig(132, { cuePoints: BACK_TO_CHORUS_1 });
       await play(8, 140);
-      await vi.waitFor(() => expect(rig!.received(JUMP)).toHaveLength(1));
+      await vi.waitFor(() => expect(rig!.received(JUMP)).toHaveLength(1), { interval: 5 });
       const before = (await triggers()).length;
 
       // Live lands the jump on Chorus 1's start on the bar line at 144.
@@ -7205,7 +7207,7 @@ const WORTHY_SLIDES = 33;
 async function pressSending(producer: Awaited<ReturnType<typeof proRig>>['producer'], button: string, commands: number) {
   const before = commandsReceived().length;
   producer.send({ kind: 'run-button', target: 'propresenter', button });
-  await vi.waitFor(() => expect(commandsReceived().length).toBe(before + commands));
+  await vi.waitFor(() => expect(commandsReceived().length).toBe(before + commands), { interval: 5 });
   await pro!.idle();
 }
 
@@ -7229,7 +7231,7 @@ describe('Next slide and Previous slide across the picked playlist', () => {
     if (listedAgain) pro.listAgain(NOVEMBER_8.id, WORTHY_OF_IT_ALL);
     const started = await armedRig({ position: 20, playlist: NOVEMBER_8.id, cuePoints: WORTHY_OF_IT_ALL_CUE_POINTS });
     started.producer.send({ kind: 'fire-again', target: 'propresenter' });
-    await vi.waitFor(() => expect(pro!.triggers()).toEqual([trigger(WORTHY_OF_IT_ALL, 5)]));
+    await vi.waitFor(() => expect(pro!.triggers()).toEqual([trigger(WORTHY_OF_IT_ALL, 5)]), { interval: 5 });
     await pro.idle();
     pro.lastSlide();
     expect(pro.showing()).toEqual({ uuid: WORTHY_OF_IT_ALL, index: WORTHY_SLIDES - 1 });
@@ -7325,7 +7327,7 @@ describe('Next slide and Previous slide across the picked playlist', () => {
     // crosses back into Countdown, the item before it, which is no song of the set.
     const { producer, play, row, sent } = await armedRig({ position: 6, playlist: NOVEMBER_8.id, cuePoints: NOVEMBER_8_CUE_POINTS });
     producer.send({ kind: 'fire-again', target: 'propresenter' });
-    await vi.waitFor(() => expect(pro!.triggers()).toEqual([trigger(ANCIENT_GATES, 0)]));
+    await vi.waitFor(() => expect(pro!.triggers()).toEqual([trigger(ANCIENT_GATES, 0)]), { interval: 5 });
     await pro.idle();
     await pressSending(producer, 'previous', 2);
     expect(pro.showing()).toEqual({ uuid: COUNTDOWN, index: 0 });
@@ -7349,7 +7351,7 @@ describe('Next slide and Previous slide across the picked playlist', () => {
     // Inside Holy Forever's Verse 1, whose slides start at 1.
     const { producer, latest } = await armedRig({ position: 4, playlist: NOVEMBER_8.id, cuePoints: HOLY_THEN_WORTHY });
     producer.send({ kind: 'fire-again', target: 'propresenter' });
-    await vi.waitFor(() => expect(pro!.triggers()).toHaveLength(1));
+    await vi.waitFor(() => expect(pro!.triggers()).toHaveLength(1), { interval: 5 });
     await pro.idle();
     pro.lastSlide();
     expect(pro.showing()).toEqual({ uuid: HOLY_FOREVER, index: HOLY_SLIDES - 1 });
@@ -7366,7 +7368,7 @@ describe('Next slide and Previous slide across the picked playlist', () => {
     pro.renamePresentation(WORTHY_OF_IT_ALL, 'Worthy Of It All (Live)');
     const { producer, latest } = await armedRig({ position: 4, playlist: NOVEMBER_8.id, cuePoints: HOLY_THEN_WORTHY });
     producer.send({ kind: 'fire-again', target: 'propresenter' });
-    await vi.waitFor(() => expect(pro!.triggers()).toHaveLength(1));
+    await vi.waitFor(() => expect(pro!.triggers()).toHaveLength(1), { interval: 5 });
     await pro.idle();
     pro.lastSlide();
 
