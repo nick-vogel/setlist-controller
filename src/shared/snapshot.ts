@@ -207,6 +207,9 @@ export type ConnectionButton = {
   id: string;
   // What the button shows.
   label: string;
+  // Whether the page runs it only on press-and-hold, as the leader's Stop, so a stray tap never
+  // runs it, such as the ATEM's Stop recording. Left out for a button a tap runs.
+  hold?: boolean;
 };
 
 // One choice a target offers the producer to pick from, such as one of ProPresenter's playlists.

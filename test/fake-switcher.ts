@@ -1,4 +1,4 @@
-import type { SwitcherClient, SwitcherInfo, SwitcherInput } from '../src/server/atem.ts';
+import type { SwitcherClient, SwitcherInfo, SwitcherInput, SwitcherRecording } from '../src/server/atem.ts';
 
 // A switcher client for tests, in place of the one built on the ATEM library (atem-switcher.ts). It
 // records every program change it was told, in order, and the test makes it report a connect and a
@@ -17,6 +17,12 @@ import type { SwitcherClient, SwitcherInfo, SwitcherInput } from '../src/server/
 // listeners the reason, and stays offline until the adapter connects again. The test can make it refuse the cuts it is told, as the library does when the ATEM
 // does not take a command: a refused cut rejects, and is neither on program nor reported. The test
 // sets its program input, inputs, model and version.
+//
+// Built with a recording, it is a switcher that can record, as the ATEM Mini Pro ISO: Start and Stop
+// are recorded in recordingCommands, and the switcher reports the recording started or stopped at
+// once, unless the test makes it refuse them or take them with no change, as a switcher with no disk
+// does. The test can change its recording as a press at the switcher would. Built without one, it is
+// the original ATEM Mini, which reports no recording.
 //
 // Its inputs are given as SwitcherInputs, or a bare number as the external input of that number named
 // "Input <n>". By default it has the ATEM Mini's four external inputs and its own sources, as the
@@ -79,6 +85,24 @@ export type FakeSwitcher = SwitcherClient & {
   refuseCuts(): void;
   setInputs(inputs: FakeInput[]): void;
   setInfo(info: SwitcherInfo): void;
+  // Every Start and Stop recording it was asked for, in order.
+  recordingCommands: ('start' | 'stop')[];
+  // Changes its recording, as at the switcher or in ATEM Software Control, and reports it while
+  // connected. Null makes it a switcher that cannot record.
+  setRecording(recording: SwitcherRecording | null): void;
+  // From now on a Start or a Stop rejects with that message, and changes nothing.
+  refuseRecording(message: string): void;
+  // From now on a Start or a Stop is taken but changes nothing, as on a switcher with no disk.
+  ignoreRecordingCommands(): void;
+};
+
+// A Pro ISO with one disk, three hours left on it, ISO recording on, not recording.
+export const PRO_ISO_RECORDING: SwitcherRecording = {
+  state: 'idle',
+  error: null,
+  timeLeft: 3 * 3600,
+  iso: true,
+  disks: [{ name: 'Disk 1', status: 'active', timeLeft: 3 * 3600 }],
 };
 
 export function fakeSwitcher({
@@ -86,7 +110,11 @@ export function fakeSwitcher({
   program = 1,
   inputs = [1, 2, 3, 4, ...ATEM_MINI_SOURCES],
   info = { model: 'ATEM Mini', version: '8.1.1' },
-}: { online?: boolean; program?: number; inputs?: FakeInput[]; info?: SwitcherInfo } = {}): FakeSwitcher {
+  recording = null,
+}: { online?: boolean; program?: number; inputs?: FakeInput[]; info?: SwitcherInfo; recording?: SwitcherRecording | null } = {}): FakeSwitcher {
+  const recordingListeners: (() => void)[] = [];
+  let recorded = recording;
+  let recordingAnswer: { refuse: string } | 'ignore' | 'change' = 'change';
   const listeners: ((connected: boolean) => void)[] = [];
   const programListeners: ((input: number) => void)[] = [];
   const gaveUpListeners: ((reason: string) => void)[] = [];
@@ -118,8 +146,20 @@ export function fakeSwitcher({
     report();
     for (const listener of gaveUpListeners) listener(message);
   };
+  const changeRecording = (next: SwitcherRecording | null) => {
+    recorded = next;
+    if (!connected) return;
+    for (const listener of recordingListeners) listener();
+  };
+  const recordingCommand = async (command: 'start' | 'stop') => {
+    fake.recordingCommands.push(command);
+    if (typeof recordingAnswer === 'object') throw new Error(recordingAnswer.refuse);
+    if (recordingAnswer === 'ignore' || !recorded) return;
+    changeRecording({ ...recorded, state: command === 'start' ? 'recording' : 'idle' });
+  };
   const fake: FakeSwitcher = {
     programs: [],
+    recordingCommands: [],
     host: null,
     connects: 0,
     closed: false,
@@ -194,6 +234,17 @@ export function fakeSwitcher({
     },
     setInfo(next) {
       device = next;
+    },
+    recording: () => (connected && recorded ? structuredClone(recorded) : null),
+    onRecording: (listener) => void recordingListeners.push(listener),
+    startRecording: () => recordingCommand('start'),
+    stopRecording: () => recordingCommand('stop'),
+    setRecording: changeRecording,
+    refuseRecording(message) {
+      recordingAnswer = { refuse: message };
+    },
+    ignoreRecordingCommands() {
+      recordingAnswer = 'ignore';
     },
   };
   return fake;

@@ -696,6 +696,31 @@ Do not count on a cut at a later song's Count Off. On 2026-11-08, with the set p
 
 The ATEM sends no report for a cut to the input already on program. A Count Off with Camera already on program still sends its cut, but the lateness log records it with `actedMs` as `null` (section 4), which is expected.
 
+### Recording the service on the ATEM Mini Pro ISO
+
+The ATEM Mini Pro ISO replaces the ATEM Mini on the same `atem` section, and records the service to a USB disk plugged into it: the program, and with ISO recording on, every input to a file of its own, each with its audio. The server starts and stops that recording and shows it. Nothing in this section has been tried on the real unit yet (setlist-controller#306).
+
+On a switcher that can record, the ATEM row offers two more buttons:
+
+- Start recording, a tap. It goes only to a switcher that is not recording.
+- Stop recording, which runs only on a one-second press-and-hold, as the leader's Stop does, so a stray tap during the message never ends the recording. It goes only to a switcher that is recording.
+
+Nothing else starts or stops the recording: no cue, no Arm, no Fade out and no end of the set, so a rehearsal never starts one and the whole service records. The row shows the recording as the switcher reports it, never from the press alone: "Recording", "Stopping recording" or "Not recording", with the time left on the disk, such as "Recording, 3 h 0 min left on the disk". A recording started or stopped at the switcher or in ATEM Software Control shows the same way.
+
+The row turns red with the reason when the switcher refuses a Start or a Stop, and when it reports an error once a recording was asked for or seen running: no disk, an unformatted disk, a full disk, a disk error, or dropped frames. An idle switcher's disk problem is left to the pre-service check, which names no disk, an unformatted disk, a disk error, a full disk, under 1 h 30 min left, and ISO recording off.
+
+The server never changes the recording settings: the file name, the disk and ISO recording stay with ATEM Software Control. Turn ISO recording on there once, and the check keeps an eye on it.
+
+On a Sunday:
+
+1. Before the service, check the ATEM row's pre-service check shows no recording problem.
+2. Press Start recording, and check the row reads "Recording".
+3. After the service, hold Stop recording until the bar fills, and check the row reads "Not recording".
+
+An original ATEM Mini cannot record, so its row offers neither button and shows no recording line.
+
+The ATEM Mini Pro uses DHCP where the ATEM Mini has a fixed address (the ATEM Mini Manual, pages 103 to 104), so on the bench, read the Pro ISO's address in ATEM Setup and put it in `host`.
+
 ### An ATEM firmware update needs a test before the next service
 
 `atem-connection` is pinned to exactly 3.10.3 in `package.json`, and its README warns that new ATEM firmware tends to need a new version of the library. When the ATEM software on a computer is newer than the firmware on the ATEM, ATEM Setup offers an update as soon as it opens (the ATEM Mini Manual, "Updating your ATEM Mini"). Decline it in the week of a service. After any update, before the next service:
@@ -705,6 +730,7 @@ The ATEM sends no report for a cut to the input already on program. A Count Off 
 3. Press Pro and Camera on the producer page, and check the ATEM cuts to each.
 4. Arm the ATEM, play a song from its Count Off, and check the ATEM cuts to Camera.
 5. Press Pro, cut to Camera in ATEM Software Control, and check the row reads "Paused by hand".
+6. On a Pro ISO, press Start recording, check the row reads "Recording", then hold Stop recording and check it reads "Not recording".
 
 If any step fails, the library needs an update for that firmware before the ATEM can follow the set.
 

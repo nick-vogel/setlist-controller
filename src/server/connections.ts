@@ -942,7 +942,7 @@ export function startConnections({
               pause: entry.pause,
               movedTo: entry.movedTo,
               check: entry.check,
-              buttons: entry.target.buttons.map(({ id, label }) => ({ id, label })),
+              buttons: entry.target.buttons.map(({ id, label, hold }) => (hold ? { id, label, hold } : { id, label })),
               pick: pickCopy(entry.pick),
               state: [...entry.state],
               list: [...entry.list],

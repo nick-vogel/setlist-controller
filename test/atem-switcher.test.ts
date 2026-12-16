@@ -22,6 +22,7 @@ function stubAtem() {
   const stub = {
     connects: [] as string[],
     changes: [] as [number, number | undefined][],
+    recordingCommands: [] as ('start' | 'stop')[],
     destroyed: false,
     // The error the next connect rejects with, if any, and the error every destroy rejects with.
     rejectConnect: null as Error | null,
@@ -71,6 +72,12 @@ function stubAtem() {
     },
     async changeProgramInput(input: number, me?: number) {
       stub.changes.push([input, me]);
+    },
+    async startRecording() {
+      stub.recordingCommands.push('start');
+    },
+    async stopRecording() {
+      stub.recordingCommands.push('stop');
     },
   };
   return { stub, atem };
@@ -559,5 +566,145 @@ describe("the switcher client when the library's socket process cannot restart",
     expect(stub(0).stub.destroyed).toBe(false);
     expect(built()).toBe(1);
     logged.mockRestore();
+  });
+});
+
+describe("the switcher client's recording", () => {
+  const { RecordingStatus, RecordingError, RecordingDiskStatus } = Enums;
+  // The library's recording state, as a switcher that can record fills it.
+  const recordingState = (fields: Partial<NonNullable<AtemState['recording']>> = {}): NonNullable<AtemState['recording']> => ({
+    properties: { filename: 'Service', workingSet1DiskId: 1, workingSet2DiskId: 0, recordInAllCameras: false },
+    disks: {},
+    ...fields,
+  });
+
+  // Over the library's own Atem, never connected, as for the program input: each packet goes in
+  // through the library's receive path, with the commands a Pro ISO sends.
+  it("reads the recording from the library's own recording packets, and reports each change of it alone", async () => {
+    const atem = new Atem();
+    const client = atemSwitcher(() => atem);
+    let changes = 0;
+    client.onRecording(() => (changes += 1));
+    const socket = (atem as unknown as { client: { socket: EventEmitter } }).client.socket;
+    const packet = (...commands: Commands.IDeserializedCommand[]) => socket.emit('receivedCommands', commands);
+    const status = (state: Enums.RecordingStatus, error: Enums.RecordingError, recordingTimeAvailable: number) => new Commands.RecordingStatusUpdateCommand({ state, error, recordingTimeAvailable });
+
+    try {
+      const topology = new Commands.TopologyCommand({ mixEffects: 1, sources: 10, multiviewers: 0 } as ConstructorParameters<typeof Commands.TopologyCommand>[0]);
+      packet(
+        new Commands.VersionCommand(Enums.ProtocolVersion.V8_1_1),
+        topology,
+        new Commands.ProgramInputUpdateCommand(0, { source: 1 }),
+        new Commands.RecordingSettingsUpdateCommand({ filename: 'Service', workingSet1DiskId: 1, workingSet2DiskId: 0, recordInAllCameras: false }),
+        new Commands.RecordingDiskInfoUpdateCommand(1, { diskId: 1, volumeName: 'Disk 1', recordingTimeAvailable: 10800, status: RecordingDiskStatus.Active, isDelete: false }),
+        status(RecordingStatus.Idle, RecordingError.None, 10800),
+        new Commands.RecordingISOCommand(true),
+        new Commands.InitCompleteCommand(),
+      );
+      expect(client.recording()).toEqual({ state: 'idle', error: null, timeLeft: 10800, iso: true, disks: [{ name: 'Disk 1', status: 'active', timeLeft: 10800 }] });
+      const before = changes;
+
+      packet(status(RecordingStatus.Recording, RecordingError.None, 10790));
+      expect(client.recording()).toMatchObject({ state: 'recording', timeLeft: 10790 });
+      expect(changes).toBe(before + 1);
+
+      // A cut changes the program, not the recording.
+      packet(new Commands.ProgramInputUpdateCommand(0, { source: 2 }));
+      expect(changes).toBe(before + 1);
+    } finally {
+      await client.close();
+    }
+  });
+
+  it('reports no recording for a switcher whose state has none, as the original ATEM Mini, and none while not connected', () => {
+    const { stub, atem } = stubAtem();
+    const client = atemSwitcher(() => atem, unhooked);
+
+    expect(client.recording()).toBeNull();
+    stub.connected();
+    expect(client.recording()).toBeNull();
+    stub.disconnected();
+    stub.connected((state) => (state.recording = recordingState()));
+    expect(client.recording()).not.toBeNull();
+    stub.disconnected();
+    expect(client.recording()).toBeNull();
+  });
+
+  it('reads a recording with no status, ISO setting or disk yet as idle, with no error and no time', () => {
+    const { stub, atem } = stubAtem();
+    const client = atemSwitcher(() => atem, unhooked);
+
+    stub.connected((state) => (state.recording = recordingState()));
+
+    expect(client.recording()).toEqual({ state: 'idle', error: null, timeLeft: null, iso: null, disks: [] });
+  });
+
+  it.each([
+    [RecordingStatus.Stopping, RecordingError.None, 'stopping', null],
+    [RecordingStatus.Idle, RecordingError.NoMedia, 'idle', 'no-disk'],
+    [RecordingStatus.Idle, RecordingError.MediaFull, 'idle', 'disk-full'],
+    [RecordingStatus.Idle, RecordingError.MediaError, 'idle', 'disk-error'],
+    [RecordingStatus.Idle, RecordingError.MediaUnformatted, 'idle', 'unformatted'],
+    [RecordingStatus.Recording, RecordingError.DroppingFrames, 'recording', 'dropping-frames'],
+    [RecordingStatus.Idle, RecordingError.Unknown, 'idle', 'unknown'],
+  ] as const)('reads the library status %i with error %i as %s and %s', (state, error, named, namedError) => {
+    const { stub, atem } = stubAtem();
+    const client = atemSwitcher(() => atem, unhooked);
+
+    stub.connected((atemState) => (atemState.recording = recordingState({ status: { state, error, recordingTimeAvailable: 600 } })));
+
+    expect(client.recording()).toMatchObject({ state: named, error: namedError, timeLeft: 600 });
+  });
+
+  it("reads a time the switcher's status did not carry as no time, and each disk's status by its flags", () => {
+    const { stub, atem } = stubAtem();
+    const client = atemSwitcher(() => atem, unhooked);
+    const disk = (diskId: number, status: number) => ({ diskId, volumeName: `Disk ${diskId}`, recordingTimeAvailable: 60, status: status as Enums.RecordingDiskStatus });
+
+    stub.connected(
+      (state) =>
+        (state.recording = recordingState({
+          status: { state: RecordingStatus.Idle, error: RecordingError.None, recordingTimeAvailable: -1 },
+          recordAllInputs: false,
+          disks: {
+            1: disk(1, RecordingDiskStatus.Idle),
+            2: disk(2, RecordingDiskStatus.Unformatted),
+            3: disk(3, RecordingDiskStatus.Active | RecordingDiskStatus.Recording),
+            4: disk(4, RecordingDiskStatus.Removed),
+            5: disk(5, RecordingDiskStatus.Active),
+          },
+        })),
+    );
+
+    expect(client.recording()).toMatchObject({
+      timeLeft: null,
+      iso: false,
+      disks: ['idle', 'unformatted', 'recording', 'removed', 'active'].map((status, index) => ({ name: `Disk ${index + 1}`, status, timeLeft: 60 })),
+    });
+  });
+
+  it('reports each state change on a recording path, and none for another path', () => {
+    const { stub, atem } = stubAtem();
+    const client = atemSwitcher(() => atem, unhooked);
+    let changes = 0;
+    client.onRecording(() => (changes += 1));
+    stub.connected((state) => (state.recording = recordingState()));
+    const state = stub.current as AtemState;
+
+    stub.emit('stateChanged', state, ['recording.status']);
+    stub.emit('stateChanged', state, ['video.mixEffects.0.previewInput']);
+    stub.emit('stateChanged', state, ['recording.recordAllInputs', 'recording.duration']);
+
+    expect(changes).toBe(2);
+  });
+
+  it('asks the library to start and stop recording', async () => {
+    const { stub, atem } = stubAtem();
+    const client = atemSwitcher(() => atem, unhooked);
+
+    await client.startRecording();
+    await client.stopRecording();
+
+    expect(stub.recordingCommands).toEqual(['start', 'stop']);
   });
 });

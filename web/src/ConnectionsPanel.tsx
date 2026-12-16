@@ -1,6 +1,7 @@
-import { useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 import type { PageCommand } from '../../src/shared/command.ts';
 import type { Connection, ConnectionLateness, ConnectionPick, PauseReason } from '../../src/shared/snapshot.ts';
+import { useHold } from './hold.ts';
 import { CheckResult } from './PreServiceCheck.tsx';
 
 // The producer's view of the connection targets, such as ProPresenter, on the producer page only.
@@ -65,14 +66,18 @@ export function ConnectionsPanel({
                   <RowButton label="Arm" enabled={connected && arm !== 'armed'} onClick={() => send({ kind: 'arm', target: name })} />
                   <RowButton label="Disarm" enabled={connected && arm !== 'disarmed'} onClick={() => send({ kind: 'disarm', target: name })} />
                   <RowButton label="Fire again" enabled={connected && connection === 'online'} onClick={() => send({ kind: 'fire-again', target: name })} />
-                  {buttons.map((button) => (
-                    <RowButton
-                      key={button.id}
-                      label={button.label}
-                      enabled={connected && connection === 'online'}
-                      onClick={() => send({ kind: 'run-button', target: name, button: button.id })}
-                    />
-                  ))}
+                  {buttons.map((button) =>
+                    button.hold ? (
+                      <HoldRowButton key={button.id} target={name} button={button.id} label={button.label} enabled={connected && connection === 'online'} send={send} />
+                    ) : (
+                      <RowButton
+                        key={button.id}
+                        label={button.label}
+                        enabled={connected && connection === 'online'}
+                        onClick={() => send({ kind: 'run-button', target: name, button: button.id })}
+                      />
+                    ),
+                  )}
                 </span>
                 {pick && (
                   <PickField
@@ -205,6 +210,27 @@ function RowButton({ label, enabled, onClick }: { label: string; enabled: boolea
   return (
     <button type="button" className={enabled ? 'connection-button' : 'connection-button unavailable'} disabled={!enabled} onClick={onClick}>
       {label}
+    </button>
+  );
+}
+
+// A target's button that runs only on press-and-hold, as the leader's Stop does, such as the ATEM's
+// Stop recording: a tap, or letting go early, sends nothing, and a bar fills over the hold.
+function HoldRowButton({ target, button, label, enabled, send }: { target: string; button: string; label: string; enabled: boolean; send(command: PageCommand): void }) {
+  const { holding, handlers } = useHold(
+    enabled,
+    useCallback(() => send({ kind: 'run-button', target, button }), [send, target, button]),
+  );
+  return (
+    <button
+      type="button"
+      className={['connection-button', 'hold-required', holding && 'holding', !enabled && 'unavailable'].filter(Boolean).join(' ')}
+      disabled={!enabled}
+      {...handlers}
+    >
+      <span className="stop-fill" aria-hidden="true" />
+      <span className="connection-button-label">{label}</span>{' '}
+      <span className="connection-button-hint">Hold</span>
     </button>
   );
 }

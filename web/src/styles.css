@@ -1352,6 +1352,44 @@ main.leader-page {
   cursor: default;
 }
 
+/* A row button that runs only on a one-second hold, such as the ATEM's Stop recording: red like the
+   leader's Stop, with the same fill over the hold. */
+.connection-button.hold-required {
+  position: relative;
+  overflow: hidden;
+  border-color: #e5484d;
+  background: #2a1215;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.connection-button.hold-required .stop-fill {
+  position: absolute;
+  inset: 0;
+  background: #e5484d;
+  transform: scaleX(0);
+  transform-origin: left;
+}
+
+/* Matches STOP_HOLD_MS in web/src/hold.ts. */
+.connection-button.hold-required.holding .stop-fill {
+  transform: scaleX(1);
+  transition: transform 1000ms linear;
+}
+
+.connection-button-label,
+.connection-button-hint {
+  position: relative;
+}
+
+.connection-button-hint {
+  font-size: 0.75rem;
+  font-weight: 400;
+  color: #ccc;
+}
+
 /* The producer's message panel, above the Devices panel: the quick messages in a row that wraps, the
    text box across the panel, who the message goes to, Send and Clear, and last the active messages.
    Each choice is a label as tall as a tap target. */

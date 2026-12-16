@@ -31,7 +31,21 @@ const neverConnects = (): SwitcherClient => {
   const refuse = () => {
     throw new Error('pnpm check:config opens no connection.');
   };
-  return { connect: refuse, close: refuse, changeProgramInput: refuse, onConnection() {}, onGaveUp() {}, onProgram() {}, programInput: () => null, inputs: () => [], info: () => null };
+  return {
+    connect: refuse,
+    close: refuse,
+    changeProgramInput: refuse,
+    startRecording: refuse,
+    stopRecording: refuse,
+    onConnection() {},
+    onGaveUp() {},
+    onProgram() {},
+    onRecording() {},
+    programInput: () => null,
+    inputs: () => [],
+    info: () => null,
+    recording: () => null,
+  };
 };
 
 // The ProPresenter and lights kinds keep their picks beside the config they run with. A folder of its own keeps the
