@@ -1007,7 +1007,9 @@ main.leader-page {
 }
 
 .stop-label,
-.stop-hint {
+.stop-hint,
+.connection-button-label,
+.connection-button-hint {
   position: relative;
 }
 
@@ -1365,15 +1367,6 @@ main.leader-page {
   overflow: hidden;
   border-color: #e5484d;
   background: #2a1215;
-  touch-action: none;
-  user-select: none;
-  -webkit-user-select: none;
-  -webkit-touch-callout: none;
-}
-
-.connection-button-label,
-.connection-button-hint {
-  position: relative;
 }
 
 .connection-button-hint {
@@ -2220,7 +2213,10 @@ main.leader-page {
   background: #471c20;
 }
 
-.timeline-pause.hold-required {
+/* Every press-and-hold button but the leader's Stop, which sets its own: no scroll, selection or
+   callout on a long press. */
+.timeline-pause.hold-required,
+.connection-button.hold-required {
   touch-action: none;
   user-select: none;
   -webkit-user-select: none;

@@ -49,7 +49,7 @@ export type SwitcherInput = {
 
 // The switcher's own recording to its USB disk, as an ATEM Mini Pro ISO reports it. Times are in
 // seconds, as the library hands them over; the bench check on the real unit
-// (setlist-controller#306) confirms the unit.
+// (setlist-controller#306) is to confirm the unit.
 export type SwitcherRecording = {
   // Whether it records now, is finishing its files after a stop, or is not recording.
   state: 'idle' | 'recording' | 'stopping';
@@ -66,7 +66,6 @@ export type SwitcherRecording = {
 };
 export type RecordingError = 'no-disk' | 'disk-full' | 'disk-error' | 'unformatted' | 'dropping-frames' | 'unknown';
 export type RecordingDiskStatus = 'idle' | 'unformatted' | 'active' | 'recording';
-// The producer's two commands to the switcher's recording.
 export type RecordingCommand = 'start' | 'stop';
 
 export type SwitcherClient = {
@@ -104,8 +103,9 @@ export type SwitcherClient = {
   // Called on each change the switcher reports to its recording while connected, whoever made it:
   // the adapter, or someone at the switcher or in ATEM Software Control.
   onRecording(listener: () => void): void;
-  // Asks the switcher to start or stop recording. Each resolves once the switcher took the command,
-  // not once it reports the change, and rejects when it did not take it.
+  // Asks the switcher to start or stop recording. Each resolves once the command is sent, not once the
+  // switcher reports the change, and rejects only when it could not be sent, such as on a closed
+  // socket: the library resolves a command the switcher never answers too.
   startRecording(): Promise<void>;
   stopRecording(): Promise<void>;
 };
@@ -141,6 +141,11 @@ const RECORDING_BUTTONS: TargetButton[] = [
 // The least recording time left on the disk the check passes: a service of about 65 minutes, as Nick
 // put it on 2026-12-16 (setlist-controller#262), with room to start early and stop late.
 const LEAST_RECORDING_SECONDS = 90 * 60;
+
+// How long after a Start the switcher may still report itself idle before the row turns red. A
+// switcher on the stage network answers in milliseconds; the bench check (setlist-controller#306)
+// is to show how long the Pro ISO takes to report a recording.
+const START_CHECK_MS = 5000;
 
 // How long after one of its own cuts the ATEM still takes a program report of that input as the
 // cut's own. An ATEM on the stage network answers in milliseconds; the window only bounds a cut
@@ -214,9 +219,12 @@ function atemTarget(switcher: SwitcherClient, clock: Pick<Clock, 'now' | 'every'
   let reporter: TargetReport | null = null;
   // Whether a recording is wanted or under way: the producer pressed Start recording, or the switcher
   // reported one running or stopping, and neither a Stop recording nor a clean stop came since. Only
-  // then does a recording error the switcher reports turn the row red; an idle switcher's error is
-  // the pre-service check's.
+  // then does a recording error the switcher reports turn the row red; the error of an idle switcher
+  // nobody asked to record is the pre-service check's. A Start that never ran stays wanted until a
+  // Stop, even once the disk is fixed, since the producer asked for a recording that is not running.
   let recordingWanted = false;
+  // The state the switcher last reported, or null before a report and while it reports none.
+  let lastState: SwitcherRecording['state'] | null = null;
   // The producer's last Start or Stop the switcher refused, with the reason, and the state the
   // switcher reported when it did. It holds until the next press, or until the switcher reports
   // another state.
@@ -255,34 +263,49 @@ function atemTarget(switcher: SwitcherClient, clock: Pick<Clock, 'now' | 'every'
     if (recording.state !== 'idle') recordingWanted = true;
     else if (recording.error === null && before !== null && before !== 'idle') recordingWanted = false;
   };
-  // The state the switcher last reported, or null before a report and while it reports none.
-  let lastState: SwitcherRecording['state'] | null = null;
   // The check's recording lines as of the switcher's last report, so a report that changes them, such
-  // as ISO turned off or a disk pulled, runs the check again, and one that changes only the time
-  // inside the same lines does not.
-  let checked = '';
+  // as ISO turned off or a disk pulled, runs the check again, and one that leaves them as they were
+  // does not. Under 90 minutes left, the time is in a line, so each minute runs the check again.
+  let lastCheckLines = '';
   const recheckOnChange = (report: TargetReport) => {
-    const now = JSON.stringify(recordingCheckOf(switcher));
-    if (now === checked) return;
-    checked = now;
+    const now = JSON.stringify(switcherRecordingCheck(switcher));
+    if (now === lastCheckLines) return;
+    lastCheckLines = now;
     report.fileChanged();
   };
-  // The producer's Start or Stop recording. A Start goes only to an idle switcher and a Stop only to
-  // one that records, so a press never restarts or cuts a recording the row did not show; either
-  // press still sets whether a recording is wanted.
+  // The pending check that a Start took, if any.
+  let startCheck: (() => void) | null = null;
+  const cancelStartCheck = () => {
+    startCheck?.();
+    startCheck = null;
+  };
+  // The producer's Start or Stop recording, either of which sets whether a recording is wanted. A
+  // Start goes to a switcher that is not recording, so a press never restarts one. A Stop always goes,
+  // so a recording the row misreads can still be stopped. The library resolves a command the switcher
+  // never answers, so a Start that the switcher takes with no recording and no error of its own turns
+  // the row red once START_CHECK_MS pass.
   const record = (command: RecordingCommand) => {
     const recording = switcher.recording();
     if (!recording) return;
     refusal = null;
     recordingWanted = command === 'start';
-    const due = command === 'start' ? recording.state === 'idle' : recording.state === 'recording';
-    if (!due) console.error(`Setlist server: the ATEM did not send ${command} recording, since it reports itself ${recording.state}.`);
-    else
+    cancelStartCheck();
+    if (command === 'start' && recording.state === 'recording') console.error('Setlist server: the ATEM did not send start recording, since it reports itself recording.');
+    else {
       (command === 'start' ? switcher.startRecording() : switcher.stopRecording()).catch((error: unknown) => {
         failed(`${command} recording`)(error);
         refusal = { problem: `The ATEM could not ${command} recording: ${sentence(error)}`, state: switcher.recording()?.state ?? null };
         show();
       });
+      if (command === 'start') startCheck = clock.every(START_CHECK_MS, checkStart);
+    }
+    show();
+  };
+  const checkStart = () => {
+    cancelStartCheck();
+    const recording = switcher.recording();
+    if (!recording || recording.state !== 'idle' || !recordingWanted || refusal || recordingProblem(recording)) return;
+    refusal = { problem: `The ATEM has not started recording ${START_CHECK_MS / 1000} seconds after Start recording.`, state: 'idle' };
     show();
   };
   // Set by stop, and the pending connect again, if any.
@@ -309,7 +332,10 @@ function atemTarget(switcher: SwitcherClient, clock: Pick<Clock, 'now' | 'every'
       if (stopped) return;
       retry?.();
       retry = null;
+      // A switcher client may report itself connected before its connect resolves, and the recording
+      // it reported then stays on the row.
       connectionProblem(report, null);
+      show();
     } catch (error) {
       if (stopped) return;
       failed(`connect to ${host}`)(error);
@@ -347,7 +373,7 @@ function atemTarget(switcher: SwitcherClient, clock: Pick<Clock, 'now' | 'every'
         if (connected) {
           known = switcher.programInput();
           // The check runs on its own as the ATEM comes online, so the lines it reads are the base.
-          checked = JSON.stringify(recordingCheckOf(switcher));
+          lastCheckLines = JSON.stringify(switcherRecordingCheck(switcher));
           takeRecordingReport();
           show();
         }
@@ -384,6 +410,7 @@ function atemTarget(switcher: SwitcherClient, clock: Pick<Clock, 'now' | 'every'
       stopped = true;
       retry?.();
       retry = null;
+      cancelStartCheck();
       return switcher.close();
     },
     // A Count Off cuts to Camera, each time, Fire again included, even when Camera is on program
@@ -426,7 +453,7 @@ function deviceCheck(switcher: SwitcherClient, inputs: Inputs): DeviceCheck {
     if (!input.external) return [`${label}, which is ${input.name}, not a camera or video input.`];
     return [];
   });
-  problems.push(...recordingCheckOf(switcher));
+  problems.push(...switcherRecordingCheck(switcher));
   const info = switcher.info();
   const notes = info ? [`Model: ${info.model}, firmware ${info.version}.`] : [];
   return { problems, notes };
@@ -480,7 +507,7 @@ function recordingProblem({ error }: SwitcherRecording): string | null {
   }
 }
 
-function recordingCheckOf(switcher: SwitcherClient): string[] {
+function switcherRecordingCheck(switcher: SwitcherClient): string[] {
   const recording = switcher.recording();
   return recording ? recordingCheck(recording) : [];
 }

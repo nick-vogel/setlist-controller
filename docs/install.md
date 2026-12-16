@@ -702,12 +702,12 @@ The ATEM Mini Pro ISO replaces the ATEM Mini on the same `atem` section, and rec
 
 On a switcher that can record, the ATEM row offers two more buttons:
 
-- Start recording, a tap. It goes only to a switcher that is not recording.
-- Stop recording, which runs only on a one-second press-and-hold, as the leader's Stop does, so a stray tap during the message never ends the recording. It goes only to a switcher that is recording.
+- Start recording, a tap. It goes only to a switcher that is not recording, so a press never restarts one.
+- Stop recording, which runs only on a one-second press-and-hold, as the leader's Stop does, so a stray tap during the message never ends the recording. It always goes to the switcher, whatever the row shows.
 
 Nothing else starts or stops the recording: no cue, no Arm, no Fade out and no end of the set, so a rehearsal never starts one and the whole service records. The row shows the recording as the switcher reports it, never from the press alone: "Recording", "Stopping recording" or "Not recording", with the time left on the disk, such as "Recording, 3 h 0 min left on the disk". A recording started or stopped at the switcher or in ATEM Software Control shows the same way.
 
-The row turns red with the reason when the switcher refuses a Start or a Stop, and when it reports an error once a recording was asked for or seen running: no disk, an unformatted disk, a full disk, a disk error, or dropped frames. An idle switcher's disk problem is left to the pre-service check, which names no disk, an unformatted disk, a disk error, a full disk, under 1 h 30 min left, and ISO recording off.
+The row turns red with the reason when a Start or a Stop cannot be sent, when the switcher still reports itself not recording 5 seconds after a Start, and when it reports an error once a recording was asked for or seen running: no disk, an unformatted disk, a full disk, a disk error, or dropped frames. An idle switcher's disk problem is left to the pre-service check, which names no disk, an unformatted disk, a disk error, a full disk, under 1 h 30 min left, and ISO recording off.
 
 The server never changes the recording settings: the file name, the disk and ISO recording stay with ATEM Software Control. Turn ISO recording on there once, and the check keeps an eye on it.
 

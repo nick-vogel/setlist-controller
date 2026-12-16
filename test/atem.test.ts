@@ -1338,19 +1338,63 @@ describe("the ATEM's recording", () => {
     await stopped;
   });
 
-  it('sends no Start while the switcher reports a recording, and no Stop while it reports none', async () => {
-    const recordingNow = proIso({ state: 'recording' });
-    const first = await atemRig(recordingNow, { armed: false });
-    expect(first.atem(await first.settled())?.buttons).toEqual(RECORDING_BUTTONS);
-    await first.press({ kind: 'run-button', target: 'atem', button: 'start-recording' });
-    expect(recordingNow.recordingCommands).toEqual([]);
-    await rig?.close();
+  it('sends no Start while the switcher reports a recording, so a press never restarts one', async () => {
+    const switcher = proIso({ state: 'recording' });
+    const { atem, press, settled } = await atemRig(switcher, { armed: false });
+    expect(atem(await settled())?.buttons).toEqual(RECORDING_BUTTONS);
 
-    const idle = proIso();
-    const second = await atemRig(idle, { armed: false });
-    expect(second.atem(await second.settled())?.buttons).toEqual(RECORDING_BUTTONS);
-    await second.press({ kind: 'run-button', target: 'atem', button: 'stop-recording' });
-    expect(idle.recordingCommands).toEqual([]);
+    await press({ kind: 'run-button', target: 'atem', button: 'start-recording' });
+    expect(switcher.recordingCommands).toEqual([]);
+  });
+
+  it('sends Stop whatever the switcher reports, so a recording the row misreads can still be stopped', async () => {
+    const switcher = proIso({ state: 'stopping' });
+    switcher.ignoreRecordingCommands();
+    const { press } = await atemRig(switcher, { armed: false });
+
+    await press({ kind: 'run-button', target: 'atem', button: 'stop-recording' });
+    switcher.setRecording(PRO_ISO_RECORDING);
+    await press({ kind: 'run-button', target: 'atem', button: 'stop-recording' });
+    expect(switcher.recordingCommands).toEqual(['stop', 'stop']);
+  });
+
+  it('turns the row red when the switcher has not started recording 5 seconds after a Start it took, and clears it once it records', async () => {
+    const clock = manualClock();
+    const switcher = proIso();
+    switcher.ignoreRecordingCommands();
+    const { atem, next, press, settled } = await atemRig(switcher, { armed: false, clock });
+
+    await press({ kind: 'run-button', target: 'atem', button: 'start-recording' });
+    clock.advance(4999);
+    expect(atem(await settled())?.problems).toEqual([]);
+    const turnedRed = next(red);
+    clock.advance(1);
+    expect(atem(await turnedRed)?.problems).toEqual(['The ATEM has not started recording 5 seconds after Start recording.']);
+
+    const cleared = next((snapshot) => atem(snapshot)?.problems.length === 0);
+    switcher.setRecording({ ...PRO_ISO_RECORDING, state: 'recording' });
+    await cleared;
+  });
+
+  it("keeps the switcher's own reason over the 5 second line when it reports an error after a Start", async () => {
+    const clock = manualClock();
+    const switcher = proIso({ error: 'no-disk', disks: [] });
+    switcher.ignoreRecordingCommands();
+    const { atem, press, settled } = await atemRig(switcher, { armed: false, clock });
+
+    await press({ kind: 'run-button', target: 'atem', button: 'start-recording' });
+    clock.advance(5000);
+    expect(atem(await settled())?.problems).toEqual(['The ATEM is not recording: no disk is plugged in.']);
+  });
+
+  it('keeps cutting at a Count Off while the row is red for a recording error', async () => {
+    const switcher = proIso({ state: 'recording', error: 'dropping-frames' });
+    const { atem, play, settled } = await atemRig(switcher);
+    expect(atem(await settled())?.problems).toEqual(['The ATEM is dropping frames while it records.']);
+
+    await play(29, 41);
+    expect(switcher.programs).toEqual([CAMERA]);
+    expect(atem(await settled())?.problems).toEqual(['The ATEM is dropping frames while it records.']);
   });
 
   it('follows a recording started and stopped at the switcher', async () => {
@@ -1450,6 +1494,24 @@ describe("the ATEM's recording", () => {
     expect(atem(await turnedRed)?.problems).toEqual(['The ATEM stopped recording: its disk reports an error.']);
   });
 
+  it('leaves an idle error after a clean stop at the switcher to the pre-service check', async () => {
+    const switcher = proIso({ state: 'recording' });
+    const { atem, next, settled } = await atemRig(switcher, { armed: false });
+
+    const stopped = next(shows('Not recording, 3 h 0 min left on the disk'));
+    switcher.setRecording(PRO_ISO_RECORDING);
+    await stopped;
+    switcher.setRecording({ ...PRO_ISO_RECORDING, error: 'disk-error' });
+    expect(atem(await settled())?.problems).toEqual([]);
+  });
+
+  it("shows the switcher's own time when it names no working disk", async () => {
+    const spare = { ...PRO_ISO_RECORDING.disks[0]!, timeLeft: 5 * 3600, working: false };
+    const { atem, settled } = await atemRig(proIso({ timeLeft: 20 * 60, disks: [spare] }), { armed: false });
+
+    expect(atem(await settled())?.state).toContain('Not recording, 20 min left on the disk');
+  });
+
   it('shows no recording line while offline, and the line again once back online', async () => {
     const switcher = proIso();
     const { atem, next, sees } = await atemRig(switcher, { armed: false });
@@ -1502,6 +1564,11 @@ describe("the ATEM's pre-service check of its recording", () => {
     const rechecked = next((snapshot) => JSON.stringify(atem(snapshot)?.check) === JSON.stringify(device([ISO_OFF])));
     switcher.setRecording({ ...PRO_ISO_RECORDING, iso: false });
     expect(atem(await rechecked)?.check).toEqual(device([ISO_OFF]));
+  });
+
+  it("checks the switcher's own time when it names no working disk", async () => {
+    const spare = { name: 'Disk 2', status: 'active' as const, timeLeft: 5 * 3600, working: false };
+    expect(await checkWith({ timeLeft: 20 * 60, disks: [spare] })).toEqual(device(['Only 20 min of recording is left on the disk, under the 1 h 30 min a service needs.']));
   });
 
   it('passes 90 minutes left, naming ISO off alone', async () => {
