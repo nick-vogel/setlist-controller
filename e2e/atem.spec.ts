@@ -52,7 +52,7 @@ test("the ATEM's Start recording starts on a tap, and its Stop recording sends n
   await expect.poll(() => switcher.recordingCommands).toEqual(['start']);
   await expect(row).toContainText('Recording, 3 h 0 min left on the disk');
 
-  const stop = row.getByRole('button', { name: 'Stop recording Hold', exact: true });
+  const stop = row.getByRole('button', { name: 'Stop recording Hold to stop', exact: true });
   await stop.hover();
   // A tap: well short of the second's hold.
   await page.mouse.down();

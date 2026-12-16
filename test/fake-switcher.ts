@@ -1,4 +1,4 @@
-import type { SwitcherClient, SwitcherInfo, SwitcherInput, SwitcherRecording } from '../src/server/atem.ts';
+import type { RecordingCommand, SwitcherClient, SwitcherInfo, SwitcherInput, SwitcherRecording } from '../src/server/atem.ts';
 
 // A switcher client for tests, in place of the one built on the ATEM library (atem-switcher.ts). It
 // records every program change it was told, in order, and the test makes it report a connect and a
@@ -19,9 +19,9 @@ import type { SwitcherClient, SwitcherInfo, SwitcherInput, SwitcherRecording } f
 // sets its program input, inputs, model and version.
 //
 // Built with a recording, it is a switcher that can record, as the ATEM Mini Pro ISO: Start and Stop
-// are recorded in recordingCommands, and the switcher reports the recording started or stopped at
-// once, unless the test makes it refuse them or take them with no change, as a switcher with no disk
-// does. The test can change its recording as a press at the switcher would. Built without one, it is
+// are recordingNow in recordingCommands, and the switcher reports the recording started or stopped at
+// once, unless the test makes it refuse them or take them with no change, as a switcher with no disk is assumed to do
+// until the bench check on the real unit (setlist-controller#306). The test can change its recording as a press at the switcher would. Built without one, it is
 // the original ATEM Mini, which reports no recording.
 //
 // Its inputs are given as SwitcherInputs, or a bare number as the external input of that number named
@@ -72,27 +72,28 @@ export type FakeSwitcher = SwitcherClient & {
   goOnline(): void;
   goOffline(): void;
   // A cut made at the ATEM itself, as in ATEM Software Control: on program, and reported while
-  // connected, but not recorded in programs.
+  // connected, but not recordingNow in programs.
   cutAtSwitcher(input: number): void;
-  // From now on a program change it is told is recorded in programs and held: not on program and not
+  // From now on a program change it is told is recordingNow in programs and held: not on program and not
   // reported, until releaseEchoes().
   holdEchoes(): void;
   // Puts each held program change on program and reports it, in order, and reports each one after at
   // once again.
   releaseEchoes(): void;
-  // From now on a program change it is told is recorded in programs and refused: changeProgramInput
+  // From now on a program change it is told is recordingNow in programs and refused: changeProgramInput
   // rejects, and the change is neither on program nor reported.
   refuseCuts(): void;
   setInputs(inputs: FakeInput[]): void;
   setInfo(info: SwitcherInfo): void;
   // Every Start and Stop recording it was asked for, in order.
-  recordingCommands: ('start' | 'stop')[];
+  recordingCommands: RecordingCommand[];
   // Changes its recording, as at the switcher or in ATEM Software Control, and reports it while
   // connected. Null makes it a switcher that cannot record.
   setRecording(recording: SwitcherRecording | null): void;
   // From now on a Start or a Stop rejects with that message, and changes nothing.
   refuseRecording(message: string): void;
-  // From now on a Start or a Stop is taken but changes nothing, as on a switcher with no disk.
+  // From now on a Start or a Stop is taken but changes nothing, as a switcher with no disk is assumed
+  // to do (setlist-controller#306).
   ignoreRecordingCommands(): void;
 };
 
@@ -102,7 +103,7 @@ export const PRO_ISO_RECORDING: SwitcherRecording = {
   error: null,
   timeLeft: 3 * 3600,
   iso: true,
-  disks: [{ name: 'Disk 1', status: 'active', timeLeft: 3 * 3600 }],
+  disks: [{ name: 'Disk 1', status: 'active', timeLeft: 3 * 3600, working: true }],
 };
 
 export function fakeSwitcher({
@@ -113,7 +114,7 @@ export function fakeSwitcher({
   recording = null,
 }: { online?: boolean; program?: number; inputs?: FakeInput[]; info?: SwitcherInfo; recording?: SwitcherRecording | null } = {}): FakeSwitcher {
   const recordingListeners: (() => void)[] = [];
-  let recorded = recording;
+  let recordingNow = recording;
   let recordingAnswer: { refuse: string } | 'ignore' | 'change' = 'change';
   const listeners: ((connected: boolean) => void)[] = [];
   const programListeners: ((input: number) => void)[] = [];
@@ -147,15 +148,15 @@ export function fakeSwitcher({
     for (const listener of gaveUpListeners) listener(message);
   };
   const changeRecording = (next: SwitcherRecording | null) => {
-    recorded = next;
+    recordingNow = next;
     if (!connected) return;
     for (const listener of recordingListeners) listener();
   };
-  const recordingCommand = async (command: 'start' | 'stop') => {
+  const recordingCommand = async (command: RecordingCommand) => {
     fake.recordingCommands.push(command);
     if (typeof recordingAnswer === 'object') throw new Error(recordingAnswer.refuse);
-    if (recordingAnswer === 'ignore' || !recorded) return;
-    changeRecording({ ...recorded, state: command === 'start' ? 'recording' : 'idle' });
+    if (recordingAnswer === 'ignore' || !recordingNow) return;
+    changeRecording({ ...recordingNow, state: command === 'start' ? 'recording' : 'idle' });
   };
   const fake: FakeSwitcher = {
     programs: [],
@@ -235,7 +236,7 @@ export function fakeSwitcher({
     setInfo(next) {
       device = next;
     },
-    recording: () => (connected && recorded ? structuredClone(recorded) : null),
+    recording: () => (connected && recordingNow ? structuredClone(recordingNow) : null),
     onRecording: (listener) => void recordingListeners.push(listener),
     startRecording: () => recordingCommand('start'),
     stopRecording: () => recordingCommand('stop'),

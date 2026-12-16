@@ -53,18 +53,21 @@ export type SwitcherInput = {
 export type SwitcherRecording = {
   // Whether it records now, is finishing its files after a stop, or is not recording.
   state: 'idle' | 'recording' | 'stopping';
-  // What the switcher reports is wrong with recording, or null for nothing.
   error: RecordingError | null;
-  // How long it can still record on its disks, or null while it has not said.
+  // How long the switcher says it can still record, or null while it has not said. The row and the
+  // check read the working disk's own time first (left below).
   timeLeft: number | null;
   // Whether it records every input to a file of its own beside the program (ISO recording), or
   // null while it has not said.
   iso: boolean | null;
-  // Each disk it reports, by the name the disk carries.
-  disks: { name: string; status: RecordingDiskStatus; timeLeft: number }[];
+  // Each disk it reports, by the name the disk carries; working is the disk it records to first. A
+  // disk pulled out is gone from the list.
+  disks: { name: string; status: RecordingDiskStatus; timeLeft: number; working: boolean }[];
 };
 export type RecordingError = 'no-disk' | 'disk-full' | 'disk-error' | 'unformatted' | 'dropping-frames' | 'unknown';
-export type RecordingDiskStatus = 'idle' | 'unformatted' | 'active' | 'recording' | 'removed';
+export type RecordingDiskStatus = 'idle' | 'unformatted' | 'active' | 'recording';
+// The producer's two commands to the switcher's recording.
+export type RecordingCommand = 'start' | 'stop';
 
 export type SwitcherClient = {
   // Starts connecting to the ATEM at host. It resolves once the client is connecting, and from then
@@ -126,21 +129,18 @@ export function atemKind({ client, clock = realClock }: { client: () => Switcher
 
 const LABEL = 'ATEM';
 
-// The Pro and Camera cuts, on every ATEM.
 const CUT_BUTTONS: TargetButton[] = [
   { id: 'pro', label: 'Pro' },
   { id: 'camera', label: 'Camera' },
 ];
-// Start and Stop recording, on a switcher that can record. Stop runs only on press-and-hold, so a
-// stray tap during the message never ends the recording.
 const RECORDING_BUTTONS: TargetButton[] = [
   { id: 'start-recording', label: 'Start recording' },
   { id: 'stop-recording', label: 'Stop recording', hold: true },
 ];
 
-// The least recording time left on the disk the check passes: a 65 minute service, with room to
-// start early and stop late.
-const SERVICE_SECONDS = 90 * 60;
+// The least recording time left on the disk the check passes: a service of about 65 minutes, as Nick
+// put it on 2026-12-16 (setlist-controller#262), with room to start early and stop late.
+const LEAST_RECORDING_SECONDS = 90 * 60;
 
 // How long after one of its own cuts the ATEM still takes a program report of that input as the
 // cut's own. An ATEM on the stage network answers in milliseconds; the window only bounds a cut
@@ -216,42 +216,47 @@ function atemTarget(switcher: SwitcherClient, clock: Pick<Clock, 'now' | 'every'
   // reported one running or stopping, and neither a Stop recording nor a clean stop came since. Only
   // then does a recording error the switcher reports turn the row red; an idle switcher's error is
   // the pre-service check's.
-  let expecting = false;
+  let recordingWanted = false;
   // The producer's last Start or Stop the switcher refused, with the reason, and the state the
   // switcher reported when it did. It holds until the next press, or until the switcher reports
   // another state.
   let refusal: { problem: string; state: SwitcherRecording['state'] | null } | null = null;
   // The recording's problem as last reported on the row, so it is reported once per change and
   // never clears a connect's problem it did not set.
-  let shown: string | null = null;
-  // The row's lines: the input on program, then the recording, and none while neither is known.
+  let shownRecordingProblem: string | null = null;
   const show = () => {
     if (!reporter) return;
     const recording = switcher.recording();
     const lines = [...(programLine(known, inputs, switcher.inputs()) ?? []), ...(recording ? [recordingLine(recording)] : [])];
     reporter.state(lines.length > 0 ? lines : null);
-    const problem = refusal?.problem ?? (recording && expecting ? recordingProblem(recording) : null);
-    if (problem === shown) return;
-    shown = problem;
+    const problem = refusal?.problem ?? (recording && recordingWanted ? recordingProblem(recording) : null);
+    if (problem === shownRecordingProblem) return;
+    shownRecordingProblem = problem;
     reporter.problem(problem);
+  };
+  // The row's problem from the connection, or null to clear it. It replaces any recording problem,
+  // which is reported again on its next change.
+  const connectionProblem = (report: TargetReport, problem: string | null) => {
+    shownRecordingProblem = null;
+    report.problem(problem);
   };
   // Takes the switcher's report of its recording into whether one is under way, and drops a refusal
   // once the switcher has moved on from the state it refused in.
-  const follow = () => {
+  const takeRecordingReport = () => {
     const recording = switcher.recording();
     if (!recording) return;
     if (refusal && refusal.state !== recording.state) refusal = null;
-    if (recording.state !== 'idle') expecting = true;
-    else if (recording.error === null) expecting = false;
+    if (recording.state !== 'idle') recordingWanted = true;
+    else if (recording.error === null) recordingWanted = false;
   };
   // The producer's Start or Stop recording. A Start goes only to an idle switcher and a Stop only to
   // one that records, so a press never restarts or cuts a recording the row did not show; either
   // press still sets whether a recording is wanted.
-  const record = (command: 'start' | 'stop') => {
+  const record = (command: RecordingCommand) => {
     const recording = switcher.recording();
     if (!recording) return;
     refusal = null;
-    expecting = command === 'start';
+    recordingWanted = command === 'start';
     const due = command === 'start' ? recording.state === 'idle' : recording.state === 'recording';
     if (!due) console.error(`Setlist server: the ATEM did not send ${command} recording, since it reports itself ${recording.state}.`);
     else
@@ -278,7 +283,7 @@ function atemTarget(switcher: SwitcherClient, clock: Pick<Clock, 'now' | 'every'
   };
   // Connects once. A connect that resolves cancels any pending connect again and clears any reason on
   // the row, since the client retries on its own from then on. One that rejects is logged, its reason
-  // shown on the row, and connected again after a pause, unless the ATEM has stopped: a connect that
+  // shownRecordingProblem on the row, and connected again after a pause, unless the ATEM has stopped: a connect that
   // close() made reject on the way down neither reports nor connects again.
   const connectOnce = async (report: TargetReport) => {
     try {
@@ -286,13 +291,11 @@ function atemTarget(switcher: SwitcherClient, clock: Pick<Clock, 'now' | 'every'
       if (stopped) return;
       retry?.();
       retry = null;
-      shown = null;
-      report.problem(null);
+      connectionProblem(report, null);
     } catch (error) {
       if (stopped) return;
       failed(`connect to ${host}`)(error);
-      shown = null;
-      report.problem(`The ATEM could not connect: ${sentence(error)}`);
+      connectionProblem(report, `The ATEM could not connect: ${sentence(error)}`);
       retryLater(report);
     }
   };
@@ -320,24 +323,22 @@ function atemTarget(switcher: SwitcherClient, clock: Pick<Clock, 'now' | 'every'
         if (connected) {
           retry?.();
           retry = null;
-          shown = null;
-          report.problem(null);
+          connectionProblem(report, null);
         }
         report.status(connected ? 'online' : 'offline');
         if (connected) {
           known = switcher.programInput();
-          follow();
+          takeRecordingReport();
           show();
         }
       });
       switcher.onRecording(() => {
-        follow();
+        takeRecordingReport();
         show();
       });
       switcher.onGaveUp((reason) => {
         if (stopped) return;
-        shown = null;
-        report.problem(`The ATEM could not connect: ${sentence(reason)}`);
+        connectionProblem(report, `The ATEM could not connect: ${sentence(reason)}`);
         retryLater(report);
       });
       // A program report that is not the ATEM's own cut, of an input other than the one on program,
@@ -424,11 +425,19 @@ function programLine(input: number | null, { pro, camera }: Inputs, named: Switc
   return [name ? `Program: ${name}` : `Program: Input ${input}`];
 }
 
+// How long the switcher can still record: the working disk's own time when it lists that disk, as
+// the spec asks (setlist-controller#262), or else the time the switcher gives for its recording.
+// Whether the two differ on the real unit is for the bench check (setlist-controller#306).
+function left({ timeLeft, disks }: SwitcherRecording): number | null {
+  return disks.find(({ working }) => working)?.timeLeft ?? timeLeft;
+}
+
 // The recording's line on the row, from the switcher's report alone.
-function recordingLine({ state, timeLeft }: SwitcherRecording): string {
-  if (state === 'stopping') return 'Stopping recording';
-  const left = timeLeft === null ? '' : `, ${duration(timeLeft)} left on the disk`;
-  return `${state === 'recording' ? 'Recording' : 'Not recording'}${left}`;
+function recordingLine(recording: SwitcherRecording): string {
+  if (recording.state === 'stopping') return 'Stopping recording';
+  const time = left(recording);
+  const shownTime = time === null ? '' : `, ${duration(time)} left on the disk`;
+  return `${recording.state === 'recording' ? 'Recording' : 'Not recording'}${shownTime}`;
 }
 
 // What the row turns red for while a recording is wanted or under way, or null for nothing.
@@ -451,18 +460,21 @@ function recordingProblem({ error }: SwitcherRecording): string | null {
   }
 }
 
-// The pre-service check's lines for the recording: the disk, the time left, and ISO recording.
-function recordingCheck({ error, timeLeft, iso, disks }: SwitcherRecording): string[] {
-  const present = disks.filter(({ status }) => status !== 'removed');
-  if (error === 'no-disk' || present.length === 0) return ['No recording disk is plugged into the ATEM.'];
+// The pre-service check's lines for the recording: the disk, the time left, and ISO recording. The
+// working disk alone is checked when the switcher names it, since a spare disk records nothing until
+// the working one fills.
+function recordingCheck(recording: SwitcherRecording): string[] {
+  const { error, iso, disks } = recording;
+  if (error === 'no-disk' || disks.length === 0) return ['No recording disk is plugged into the ATEM.'];
   const problems: string[] = [];
-  const unformatted = present.filter(({ status }) => status === 'unformatted');
+  const working = disks.filter((disk) => disk.working);
+  const unformatted = (working.length > 0 ? working : disks).filter(({ status }) => status === 'unformatted');
   const format = 'Format it in ATEM Software Control.';
   for (const disk of unformatted) problems.push(`The ATEM's recording disk ${disk.name} is not formatted. ${format}`);
   if (unformatted.length === 0 && error === 'unformatted') problems.push(`The ATEM's recording disk is not formatted. ${format}`);
   if (error === 'disk-error') problems.push("The ATEM's recording disk reports an error.");
   if (error === 'disk-full') problems.push("The ATEM's recording disk is full.");
-  else if (timeLeft !== null && timeLeft < SERVICE_SECONDS) problems.push(`Only ${duration(timeLeft)} of recording is left on the disk, under the ${duration(SERVICE_SECONDS)} a service needs.`);
+  else if ((left(recording) ?? Infinity) < LEAST_RECORDING_SECONDS) problems.push(`Only ${duration(left(recording) ?? 0)} of recording is left on the disk, under the ${duration(LEAST_RECORDING_SECONDS)} a service needs.`);
   if (iso === false) problems.push('ISO recording is off, so the ATEM records the program alone. Turn it on in ATEM Software Control.');
   return problems;
 }

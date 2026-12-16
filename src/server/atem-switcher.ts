@@ -188,14 +188,16 @@ type LibraryRecording = NonNullable<Atem['state']>['recording'] & object;
 
 // The library's recording state as the adapter reads it. A switcher that has not sent its status yet
 // reads as idle with no error and no time; a status with no time in it the library gives as -1.
-function recordingOf({ status, recordAllInputs, disks }: LibraryRecording): SwitcherRecording {
+// The working disk is the first working set's; the library deletes a disk the switcher reports
+// removed, so a pulled disk is gone from the list.
+function recordingOf({ status, recordAllInputs, disks, properties }: LibraryRecording): SwitcherRecording {
   const time = status?.recordingTimeAvailable;
   return {
     state: status?.state === Enums.RecordingStatus.Recording ? 'recording' : status?.state === Enums.RecordingStatus.Stopping ? 'stopping' : 'idle',
     error: status ? recordingError(status.error) : null,
     timeLeft: time === undefined || time < 0 ? null : time,
     iso: recordAllInputs ?? null,
-    disks: Object.values(disks).flatMap((disk) => (disk ? [{ name: disk.volumeName, status: diskStatus(disk.status), timeLeft: disk.recordingTimeAvailable }] : [])),
+    disks: Object.values(disks).flatMap((disk) => (disk ? [{ name: disk.volumeName, status: diskStatus(disk.status), timeLeft: disk.recordingTimeAvailable, working: disk.diskId === properties.workingSet1DiskId }] : [])),
   };
 }
 
@@ -218,11 +220,10 @@ function recordingError(error: Enums.RecordingError): RecordingError | null {
   }
 }
 
-// A disk's status is a set of flags: removed or unformatted first, since either means it cannot
-// record, then recording, then active.
+// A disk's status is a set of flags: unformatted first, since it means the disk cannot record, then
+// recording, then active.
 function diskStatus(status: Enums.RecordingDiskStatus): RecordingDiskStatus {
   const has = (flag: Enums.RecordingDiskStatus) => (status & flag) === flag;
-  if (has(Enums.RecordingDiskStatus.Removed)) return 'removed';
   if (has(Enums.RecordingDiskStatus.Unformatted)) return 'unformatted';
   if (has(Enums.RecordingDiskStatus.Recording)) return 'recording';
   if (has(Enums.RecordingDiskStatus.Active)) return 'active';

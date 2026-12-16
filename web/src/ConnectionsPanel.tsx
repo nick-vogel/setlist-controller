@@ -230,7 +230,7 @@ function HoldRowButton({ target, button, label, enabled, send }: { target: strin
     >
       <span className="stop-fill" aria-hidden="true" />
       <span className="connection-button-label">{label}</span>{' '}
-      <span className="connection-button-hint">Hold</span>
+      <span className="connection-button-hint">Hold to stop</span>
     </button>
   );
 }

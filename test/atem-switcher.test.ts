@@ -579,7 +579,8 @@ describe("the switcher client's recording", () => {
   });
 
   // Over the library's own Atem, never connected, as for the program input: each packet goes in
-  // through the library's receive path, with the commands a Pro ISO sends.
+  // through the library's receive path, with the recording commands the library reads from a
+  // switcher that can record, assumed to be what a Pro ISO sends until setlist-controller#306.
   it("reads the recording from the library's own recording packets, and reports each change of it alone", async () => {
     const atem = new Atem();
     const client = atemSwitcher(() => atem);
@@ -601,7 +602,7 @@ describe("the switcher client's recording", () => {
         new Commands.RecordingISOCommand(true),
         new Commands.InitCompleteCommand(),
       );
-      expect(client.recording()).toEqual({ state: 'idle', error: null, timeLeft: 10800, iso: true, disks: [{ name: 'Disk 1', status: 'active', timeLeft: 10800 }] });
+      expect(client.recording()).toEqual({ state: 'idle', error: null, timeLeft: 10800, iso: true, disks: [{ name: 'Disk 1', status: 'active', timeLeft: 10800, working: true }] });
       const before = changes;
 
       packet(status(RecordingStatus.Recording, RecordingError.None, 10790));
@@ -656,7 +657,7 @@ describe("the switcher client's recording", () => {
     expect(client.recording()).toMatchObject({ state: named, error: namedError, timeLeft: 600 });
   });
 
-  it("reads a time the switcher's status did not carry as no time, and each disk's status by its flags", () => {
+  it("reads a time the switcher's status did not carry as no time, each disk's status by its flags, and the first working set's disk as working", () => {
     const { stub, atem } = stubAtem();
     const client = atemSwitcher(() => atem, unhooked);
     const disk = (diskId: number, status: number) => ({ diskId, volumeName: `Disk ${diskId}`, recordingTimeAvailable: 60, status: status as Enums.RecordingDiskStatus });
@@ -666,12 +667,12 @@ describe("the switcher client's recording", () => {
         (state.recording = recordingState({
           status: { state: RecordingStatus.Idle, error: RecordingError.None, recordingTimeAvailable: -1 },
           recordAllInputs: false,
+          properties: { filename: 'Service', workingSet1DiskId: 3, workingSet2DiskId: 4, recordInAllCameras: false },
           disks: {
             1: disk(1, RecordingDiskStatus.Idle),
             2: disk(2, RecordingDiskStatus.Unformatted),
             3: disk(3, RecordingDiskStatus.Active | RecordingDiskStatus.Recording),
-            4: disk(4, RecordingDiskStatus.Removed),
-            5: disk(5, RecordingDiskStatus.Active),
+            4: disk(4, RecordingDiskStatus.Active),
           },
         })),
     );
@@ -679,7 +680,7 @@ describe("the switcher client's recording", () => {
     expect(client.recording()).toMatchObject({
       timeLeft: null,
       iso: false,
-      disks: ['idle', 'unformatted', 'recording', 'removed', 'active'].map((status, index) => ({ name: `Disk ${index + 1}`, status, timeLeft: 60 })),
+      disks: ['idle', 'unformatted', 'recording', 'active'].map((status, index) => ({ name: `Disk ${index + 1}`, status, timeLeft: 60, working: index + 1 === 3 })),
     });
   });
 
