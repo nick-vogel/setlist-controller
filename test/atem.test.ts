@@ -1387,7 +1387,7 @@ describe("the ATEM's recording", () => {
     expect(atem(await settled())?.problems).toEqual(['The ATEM is not recording: no disk is plugged in.']);
   });
 
-  it('keeps cutting at a Count Off while the row is red for a recording error', async () => {
+  it('shows a recording error the switcher reports as it connects, and keeps cutting at a Count Off while the row is red', async () => {
     const switcher = proIso({ state: 'recording', error: 'dropping-frames' });
     const { atem, play, settled } = await atemRig(switcher);
     expect(atem(await settled())?.problems).toEqual(['The ATEM is dropping frames while it records.']);
@@ -1415,15 +1415,15 @@ describe("the ATEM's recording", () => {
     expect(atem(await settled())?.state).toEqual(['Program: Pro', 'Recording']);
   });
 
-  it('turns the row red with the reason on a Start the switcher refuses, keeps cutting at a Count Off, and clears it once the switcher reports a recording', async () => {
+  it('turns the row red with the reason on a Start that cannot be sent, keeps cutting at a Count Off, and clears it once the switcher reports a recording', async () => {
     const switcher = proIso();
-    switcher.refuseRecording('Timed out');
+    switcher.failRecordingCommands('Socket process is not open');
     vi.spyOn(console, 'error').mockImplementation(() => {});
     const { atem, next, press, play } = await atemRig(switcher);
 
-    const refused = next(red);
+    const failed = next(red);
     await press({ kind: 'run-button', target: 'atem', button: 'start-recording' });
-    expect(atem(await refused)?.problems).toEqual(['The ATEM could not start recording: Timed out.']);
+    expect(atem(await failed)?.problems).toEqual(['The ATEM could not start recording: Socket process is not open.']);
 
     // Through song 1's End into song 2's Count Off at 40: the lobby cut still goes.
     await play(29, 41);
@@ -1434,15 +1434,15 @@ describe("the ATEM's recording", () => {
     expect(atem(await cleared)?.state).toContain('Recording, 3 h 0 min left on the disk');
   });
 
-  it('turns the row red on a Stop the switcher refuses', async () => {
+  it('turns the row red on a Stop that cannot be sent', async () => {
     const switcher = proIso({ state: 'recording' });
-    switcher.refuseRecording('Timed out');
+    switcher.failRecordingCommands('Socket process is not open');
     vi.spyOn(console, 'error').mockImplementation(() => {});
     const { atem, next, press } = await atemRig(switcher, { armed: false });
 
-    const refused = next(red);
+    const failed = next(red);
     await press({ kind: 'run-button', target: 'atem', button: 'stop-recording' });
-    expect(atem(await refused)?.problems).toEqual(['The ATEM could not stop recording: Timed out.']);
+    expect(atem(await failed)?.problems).toEqual(['The ATEM could not stop recording: Socket process is not open.']);
   });
 
   it.each([
@@ -1473,8 +1473,8 @@ describe("the ATEM's recording", () => {
     await press({ kind: 'run-button', target: 'atem', button: 'start-recording' });
     expect(atem(await turnedRed)?.problems).toEqual(['The ATEM is not recording: no disk is plugged in.']);
 
-    // A Stop hands the recording back to the switcher, sending nothing to an idle one, so the idle
-    // switcher's error is the check's again.
+    // A Stop hands the recording back to the switcher, so the idle switcher's error is the check's
+    // again.
     const cleared = next((snapshot) => atem(snapshot)?.problems.length === 0);
     await press({ kind: 'run-button', target: 'atem', button: 'stop-recording' });
     await cleared;
@@ -1569,6 +1569,14 @@ describe("the ATEM's pre-service check of its recording", () => {
   it("checks the switcher's own time when it names no working disk", async () => {
     const spare = { name: 'Disk 2', status: 'active' as const, timeLeft: 5 * 3600, working: false };
     expect(await checkWith({ timeLeft: 20 * 60, disks: [spare] })).toEqual(device(['Only 20 min of recording is left on the disk, under the 1 h 30 min a service needs.']));
+  });
+
+  it('names ISO off beside a missing disk', async () => {
+    expect(await checkWith({ iso: false, disks: [] })).toEqual(device(['No recording disk is plugged into the ATEM.', ISO_OFF]));
+  });
+
+  it('names no time left while the switcher records, since the service has started, and still names ISO off', async () => {
+    expect(await checkWith({ state: 'recording', iso: false, ...timeLeft(30 * 60) })).toEqual(device([ISO_OFF]));
   });
 
   it('passes 90 minutes left, naming ISO off alone', async () => {

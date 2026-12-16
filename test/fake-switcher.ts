@@ -20,7 +20,7 @@ import type { RecordingCommand, SwitcherClient, SwitcherInfo, SwitcherInput, Swi
 //
 // Built with a recording, it is a switcher that can record, as the ATEM Mini Pro ISO: Start and Stop
 // are recorded in recordingCommands, and the switcher reports the recording started or stopped at
-// once, unless the test makes it refuse them or take them with no change, as a switcher with no disk
+// once, unless the test makes them fail to send or take them with no change, as a switcher with no disk
 // is assumed to do until the bench check on the real unit (setlist-controller#306). The test can
 // change its recording as a press at the switcher would. Built without one, it is the original ATEM
 // Mini, which reports no recording.
@@ -91,8 +91,9 @@ export type FakeSwitcher = SwitcherClient & {
   // Changes its recording, as at the switcher or in ATEM Software Control, and reports it while
   // connected. Null makes it a switcher that cannot record.
   setRecording(recording: SwitcherRecording | null): void;
-  // From now on a Start or a Stop rejects with that message, and changes nothing.
-  refuseRecording(message: string): void;
+  // From now on a Start or a Stop rejects with that message and changes nothing, as the library does
+  // when it cannot send a command, such as on a closed socket.
+  failRecordingCommands(message: string): void;
   // From now on a Start or a Stop is taken but changes nothing, as a switcher with no disk is assumed
   // to do (setlist-controller#306).
   ignoreRecordingCommands(): void;
@@ -116,7 +117,7 @@ export function fakeSwitcher({
 }: { online?: boolean; program?: number; inputs?: FakeInput[]; info?: SwitcherInfo; recording?: SwitcherRecording | null } = {}): FakeSwitcher {
   const recordingListeners: (() => void)[] = [];
   let recordingNow = recording;
-  let recordingAnswer: { refuse: string } | 'ignore' | 'change' = 'change';
+  let recordingAnswer: { fail: string } | 'ignore' | 'change' = 'change';
   const listeners: ((connected: boolean) => void)[] = [];
   const programListeners: ((input: number) => void)[] = [];
   const gaveUpListeners: ((reason: string) => void)[] = [];
@@ -155,7 +156,7 @@ export function fakeSwitcher({
   };
   const recordingCommand = async (command: RecordingCommand) => {
     fake.recordingCommands.push(command);
-    if (typeof recordingAnswer === 'object') throw new Error(recordingAnswer.refuse);
+    if (typeof recordingAnswer === 'object') throw new Error(recordingAnswer.fail);
     if (recordingAnswer === 'ignore' || !recordingNow) return;
     changeRecording({ ...recordingNow, state: command === 'start' ? 'recording' : 'idle' });
   };
@@ -242,8 +243,8 @@ export function fakeSwitcher({
     startRecording: () => recordingCommand('start'),
     stopRecording: () => recordingCommand('stop'),
     setRecording: changeRecording,
-    refuseRecording(message) {
-      recordingAnswer = { refuse: message };
+    failRecordingCommands(message) {
+      recordingAnswer = { fail: message };
     },
     ignoreRecordingCommands() {
       recordingAnswer = 'ignore';
