@@ -1330,7 +1330,7 @@ describe("the ATEM's recording", () => {
 
     await press({ kind: 'run-button', target: 'atem', button: 'stop-recording' });
     expect(switcher.recordingCommands).toEqual(['stop']);
-    const stopping = next(shows('Stopping recording'));
+    const stopping = next(shows('Stopping recording, 3 h 0 min left on the disk'));
     switcher.setRecording({ ...PRO_ISO_RECORDING, state: 'stopping' });
     await stopping;
     const stopped = next(shows('Not recording, 3 h 0 min left on the disk'));
@@ -1436,6 +1436,20 @@ describe("the ATEM's recording", () => {
     await cleared;
   });
 
+  it('keeps the row red for an error the switcher reports after a Start, even when an idle report with no error comes between', async () => {
+    const switcher = proIso();
+    switcher.ignoreRecordingCommands();
+    const { atem, next, press, settled } = await atemRig(switcher, { armed: false });
+
+    await press({ kind: 'run-button', target: 'atem', button: 'start-recording' });
+    // A report of the disk's time, still idle and with no error, as the library passes on for a disk.
+    switcher.setRecording({ ...PRO_ISO_RECORDING, ...timeLeft(3 * 3600 - 60) });
+    expect(atem(await settled())?.problems).toEqual([]);
+    const turnedRed = next(red);
+    switcher.setRecording({ ...PRO_ISO_RECORDING, error: 'disk-error' });
+    expect(atem(await turnedRed)?.problems).toEqual(['The ATEM stopped recording: its disk reports an error.']);
+  });
+
   it('shows no recording line while offline, and the line again once back online', async () => {
     const switcher = proIso();
     const { atem, next, sees } = await atemRig(switcher, { armed: false });
@@ -1472,10 +1486,22 @@ describe("the ATEM's pre-service check of its recording", () => {
     ['a disk error', { error: 'disk-error' as const }, ["The ATEM's recording disk reports an error."]],
     ['a full disk', { error: 'disk-full' as const, timeLeft: 0 }, ["The ATEM's recording disk is full."]],
     ['89 minutes left', timeLeft(89 * 60), ['Only 1 h 29 min of recording is left on the disk, under the 1 h 30 min a service needs.']],
-    ['ISO recording off', { iso: false }, ['ISO recording is off, so the ATEM records the program alone. Turn it on in ATEM Software Control.']],
-    ['ISO off and too little time', { iso: false, ...timeLeft(20 * 60) }, ['Only 20 min of recording is left on the disk, under the 1 h 30 min a service needs.', 'ISO recording is off, so the ATEM records the program alone. Turn it on in ATEM Software Control.']],
+    ['ISO recording off', { iso: false }, [ISO_OFF]],
+    ['ISO off and too little time', { iso: false, ...timeLeft(20 * 60) }, ['Only 20 min of recording is left on the disk, under the 1 h 30 min a service needs.', ISO_OFF]],
   ])('names %s', async (_, change, problems) => {
     expect(await checkWith(change)).toEqual(device(problems));
+  });
+
+  it('runs again when the switcher reports a change the check names, such as ISO turned off in ATEM Software Control', async () => {
+    const switcher = fakeSwitcher({ info: { model: 'ATEM Mini Pro ISO', version: '9.6' }, recording: PRO_ISO_RECORDING });
+    const { atem, next, settled } = await atemRig(switcher, { armed: false });
+    const done = (row: Connection | undefined) => row !== undefined && row.check.kind !== 'not-checked';
+    const latest = await settled();
+    expect((done(atem(latest)) ? atem(latest) : atem(await next((snapshot) => done(atem(snapshot)))))?.check).toEqual(device([]));
+
+    const rechecked = next((snapshot) => JSON.stringify(atem(snapshot)?.check) === JSON.stringify(device([ISO_OFF])));
+    switcher.setRecording({ ...PRO_ISO_RECORDING, iso: false });
+    expect(atem(await rechecked)?.check).toEqual(device([ISO_OFF]));
   });
 
   it('passes 90 minutes left, naming ISO off alone', async () => {

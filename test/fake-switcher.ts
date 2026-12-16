@@ -19,10 +19,11 @@ import type { RecordingCommand, SwitcherClient, SwitcherInfo, SwitcherInput, Swi
 // sets its program input, inputs, model and version.
 //
 // Built with a recording, it is a switcher that can record, as the ATEM Mini Pro ISO: Start and Stop
-// are recordingNow in recordingCommands, and the switcher reports the recording started or stopped at
-// once, unless the test makes it refuse them or take them with no change, as a switcher with no disk is assumed to do
-// until the bench check on the real unit (setlist-controller#306). The test can change its recording as a press at the switcher would. Built without one, it is
-// the original ATEM Mini, which reports no recording.
+// are recorded in recordingCommands, and the switcher reports the recording started or stopped at
+// once, unless the test makes it refuse them or take them with no change, as a switcher with no disk
+// is assumed to do until the bench check on the real unit (setlist-controller#306). The test can
+// change its recording as a press at the switcher would. Built without one, it is the original ATEM
+// Mini, which reports no recording.
 //
 // Its inputs are given as SwitcherInputs, or a bare number as the external input of that number named
 // "Input <n>". By default it has the ATEM Mini's four external inputs and its own sources, as the
@@ -72,15 +73,15 @@ export type FakeSwitcher = SwitcherClient & {
   goOnline(): void;
   goOffline(): void;
   // A cut made at the ATEM itself, as in ATEM Software Control: on program, and reported while
-  // connected, but not recordingNow in programs.
+  // connected, but not recorded in programs.
   cutAtSwitcher(input: number): void;
-  // From now on a program change it is told is recordingNow in programs and held: not on program and not
+  // From now on a program change it is told is recorded in programs and held: not on program and not
   // reported, until releaseEchoes().
   holdEchoes(): void;
   // Puts each held program change on program and reports it, in order, and reports each one after at
   // once again.
   releaseEchoes(): void;
-  // From now on a program change it is told is recordingNow in programs and refused: changeProgramInput
+  // From now on a program change it is told is recorded in programs and refused: changeProgramInput
   // rejects, and the change is neither on program nor reported.
   refuseCuts(): void;
   setInputs(inputs: FakeInput[]): void;
