@@ -25,6 +25,9 @@ export type TargetReport = {
   // out for none, and ignored when it is not an index of list. Ignored while the target is offline,
   // and cleared when it goes offline.
   state(lines: string[] | null, list?: string[] | null, current?: number | null): void;
+  // What to show in the row's top bar, such as the ATEM's "Recording 12:34", or null for nothing.
+  // Ignored while the target is offline, and cleared when it goes offline.
+  indicator(text: string | null): void;
   // The target acted on that cue now, such as an Eos fire event, ProPresenter's success answer to the
   // cue's trigger or an ATEM program change. Counts only from a target that acknowledges, and only for the cue the server
   // last handed it, the very object; any other, such as an older cue or a Fire again, is ignored.
@@ -132,7 +135,7 @@ export type Target = {
 
 // A target's manual button as the server holds it: the row's id and label, and whether it takes
 // down what the target shows, as ProPresenter's Clear slide does, so a change sent early shows again
-// on its beat (connections.ts). The row shows only the id and label.
+// on its beat (connections.ts). The row shows the id, the label, the hold flag and the disabled flag.
 export type TargetButton = ConnectionButton & { blanks?: boolean };
 
 // A slide a target shows inside a section: the beat it goes on, from the section's start, negative for

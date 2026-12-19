@@ -207,6 +207,13 @@ export type ConnectionButton = {
   id: string;
   // What the button shows.
   label: string;
+  // Whether the page runs it only on press-and-hold, as the leader's Stop, so a stray tap never
+  // runs it, such as the ATEM's Stop recording. Left out for a button a tap runs.
+  hold?: boolean;
+  // Whether the page greys it and the server ignores a press of it, since it has nothing to act on
+  // now, such as the ATEM's Stop recording on a switcher that is not recording. Left out for a button
+  // that can run.
+  disabled?: boolean;
 };
 
 // One choice a target offers the producer to pick from, such as one of ProPresenter's playlists.
@@ -277,6 +284,10 @@ export type Connection = {
   // The index in list of the line the target marks, such as its live cue's, which the row marks and
   // scrolls its list to. Null while offline, for a disabled target, and when the target marks none.
   listCurrent: number | null;
+  // What the target last reported to show in the row's top bar, beside its status and arm state,
+  // such as the ATEM's "Recording 12:34" while it records. Null for none, while offline, and for a
+  // disabled target.
+  indicator: string | null;
   // How late the cues reach the target, in milliseconds (connections.ts).
   lateness: ConnectionLateness;
 };

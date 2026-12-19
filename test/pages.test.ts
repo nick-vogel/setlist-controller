@@ -649,6 +649,7 @@ describe("the setup screen's connections section", () => {
     state: [],
     list: [],
     listCurrent: null,
+    indicator: null,
     lateness: { last: null, median: null, acted: null, actedMedian: null },
   };
   const LOADED_CONFIG: ConnectionsStatus = { configPath: '/config/connections.json', config: 'loaded', problems: [], connections: [] };
@@ -1557,6 +1558,7 @@ describe('the producer page', () => {
     state: [],
     list: [],
     listCurrent: null,
+    indicator: null,
     lateness: { last: null, median: null, acted: null, actedMedian: null },
   };
   const WITH_BUTTONS: Connection = {
@@ -1609,6 +1611,21 @@ describe('the producer page', () => {
     const listAlone = rowOf({ ...ONLINE, list: ['Cue list 2 has no cues.'] });
     expect(listAlone).toContain('<ul class="connection-state-list"><li>Cue list 2 has no cues.</li></ul>');
     expect(listAlone).not.toContain('class="connection-state"');
+  });
+
+  it("shows what the target puts in the row's top bar, such as the ATEM's recording count, and nothing when it puts nothing", () => {
+    expect(text(rowOf({ ...ONLINE, indicator: 'Recording 12:34' }))).toContain('ProPresenter Online Disarmed Recording 12:34 Arm');
+    expect(rowOf(ONLINE)).not.toContain('connection-indicator');
+  });
+
+  it('greys a button the target marks disabled, a held one included, and leaves the rest enabled', () => {
+    const markup = rowOf({ ...ONLINE, buttons: [{ id: 'start', label: 'Start recording' }, { id: 'stop', label: 'Stop recording', hold: true, disabled: true }, { id: 'clear', label: 'Clear slides', disabled: true }] });
+
+    expect(rowButtons(markup).slice(3)).toEqual([
+      { label: 'Start recording', disabled: false },
+      { label: 'Stop recording Hold to stop', disabled: true },
+      { label: 'Clear slides', disabled: true },
+    ]);
   });
 
   it("marks the list line the target names as current, such as the live cue's, and no line when it names none", () => {

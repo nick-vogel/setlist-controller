@@ -986,7 +986,11 @@ main.leader-page {
   -webkit-tap-highlight-color: transparent;
 }
 
-.stop .stop-fill {
+/* The fill bar of every press-and-hold button: the leader's Stop, the Timeline view's Pause and a
+   connection row's hold button, such as the ATEM's Stop recording. */
+.stop .stop-fill,
+.timeline-pause .stop-fill,
+.connection-button.hold-required .stop-fill {
   position: absolute;
   inset: 0;
   background: #e5484d;
@@ -995,13 +999,19 @@ main.leader-page {
 }
 
 /* Matches STOP_HOLD_MS in web/src/hold.ts. */
-.stop.holding .stop-fill {
+.stop.holding .stop-fill,
+.timeline-pause.holding .stop-fill,
+.connection-button.hold-required.holding .stop-fill {
   transform: scaleX(1);
   transition: transform 1000ms linear;
 }
 
 .stop-label,
-.stop-hint {
+.stop-hint,
+.timeline-pause-label,
+.timeline-pause-hint,
+.connection-button-label,
+.connection-button-hint {
   position: relative;
 }
 
@@ -1352,6 +1362,29 @@ main.leader-page {
   cursor: default;
 }
 
+/* A row button that runs only on a one-second hold, such as the ATEM's Stop recording: red like the
+   leader's Stop, with its fill over the hold (above). */
+.connection-button.hold-required {
+  position: relative;
+  overflow: hidden;
+  border-color: #e5484d;
+  background: #2a1215;
+}
+
+.connection-button-hint {
+  font-size: 0.75rem;
+  font-weight: 400;
+  color: #ccc;
+}
+
+/* What a target shows in its row's top bar, such as the ATEM's "Recording 12:34": red, like the
+   recording light on a camera, with digits that keep their width as the count changes. */
+.connection-indicator {
+  color: #ff6b6f;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
 /* The producer's message panel, above the Devices panel: the quick messages in a row that wraps, the
    text box across the panel, who the message goes to, Send and Clear, and last the active messages.
    Each choice is a label as tall as a tap target. */
@@ -1438,8 +1471,11 @@ main.leader-page {
 
 /* A target that cannot be reached, or that the connections config file disabled, in the red of Live
    not connected. */
+/* An online row turns red too while its target reports a problem, such as the ATEM's recording
+   that would not start, with its status still reading Online. */
 .connection.offline,
-.connection.not-configured {
+.connection.not-configured,
+.connection.problem {
   border: 2px solid #e5484d;
   background: #2a1215;
 }
@@ -2190,30 +2226,14 @@ main.leader-page {
   background: #471c20;
 }
 
-.timeline-pause.hold-required {
+/* Every press-and-hold button but the leader's Stop, which sets its own: no scroll, selection or
+   callout on a long press. */
+.timeline-pause.hold-required,
+.connection-button.hold-required {
   touch-action: none;
   user-select: none;
   -webkit-user-select: none;
   -webkit-touch-callout: none;
-}
-
-.timeline-pause .stop-fill {
-  position: absolute;
-  inset: 0;
-  background: #e5484d;
-  transform: scaleX(0);
-  transform-origin: left;
-}
-
-/* Matches STOP_HOLD_MS in web/src/hold.ts. */
-.timeline-pause.holding .stop-fill {
-  transform: scaleX(1);
-  transition: transform 1000ms linear;
-}
-
-.timeline-pause-label,
-.timeline-pause-hint {
-  position: relative;
 }
 
 .timeline-pause-label {

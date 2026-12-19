@@ -1,6 +1,7 @@
-import { useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 import type { PageCommand } from '../../src/shared/command.ts';
 import type { Connection, ConnectionLateness, ConnectionPick, PauseReason } from '../../src/shared/snapshot.ts';
+import { useHold } from './hold.ts';
 import { CheckResult } from './PreServiceCheck.tsx';
 
 // The producer's view of the connection targets, such as ProPresenter, on the producer page only.
@@ -16,13 +17,15 @@ import { CheckResult } from './PreServiceCheck.tsx';
 // reports reaching it, such as a connect that failed, online or offline, and then its pre-service
 // check. Arm is enabled while the target is disarmed or paused, Disarm while it is armed or paused.
 // Fire again and the target's own buttons are enabled while it is online, whatever its arm state,
-// since neither changes it. Under the check, whatever read-only state the target reports, such as its
+// since neither changes it, except a button the target greys, such as Stop recording with nothing to
+// stop. Under the check, whatever read-only state the target reports, such as its
 // live cue, in full, then the read-only list it reports under that, such as its cue list, capped in
 // height and scrolled, so a long list neither hides the state lines above it nor pushes the rows
 // below off the screen. The list line the target marks, such as its live cue's, is marked, and the
 // list scrolls itself, never the page, to put it at the top of the box. Under those, how late the cues reach it once one has: the last and the
 // median, and the same for when it acted on them, for a target that reports it. Every button is disabled while the
-// page is not connected. An offline row shows red, as Live not connected does. A target the
+// page is not connected. An offline row shows red, as Live not connected does, and so does an online row
+// with a problem, such as a recording that could not start. A target the
 // connections config file disabled shows red too, as not configured with its problems, and has no
 // buttons, since it can never follow the set. A problem with the file itself, which started no
 // target, stands where the rows would be.
@@ -49,7 +52,7 @@ export function ConnectionsPanel({
         problems.length === 0 && <p className="status">No connections are configured.</p>
       ) : (
         <ul className="connection-list">
-          {connections.map(({ name, label, configured, problems, connection, arm, pause, movedTo, check, buttons, pick, state, list, listCurrent, lateness }) =>
+          {connections.map(({ name, label, configured, problems, connection, arm, pause, movedTo, check, buttons, pick, state, list, listCurrent, indicator, lateness }) =>
             !configured ? (
               <li key={name} className="connection not-configured" aria-label={label}>
                 <span className="connection-label">{label}</span>
@@ -57,22 +60,27 @@ export function ConnectionsPanel({
                 <ConnectionProblems problems={problems} />
               </li>
             ) : (
-              <li key={name} className={connection === 'offline' ? 'connection offline' : 'connection'} aria-label={label}>
+              <li key={name} className={connection === 'offline' ? 'connection offline' : problems.length > 0 ? 'connection problem' : 'connection'} aria-label={label}>
                 <span className="connection-label">{label}</span>
                 <span className="connection-status">{connection === 'online' ? 'Online' : 'Offline'}</span>
                 <span className="connection-arm">{arm === 'armed' ? 'Armed' : arm === 'paused' ? pausedLine(pause, movedTo) : 'Disarmed'}</span>
+                {indicator && <span className="connection-indicator">{indicator}</span>}
                 <span className="connection-buttons">
                   <RowButton label="Arm" enabled={connected && arm !== 'armed'} onClick={() => send({ kind: 'arm', target: name })} />
                   <RowButton label="Disarm" enabled={connected && arm !== 'disarmed'} onClick={() => send({ kind: 'disarm', target: name })} />
                   <RowButton label="Fire again" enabled={connected && connection === 'online'} onClick={() => send({ kind: 'fire-again', target: name })} />
-                  {buttons.map((button) => (
-                    <RowButton
-                      key={button.id}
-                      label={button.label}
-                      enabled={connected && connection === 'online'}
-                      onClick={() => send({ kind: 'run-button', target: name, button: button.id })}
-                    />
-                  ))}
+                  {buttons.map((button) =>
+                    button.hold ? (
+                      <HoldRowButton key={button.id} target={name} button={button.id} label={button.label} enabled={connected && connection === 'online' && !button.disabled} send={send} />
+                    ) : (
+                      <RowButton
+                        key={button.id}
+                        label={button.label}
+                        enabled={connected && connection === 'online' && !button.disabled}
+                        onClick={() => send({ kind: 'run-button', target: name, button: button.id })}
+                      />
+                    ),
+                  )}
                 </span>
                 {pick && (
                   <PickField
@@ -205,6 +213,27 @@ function RowButton({ label, enabled, onClick }: { label: string; enabled: boolea
   return (
     <button type="button" className={enabled ? 'connection-button' : 'connection-button unavailable'} disabled={!enabled} onClick={onClick}>
       {label}
+    </button>
+  );
+}
+
+// A target's button that runs only on press-and-hold, as the leader's Stop does, such as the ATEM's
+// Stop recording: a tap, or letting go early, sends nothing, and a bar fills over the hold.
+function HoldRowButton({ target, button, label, enabled, send }: { target: string; button: string; label: string; enabled: boolean; send(command: PageCommand): void }) {
+  const { holding, handlers } = useHold(
+    enabled,
+    useCallback(() => send({ kind: 'run-button', target, button }), [send, target, button]),
+  );
+  return (
+    <button
+      type="button"
+      className={['connection-button', 'hold-required', holding && 'holding', !enabled && 'unavailable'].filter(Boolean).join(' ')}
+      disabled={!enabled}
+      {...handlers}
+    >
+      <span className="stop-fill" aria-hidden="true" />
+      <span className="connection-button-label">{label}</span>{' '}
+      <span className="connection-button-hint">Hold to stop</span>
     </button>
   );
 }
