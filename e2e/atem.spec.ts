@@ -40,19 +40,22 @@ test("the ATEM's Pro and Camera buttons show on its row, and pressing one reache
   await expect(row.locator('.connection-arm')).toHaveText('Disarmed');
 });
 
-test("the ATEM's Start recording starts on a tap, and its Stop recording sends nothing on a tap and stops on a full hold", async ({ page }) => {
+test("the ATEM's Start recording starts on a tap, and its Stop recording is greyed with nothing to stop, sends nothing on a tap and stops on a full hold", async ({ page }) => {
   const switcher = fakeSwitcher({ recording: PRO_ISO_RECORDING });
   e2e = await startE2eRig({}, SET, { connectionsConfig: ATEM, targetKinds: { atem: atemKind({ client: () => switcher }) } });
 
   await page.goto(e2e.producerUrl);
   const row = page.getByRole('region', { name: 'Connections' }).getByRole('listitem', { name: 'ATEM' });
   await expect(row).toContainText('Not recording, 3 h 0 min left on the disk');
+  // Nothing to stop yet.
+  const stop = row.getByRole('button', { name: 'Stop recording Hold to stop', exact: true });
+  await expect(stop).toBeDisabled();
 
   await row.getByRole('button', { name: 'Start recording', exact: true }).click();
   await expect.poll(() => switcher.recordingCommands).toEqual(['start']);
   await expect(row).toContainText('Recording, 3 h 0 min left on the disk');
+  await expect(stop).toBeEnabled();
 
-  const stop = row.getByRole('button', { name: 'Stop recording Hold to stop', exact: true });
   await stop.hover();
   // A tap: well short of the second's hold.
   await page.mouse.down();
@@ -70,4 +73,5 @@ test("the ATEM's Start recording starts on a tap, and its Stop recording sends n
   await page.mouse.up();
   await expect.poll(() => switcher.recordingCommands).toEqual(['start', 'stop']);
   await expect(row).toContainText('Not recording, 3 h 0 min left on the disk');
+  await expect(stop).toBeDisabled();
 });

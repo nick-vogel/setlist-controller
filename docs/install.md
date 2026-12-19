@@ -703,7 +703,7 @@ The ATEM Mini Pro ISO replaces the ATEM Mini on the same `atem` section, and rec
 On a switcher that can record, the ATEM row offers two more buttons:
 
 - Start recording, a tap. It goes only to a switcher that is not recording, so a press never restarts one.
-- Stop recording, which runs only on a one-second press-and-hold, as the leader's Stop does, so a stray tap during the message never ends the recording. It always goes to the switcher, whatever the row shows.
+- Stop recording, which runs only on a one-second press-and-hold, as the leader's Stop does, so a stray tap during the message never ends the recording. It is greyed while the row reads "Not recording" and no Start is waiting, since there is nothing to stop; after a Start the switcher has not taken, it is offered, to hand that Start back.
 
 Nothing else starts or stops the recording: no cue, no Arm, no Fade out and no end of the set, so a rehearsal never starts one and the whole service records. The row shows the recording as the switcher reports it, never from the press alone: "Recording", "Stopping recording" or "Not recording", with the time left on the disk, such as "Recording, 3 h 0 min left on the disk". A recording started or stopped at the switcher or in ATEM Software Control shows the same way.
 

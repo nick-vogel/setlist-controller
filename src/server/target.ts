@@ -132,7 +132,7 @@ export type Target = {
 
 // A target's manual button as the server holds it: the row's id and label, and whether it takes
 // down what the target shows, as ProPresenter's Clear slide does, so a change sent early shows again
-// on its beat (connections.ts). The row shows the id, the label and the hold flag.
+// on its beat (connections.ts). The row shows the id, the label, the hold flag and the disabled flag.
 export type TargetButton = ConnectionButton & { blanks?: boolean };
 
 // A slide a target shows inside a section: the beat it goes on, from the section's start, negative for

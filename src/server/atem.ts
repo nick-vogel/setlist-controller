@@ -281,8 +281,8 @@ function atemTarget(switcher: SwitcherClient, clock: Pick<Clock, 'now' | 'every'
     startCheck = null;
   };
   // The producer's Start or Stop recording, either of which sets whether a recording is wanted. A
-  // Start goes to a switcher that is not recording, so a press never restarts one. A Stop always goes,
-  // so a recording the row misreads can still be stopped. The library resolves a command the switcher
+  // Start goes to a switcher that is not recording, so a press never restarts one. A Stop goes
+  // whenever the row offers it: while the switcher reports a recording, or one is wanted. The library resolves a command the switcher
   // never answers, so a Start that the switcher takes with no recording and no error of its own turns
   // the row red once START_CHECK_MS pass.
   const record = (command: RecordingCommand) => {
@@ -426,8 +426,13 @@ function atemTarget(switcher: SwitcherClient, clock: Pick<Clock, 'now' | 'every'
     // nor does the cut's report. The server reads the buttons each time it builds the row, and the
     // recording's line changes whenever the switcher starts or stops reporting a recording, so the
     // row's buttons follow.
+    // Stop recording is greyed while the switcher is idle and no recording is wanted, so there is
+    // nothing to stop. A Start the switcher never ran is still wanted, so Stop can hand it back.
     get buttons() {
-      return switcher.recording() ? [...CUT_BUTTONS, ...RECORDING_BUTTONS] : CUT_BUTTONS;
+      const recording = switcher.recording();
+      if (!recording) return CUT_BUTTONS;
+      const nothingToStop = recording.state === 'idle' && !recordingWanted;
+      return [...CUT_BUTTONS, ...RECORDING_BUTTONS.map((button) => (button.id === 'stop-recording' && nothingToStop ? { ...button, disabled: true } : button))];
     },
     runButton(id) {
       if (id === 'pro') cut(inputs.pro, 'cut to Pro');

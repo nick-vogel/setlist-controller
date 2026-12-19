@@ -68,12 +68,12 @@ export function ConnectionsPanel({
                   <RowButton label="Fire again" enabled={connected && connection === 'online'} onClick={() => send({ kind: 'fire-again', target: name })} />
                   {buttons.map((button) =>
                     button.hold ? (
-                      <HoldRowButton key={button.id} target={name} button={button.id} label={button.label} enabled={connected && connection === 'online'} send={send} />
+                      <HoldRowButton key={button.id} target={name} button={button.id} label={button.label} enabled={connected && connection === 'online' && !button.disabled} send={send} />
                     ) : (
                       <RowButton
                         key={button.id}
                         label={button.label}
-                        enabled={connected && connection === 'online'}
+                        enabled={connected && connection === 'online' && !button.disabled}
                         onClick={() => send({ kind: 'run-button', target: name, button: button.id })}
                       />
                     ),

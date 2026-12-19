@@ -1273,7 +1273,9 @@ const timeLeft = (seconds: number): Pick<SwitcherRecording, 'timeLeft' | 'disks'
 describe("the ATEM's recording", () => {
   // The row's buttons on a switcher that can record: Pro and Camera, then Start recording and a Stop
   // recording that runs only on press-and-hold.
-  const RECORDING_BUTTONS = [...BUTTONS, { id: 'start-recording', label: 'Start recording' }, { id: 'stop-recording', label: 'Stop recording', hold: true }];
+  // Stop recording is greyed while the switcher is idle and no recording is wanted, so there is nothing to stop.
+  const RECORDING_BUTTONS = [...BUTTONS, { id: 'start-recording', label: 'Start recording' }, { id: 'stop-recording', label: 'Stop recording', hold: true, disabled: true }];
+  const STOPPABLE_BUTTONS = [...BUTTONS, { id: 'start-recording', label: 'Start recording' }, { id: 'stop-recording', label: 'Stop recording', hold: true }];
   const proIso = (change: Partial<SwitcherRecording> = {}) => fakeSwitcher({ recording: { ...PRO_ISO_RECORDING, ...change } });
   const shows = (line: string) => (snapshot: ProducerSnapshot) => rowOf(snapshot, 'atem')?.state.includes(line) ?? false;
   const red = (snapshot: ProducerSnapshot) => (rowOf(snapshot, 'atem')?.problems.length ?? 0) > 0;
@@ -1341,21 +1343,44 @@ describe("the ATEM's recording", () => {
   it('sends no Start while the switcher reports a recording, so a press never restarts one', async () => {
     const switcher = proIso({ state: 'recording' });
     const { atem, press, settled } = await atemRig(switcher, { armed: false });
-    expect(atem(await settled())?.buttons).toEqual(RECORDING_BUTTONS);
+    expect(atem(await settled())?.buttons).toEqual(STOPPABLE_BUTTONS);
 
     await press({ kind: 'run-button', target: 'atem', button: 'start-recording' });
     expect(switcher.recordingCommands).toEqual([]);
   });
 
-  it('sends Stop whatever the switcher reports, so a recording the row misreads can still be stopped', async () => {
+  it('sends Stop while the switcher reports it stopping, and greys Stop and sends nothing once it stops cleanly', async () => {
     const switcher = proIso({ state: 'stopping' });
     switcher.ignoreRecordingCommands();
-    const { press } = await atemRig(switcher, { armed: false });
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { atem, next, press, settled } = await atemRig(switcher, { armed: false });
+    expect(atem(await settled())?.buttons).toEqual(STOPPABLE_BUTTONS);
 
     await press({ kind: 'run-button', target: 'atem', button: 'stop-recording' });
+    const stopped = next(shows('Not recording, 3 h 0 min left on the disk'));
     switcher.setRecording(PRO_ISO_RECORDING);
+    expect(atem(await stopped)?.buttons).toEqual(RECORDING_BUTTONS);
     await press({ kind: 'run-button', target: 'atem', button: 'stop-recording' });
-    expect(switcher.recordingCommands).toEqual(['stop', 'stop']);
+    expect(switcher.recordingCommands).toEqual(['stop']);
+  });
+
+  it('greys Stop on an idle switcher nobody asked to record and sends nothing on a press of it, and offers it once Start is pressed', async () => {
+    const switcher = proIso();
+    switcher.ignoreRecordingCommands();
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { atem, next, press, settled } = await atemRig(switcher, { armed: false });
+    expect(atem(await settled())?.buttons).toEqual(RECORDING_BUTTONS);
+
+    await press({ kind: 'run-button', target: 'atem', button: 'stop-recording' });
+    expect(switcher.recordingCommands).toEqual([]);
+
+    // The switcher takes the Start with no change, so only the press can offer Stop, to hand back a
+    // Start that never ran.
+    const offered = next((snapshot) => JSON.stringify(atem(snapshot)?.buttons) === JSON.stringify(STOPPABLE_BUTTONS));
+    await press({ kind: 'run-button', target: 'atem', button: 'start-recording' });
+    await offered;
+    await press({ kind: 'run-button', target: 'atem', button: 'stop-recording' });
+    expect(switcher.recordingCommands).toEqual(['start', 'stop']);
   });
 
   it('turns the row red when the switcher has not started recording 5 seconds after a Start it took, and clears it once it records', async () => {

@@ -942,7 +942,7 @@ export function startConnections({
               pause: entry.pause,
               movedTo: entry.movedTo,
               check: entry.check,
-              buttons: entry.target.buttons.map(({ id, label, hold }) => (hold ? { id, label, hold } : { id, label })),
+              buttons: entry.target.buttons.map(({ id, label, hold, disabled }) => ({ id, label, ...(hold ? { hold } : {}), ...(disabled ? { disabled } : {}) })),
               pick: pickCopy(entry.pick),
               state: [...entry.state],
               list: [...entry.list],
@@ -1017,14 +1017,17 @@ export function startConnections({
         case 'run-button': {
           // A button that blanks the screen leaves no change sent early showing, so it is forgotten;
           // any other leaves the slide it moved to, which the change's beat must not undo. A press the
-          // server ignores is logged, as a press that never reached the target leaves no other trace.
+          // server ignores is logged, as a press that never reached the target leaves no other trace. A
+          // press can change which buttons the target greys with nothing else on the row, so the row
+          // is built again after it.
           const button = entry.target.buttons.find(({ id }) => id === command.button);
-          if (entry.connection !== 'online' || !button) {
-            console.error(`Setlist server: the connection target ${entry.target.name} ignored the button ${command.button}: ${button ? 'it is offline' : 'it offers no such button'}.`);
+          if (entry.connection !== 'online' || !button || button.disabled) {
+            console.error(`Setlist server: the connection target ${entry.target.name} ignored the button ${command.button}: ${!button ? 'it offers no such button' : button.disabled ? 'the button is greyed' : 'it is offline'}.`);
             break;
           }
           if (button.blanks) entry.early = null;
           safely(entry, 'run a button', () => entry.target.runButton(command.button));
+          onChange();
           break;
         }
         case 'pick': {

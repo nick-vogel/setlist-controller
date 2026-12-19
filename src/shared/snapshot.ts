@@ -210,6 +210,10 @@ export type ConnectionButton = {
   // Whether the page runs it only on press-and-hold, as the leader's Stop, so a stray tap never
   // runs it, such as the ATEM's Stop recording. Left out for a button a tap runs.
   hold?: boolean;
+  // Whether the page greys it and the server ignores a press of it, since it has nothing to act on
+  // now, such as the ATEM's Stop recording on a switcher that is not recording. Left out for a button
+  // that can run.
+  disabled?: boolean;
 };
 
 // One choice a target offers the producer to pick from, such as one of ProPresenter's playlists.
