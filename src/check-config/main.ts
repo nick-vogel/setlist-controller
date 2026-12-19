@@ -35,6 +35,7 @@ const neverConnects = (): SwitcherClient => {
     connect: refuse,
     close: refuse,
     changeProgramInput: refuse,
+    nameRecording: refuse,
     startRecording: refuse,
     stopRecording: refuse,
     onConnection() {},

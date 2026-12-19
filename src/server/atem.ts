@@ -108,6 +108,9 @@ export type SwitcherClient = {
   // Called on each change the switcher reports to its recording while connected, whoever made it:
   // the adapter, or someone at the switcher or in ATEM Software Control.
   onRecording(listener: () => void): void;
+  // Asks the switcher to give the next recording that name, its folder and files on the disk, with the
+  // same promise as a Start's.
+  nameRecording(name: string): Promise<void>;
   // Asks the switcher to start or stop recording. Each resolves once the command is sent, not once the
   // switcher reports the change, and rejects only when it could not be sent, such as on a closed
   // socket: the library resolves a command the switcher never answers too.
@@ -322,7 +325,10 @@ function atemTarget(switcher: SwitcherClient, clock: Pick<Clock, 'now' | 'every'
     cancelStartCheck();
     if (command === 'start' && recording.state === 'recording') console.error('Setlist server: the ATEM did not send start recording, since it reports itself recording.');
     else {
-      (command === 'start' ? switcher.startRecording() : switcher.stopRecording()).catch((error: unknown) => {
+      // A Start names the recording by the day's date first; a name that cannot be set is logged and
+      // the recording starts anyway, under the switcher's last name.
+      const asked = command === 'start' ? switcher.nameRecording(recordingName(clock.now())).catch(failed('name the recording')).then(() => switcher.startRecording()) : switcher.stopRecording();
+      asked.catch((error: unknown) => {
         failed(`${command} recording`)(error);
         pressProblem = { problem: `The ATEM could not ${command} recording: ${sentence(error)}`, state: switcher.recording()?.state ?? null };
         show();
@@ -513,6 +519,14 @@ function programLine(input: number | null, { pro, camera }: Inputs, named: Switc
 // Whether the two differ on the real unit is for the bench check (setlist-controller#306).
 function workingTimeLeft({ timeLeft, disks }: SwitcherRecording): number | null {
   return disks.find(({ working }) => working)?.timeLeft ?? timeLeft;
+}
+
+// The name a Start gives the recording: the day's date on the playback Mac's clock, such as
+// "2026-12-20 Service", so each Sunday's recording has its own folder on the disk. Nick asked for it
+// on 2026-12-18 (setlist-controller#305), in place of ATEM Software Control's own name.
+function recordingName(now: number): string {
+  const day = new Date(now);
+  return `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, '0')}-${String(day.getDate()).padStart(2, '0')} Service`;
 }
 
 // The row's top bar while the switcher records, "Recording 12:34", counting from when the recording

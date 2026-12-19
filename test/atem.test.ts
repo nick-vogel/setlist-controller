@@ -1300,6 +1300,34 @@ describe("the ATEM's recording", () => {
     expect(atem(await dropped)).toMatchObject({ buttons: BUTTONS, state: ['Program: Pro'] });
   });
 
+  it("names the recording by the day's date, on the playback Mac's clock, before it starts it", async () => {
+    const clock = manualClock();
+    clock.advance(new Date(2026, 11, 20, 9, 45).getTime());
+    const switcher = proIso();
+    const { next, press } = await atemRig(switcher, { armed: false, clock });
+
+    const recording = next(shows('Recording, 3 h 0 min left on the disk'));
+    await press({ kind: 'run-button', target: 'atem', button: 'start-recording' });
+    await recording;
+    expect(switcher.recordingNames).toEqual(['2026-12-20 Service']);
+    expect(switcher.recordingCommands).toEqual(['start']);
+  });
+
+  it('starts recording when the name cannot be set, since the recording matters more than its name', async () => {
+    const clock = manualClock();
+    clock.advance(new Date(2026, 11, 20, 9, 45).getTime());
+    const switcher = proIso();
+    switcher.failNaming('Socket process is not open');
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { atem, next, press } = await atemRig(switcher, { armed: false, clock });
+
+    const recording = next(shows('Recording, 3 h 0 min left on the disk'));
+    await press({ kind: 'run-button', target: 'atem', button: 'start-recording' });
+    expect(atem(await recording)?.problems).toEqual([]);
+    expect(switcher.recordingNames).toEqual(['2026-12-20 Service']);
+    expect(switcher.recordingCommands).toEqual(['start']);
+  });
+
   it('starts recording on Start recording, and shows Recording once the switcher reports it', async () => {
     const switcher = proIso();
     const { atem, next, press } = await atemRig(switcher, { armed: false });

@@ -41,6 +41,7 @@ export type AtemLike = {
   destroy: Atem['destroy'];
   readonly state: Atem['state'];
   changeProgramInput: Atem['changeProgramInput'];
+  setRecordingSettings: Atem['setRecordingSettings'];
   startRecording: Atem['startRecording'];
   stopRecording: Atem['stopRecording'];
 };
@@ -179,6 +180,7 @@ export function atemSwitcher(make: () => AtemLike = () => new Atem(), onSocketPr
       return recording ? recordingOf(recording) : null;
     },
     onRecording: (listener) => void recordingListeners.push(listener),
+    nameRecording: (filename) => current.atem.setRecordingSettings({ filename }),
     startRecording: () => current.atem.startRecording(),
     stopRecording: () => current.atem.stopRecording(),
   };

@@ -22,7 +22,7 @@ function stubAtem() {
   const stub = {
     connects: [] as string[],
     changes: [] as [number, number | undefined][],
-    recordingCommands: [] as ('start' | 'stop')[],
+    recordingCommands: [] as string[],
     destroyed: false,
     // The error the next connect rejects with, if any, and the error every destroy rejects with.
     rejectConnect: null as Error | null,
@@ -72,6 +72,9 @@ function stubAtem() {
     },
     async changeProgramInput(input: number, me?: number) {
       stub.changes.push([input, me]);
+    },
+    async setRecordingSettings(props: { filename?: string }) {
+      stub.recordingCommands.push(`name ${props.filename}`);
     },
     async startRecording() {
       stub.recordingCommands.push('start');
@@ -702,13 +705,14 @@ describe("the switcher client's recording", () => {
     expect(changes).toBe(2);
   });
 
-  it('asks the library to start and stop recording', async () => {
+  it('asks the library to name the next recording, and to start and stop recording', async () => {
     const { stub, atem } = stubAtem();
     const client = atemSwitcher(() => atem, unhooked);
 
+    await client.nameRecording('2026-12-20 Service');
     await client.startRecording();
     await client.stopRecording();
 
-    expect(stub.recordingCommands).toEqual(['start', 'stop']);
+    expect(stub.recordingCommands).toEqual(['name 2026-12-20 Service', 'start', 'stop']);
   });
 });

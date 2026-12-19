@@ -709,7 +709,7 @@ Nothing else starts or stops the recording: no cue, no Arm, no Fade out and no e
 
 The row turns red with the reason when a Start or a Stop cannot be sent, when the switcher still reports itself not recording 5 seconds after a Start, and when it reports an error once a recording was asked for or seen running: no disk, an unformatted disk, a full disk, a disk error, or dropped frames. An idle switcher's disk problem is left to the pre-service check, which names no disk, an unformatted disk, a disk error, a full disk, under 1 h 30 min left before a recording starts, and ISO recording off. It runs again whenever the switcher's report changes one of those.
 
-The server never changes the recording settings: the file name, the disk and ISO recording stay with ATEM Software Control. Turn ISO recording on there once, and the check keeps an eye on it.
+Each Start recording first names the recording by the day's date on the playback Mac, such as "2026-12-20 Service", so each Sunday's recording gets its own folder on the disk and its files are named after it. A name the switcher cannot take is logged, and the recording starts under its last name. The server changes no other recording setting: the disk and ISO recording stay with ATEM Software Control. Turn ISO recording on there once, and the check keeps an eye on it.
 
 On a Sunday:
 

@@ -88,6 +88,10 @@ export type FakeSwitcher = SwitcherClient & {
   setInfo(info: SwitcherInfo): void;
   // Every Start and Stop recording it was asked for, in order.
   recordingCommands: RecordingCommand[];
+  // Every name it was asked to give the next recording, in order, a name that failed included.
+  recordingNames: string[];
+  // From now on a name rejects with that message and changes nothing.
+  failNaming(message: string): void;
   // Changes its recording, as at the switcher or in ATEM Software Control, and reports it while
   // connected. Null makes it a switcher that cannot record.
   setRecording(recording: SwitcherRecording | null): void;
@@ -155,6 +159,7 @@ export function fakeSwitcher({
     if (!connected) return;
     for (const listener of recordingListeners) listener();
   };
+  let namingFails: string | null = null;
   const recordingCommand = async (command: RecordingCommand) => {
     fake.recordingCommands.push(command);
     if (typeof recordingAnswer === 'object') throw new Error(recordingAnswer.fail);
@@ -164,6 +169,7 @@ export function fakeSwitcher({
   const fake: FakeSwitcher = {
     programs: [],
     recordingCommands: [],
+    recordingNames: [],
     host: null,
     connects: 0,
     closed: false,
@@ -241,6 +247,13 @@ export function fakeSwitcher({
     },
     recording: () => (connected && recordingNow ? structuredClone(recordingNow) : null),
     onRecording: (listener) => void recordingListeners.push(listener),
+    async nameRecording(name) {
+      fake.recordingNames.push(name);
+      if (namingFails !== null) throw new Error(namingFails);
+    },
+    failNaming(message) {
+      namingFails = message;
+    },
     startRecording: () => recordingCommand('start'),
     stopRecording: () => recordingCommand('stop'),
     setRecording: changeRecording,
