@@ -1321,7 +1321,7 @@ describe("the ATEM's recording", () => {
     vi.setSystemTime(new Date(2026, 11, 20, 9, 45));
     const switcher = proIso();
     switcher.failNaming('Socket process is not open');
-    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
     const { atem, next, press } = await atemRig(switcher, { armed: false });
 
     const recording = next(shows('Recording, 3 h 0 min left on the disk'));
@@ -1329,6 +1329,124 @@ describe("the ATEM's recording", () => {
     expect(atem(await recording)?.problems).toEqual([]);
     expect(switcher.recordingNames).toEqual(['2026-12-20 Service']);
     expect(switcher.recordingCommands).toEqual(['start']);
+    expect(logged).toHaveBeenCalledWith('Setlist server: the ATEM could not name the recording', expect.objectContaining({ message: 'Socket process is not open' }));
+  });
+
+  it("turns the row red with the Start's own failure when the name and the Start both fail, and logs the name's", async () => {
+    const switcher = proIso();
+    switcher.failNaming('The name was refused');
+    switcher.failRecordingCommands('Socket process is not open');
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { atem, next, press } = await atemRig(switcher, { armed: false });
+
+    const failed = next(red);
+    await press({ kind: 'run-button', target: 'atem', button: 'start-recording' });
+    expect(atem(await failed)?.problems).toEqual(['The ATEM could not start recording: Socket process is not open.']);
+    expect(logged).toHaveBeenCalledWith('Setlist server: the ATEM could not name the recording', expect.objectContaining({ message: 'The name was refused' }));
+  });
+
+  it('asks for no Start until the switcher has taken the name', async () => {
+    const switcher = proIso();
+    const release = switcher.holdNaming();
+    const { next, press } = await atemRig(switcher, { armed: false });
+
+    await press({ kind: 'run-button', target: 'atem', button: 'start-recording' });
+    expect(switcher.recordingNames).toHaveLength(1);
+    expect(switcher.recordingCommands).toEqual([]);
+    const recording = next(shows('Recording, 3 h 0 min left on the disk'));
+    release();
+    await recording;
+    expect(switcher.recordingCommands).toEqual(['start']);
+  });
+
+  it('sends no Start when Stop comes while the name is still on its way', async () => {
+    const switcher = proIso();
+    switcher.ignoreRecordingCommands();
+    const release = switcher.holdNaming();
+    const { press, settled } = await atemRig(switcher, { armed: false });
+
+    await press({ kind: 'run-button', target: 'atem', button: 'start-recording' });
+    await press({ kind: 'run-button', target: 'atem', button: 'stop-recording' });
+    release();
+    await settled();
+    expect(switcher.recordingCommands).toEqual(['stop']);
+  });
+
+  it('shows no Start failure once the switcher records anyway, as when it was started at the switcher meanwhile', async () => {
+    const switcher = proIso();
+    const release = switcher.holdNaming();
+    switcher.failRecordingCommands('Socket process is not open');
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { atem, next, press, settled } = await atemRig(switcher, { armed: false });
+
+    await press({ kind: 'run-button', target: 'atem', button: 'start-recording' });
+    const recording = next(shows('Recording, 3 h 0 min left on the disk'));
+    switcher.setRecording({ ...PRO_ISO_RECORDING, state: 'recording' });
+    await recording;
+    release();
+    expect(atem(await settled())?.problems).toEqual([]);
+  });
+
+  it('forgets a wanted recording across a drop, so a switcher stopped while offline comes back with Stop greyed and its idle error left to the check', async () => {
+    const switcher = proIso({ state: 'recording' });
+    const { atem, next, sees, settled } = await atemRig(switcher, { armed: false });
+    expect(atem(await settled())?.buttons).toEqual(STOPPABLE_BUTTONS);
+
+    const offline = sees('offline');
+    switcher.goOffline();
+    await offline;
+    switcher.setRecording(PRO_ISO_RECORDING);
+    const back = next((snapshot) => atem(snapshot)?.connection === 'online' && shows('Not recording, 3 h 0 min left on the disk')(snapshot));
+    switcher.goOnline();
+    expect(atem(await back)?.buttons).toEqual(RECORDING_BUTTONS);
+    switcher.setRecording({ ...PRO_ISO_RECORDING, error: 'disk-error' });
+    expect(atem(await settled())?.problems).toEqual([]);
+  });
+
+  it("forgets a Start's pending check and its problem across a drop", async () => {
+    const clock = manualClock();
+    const switcher = proIso();
+    switcher.ignoreRecordingCommands();
+    const { atem, next, press, sees, settled } = await atemRig(switcher, { armed: false, clock });
+
+    await press({ kind: 'run-button', target: 'atem', button: 'start-recording' });
+    const offline = sees('offline');
+    switcher.goOffline();
+    await offline;
+    const back = next((snapshot) => atem(snapshot)?.connection === 'online');
+    switcher.goOnline();
+    await back;
+    clock.advance(5000);
+    expect(atem(await settled())?.problems).toEqual([]);
+  });
+
+  it("drops the recording's problem from the row when the ATEM goes offline", async () => {
+    const switcher = proIso({ state: 'recording' });
+    const { atem, next, sees } = await atemRig(switcher, { armed: false });
+
+    const turnedRed = next(red);
+    switcher.setRecording({ ...PRO_ISO_RECORDING, error: 'disk-full', timeLeft: 0 });
+    await turnedRed;
+    const offline = sees('offline');
+    switcher.goOffline();
+    expect(atem(await offline)?.problems).toEqual([]);
+  });
+
+  it('starts the count again for a recording that starts straight from Stopping', async () => {
+    const clock = manualClock();
+    const switcher = proIso({ state: 'recording', elapsed: 0 });
+    const { atem, next, settled } = await atemRig(switcher, { armed: false, clock });
+    expect(atem(await settled())?.indicator).toBe('Recording 0:00');
+    const later = next((snapshot) => atem(snapshot)?.indicator === 'Recording 0:10');
+    clock.advance(10_000);
+    await later;
+
+    const stopping = next((snapshot) => atem(snapshot)?.indicator === 'Stopping recording');
+    switcher.setRecording({ ...PRO_ISO_RECORDING, state: 'stopping' });
+    await stopping;
+    const again = next((snapshot) => atem(snapshot)?.indicator === 'Recording 0:00');
+    switcher.setRecording({ ...PRO_ISO_RECORDING, state: 'recording', elapsed: 0 });
+    await again;
   });
 
   it('starts recording on Start recording, and shows Recording once the switcher reports it', async () => {
@@ -1654,6 +1772,7 @@ describe("the ATEM's pre-service check of its recording", () => {
     ['the switcher reports no disk', { error: 'no-disk' as const, timeLeft: 0 }, ['No recording disk is plugged into the ATEM.']],
     ['an unformatted disk', { disks: [{ name: 'Disk 1', status: 'unformatted' as const, timeLeft: 3 * 3600, working: true }] }, ['The ATEM\'s recording disk Disk 1 is not formatted. Format it in ATEM Software Control.']],
     ['the switcher reports an unformatted disk', { error: 'unformatted' as const }, ["The ATEM's recording disk is not formatted. Format it in ATEM Software Control."]],
+    ['an unformatted disk with no name and no time', { disks: [{ name: '', status: 'unformatted' as const, timeLeft: 0, working: true }] }, ["The ATEM's recording disk is not formatted. Format it in ATEM Software Control."]],
     ['a disk error', { error: 'disk-error' as const }, ["The ATEM's recording disk reports an error."]],
     ['a full disk', { error: 'disk-full' as const, timeLeft: 0 }, ["The ATEM's recording disk is full."]],
     ['89 minutes left', timeLeft(89 * 60), ['Only 1 h 29 min of recording is left on the disk, under the 1 h 30 min a service needs.']],

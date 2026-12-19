@@ -58,7 +58,7 @@ export function ConnectionsPanel({
                 <ConnectionProblems problems={problems} />
               </li>
             ) : (
-              <li key={name} className={connection === 'offline' ? 'connection offline' : 'connection'} aria-label={label}>
+              <li key={name} className={connection === 'offline' ? 'connection offline' : problems.length > 0 ? 'connection problem' : 'connection'} aria-label={label}>
                 <span className="connection-label">{label}</span>
                 <span className="connection-status">{connection === 'online' ? 'Online' : 'Offline'}</span>
                 <span className="connection-arm">{arm === 'armed' ? 'Armed' : arm === 'paused' ? pausedLine(pause, movedTo) : 'Disarmed'}</span>

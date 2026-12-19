@@ -92,6 +92,9 @@ export type FakeSwitcher = SwitcherClient & {
   recordingNames: string[];
   // From now on a name rejects with that message and changes nothing.
   failNaming(message: string): void;
+  // Holds the next name: it is recorded at once, and settles only once the returned function is
+  // called, as a slow switcher's answer.
+  holdNaming(): () => void;
   // Changes its recording, as at the switcher or in ATEM Software Control, and reports it while
   // connected. Null makes it a switcher that cannot record.
   setRecording(recording: SwitcherRecording | null): void;
@@ -160,6 +163,7 @@ export function fakeSwitcher({
     for (const listener of recordingListeners) listener();
   };
   let namingFails: string | null = null;
+  let namingHeld: Promise<void> | null = null;
   const recordingCommand = async (command: RecordingCommand) => {
     fake.recordingCommands.push(command);
     if (typeof recordingAnswer === 'object') throw new Error(recordingAnswer.fail);
@@ -249,7 +253,15 @@ export function fakeSwitcher({
     onRecording: (listener) => void recordingListeners.push(listener),
     async nameRecording(name) {
       fake.recordingNames.push(name);
+      const held = namingHeld;
+      namingHeld = null;
+      if (held) await held;
       if (namingFails !== null) throw new Error(namingFails);
+    },
+    holdNaming() {
+      let release = () => {};
+      namingHeld = new Promise<void>((resolve) => (release = resolve));
+      return release;
     },
     failNaming(message) {
       namingFails = message;

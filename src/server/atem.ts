@@ -22,9 +22,10 @@ import type { DeviceCheck, Target, TargetButton, TargetReport } from './target.t
 // switcher has not acted on within 5 seconds, and an error the switcher reports once a recording was
 // asked for or seen running, turn the row red with the reason.
 // The pre-service check names what would spoil the service's recording: no disk, a disk that is
-// unformatted, full or in error, under 90 minutes left, and ISO recording off. The controller never
-// changes the switcher's recording settings; they stay with ATEM Software Control. A switcher that
-// cannot record, as the original ATEM Mini, shows neither button and no recording line.
+// unformatted, full or in error, under 90 minutes left, and ISO recording off. Of the switcher's
+// recording settings the controller sets the file name alone, by the day's date at each Start; the
+// disk and ISO recording stay with ATEM Software Control. A switcher that cannot record, as the
+// original ATEM Mini, shows neither button and no recording line.
 //
 // The adapter talks to the ATEM only through a switcher client of its own (SwitcherClient). The
 // production one is built on the atem-connection library (atem-switcher.ts), the only module that
@@ -56,7 +57,7 @@ export type SwitcherRecording = {
   state: 'idle' | 'recording' | 'stopping';
   error: RecordingError | null;
   // How long the switcher says it can still record, or null while it has not said. The row and the
-  // check read the working disk's own time first (left below).
+  // check read the working disk's own time first (workingTimeLeft).
   timeLeft: number | null;
   // Whether it records every input to a file of its own beside the program (ISO recording), or
   // null while it has not said.
@@ -282,7 +283,7 @@ function atemTarget(switcher: SwitcherClient, clock: Pick<Clock, 'now' | 'every'
     // A recording seen at connect has run for the time the switcher says; one that starts while
     // connected starts now.
     if (recording?.state === 'recording' && recordingSince === null) recordingSince = clock.now() - (before === null ? (recording.elapsed ?? 0) : 0) * 1000;
-    if (!recording || recording.state === 'idle') recordingSince = null;
+    if (recording?.state !== 'recording') recordingSince = null;
     tickWhileRecording(recording?.state === 'recording');
     if (!recording) return;
     if (pressProblem && pressProblem.state !== recording.state) pressProblem = null;
@@ -291,10 +292,17 @@ function atemTarget(switcher: SwitcherClient, clock: Pick<Clock, 'now' | 'every'
   };
   // A drop or a stop forgets the recording under way, so the next connect counts from the time the
   // switcher says it has run.
+  // A drop forgets what the producer asked for too: whether a recording is wanted, a press's problem,
+  // a Start's pending check and any Start still on its way, so the next connect takes the switcher's
+  // own report as it is, as it takes the input on program.
   const forgetRecording = () => {
     lastState = null;
     recordingSince = null;
     tickWhileRecording(false);
+    recordingWanted = false;
+    pressProblem = null;
+    cancelStartCheck();
+    press += 1;
   };
   // The check's recording lines as of the switcher's last report, so a report that changes them, such
   // as ISO turned off or a disk pulled, runs the check again, and one that leaves them as they were
@@ -317,20 +325,36 @@ function atemTarget(switcher: SwitcherClient, clock: Pick<Clock, 'now' | 'every'
   // whenever the row offers it: while the switcher reports a recording, or one is wanted. The library resolves a command the switcher
   // never answers, so a Start that the switcher takes with no recording and no error of its own turns
   // the row red once START_CHECK_MS pass.
+  // Counts the presses, and each drop and stop, so a Start still naming its recording when a newer
+  // press, a drop or a stop comes sends nothing, and an answer to an older press changes nothing.
+  let press = 0;
   const record = (command: RecordingCommand) => {
     const recording = switcher.recording();
     if (!recording) return;
     pressProblem = null;
     recordingWanted = command === 'start';
     cancelStartCheck();
+    press += 1;
+    const thisPress = press;
+    const current = () => thisPress === press;
     if (command === 'start' && recording.state === 'recording') console.error('Setlist server: the ATEM did not send start recording, since it reports itself recording.');
     else {
       // A Start names the recording by the day's date first; a name that cannot be set is logged and
       // the recording starts anyway, under the switcher's last name.
-      const asked = command === 'start' ? switcher.nameRecording(recordingName(new Date())).catch(failed('name the recording')).then(() => switcher.startRecording()) : switcher.stopRecording();
+      const asked =
+        command === 'start'
+          ? switcher
+              .nameRecording(recordingName(new Date()))
+              .catch(failed('name the recording'))
+              .then(() => (current() ? switcher.startRecording() : undefined))
+          : switcher.stopRecording();
+      // A failure turns the row red only for the latest press, and for a Start only while the
+      // switcher still does not record, as when it was started at the switcher meanwhile.
       asked.catch((error: unknown) => {
         failed(`${command} recording`)(error);
-        pressProblem = { problem: `The ATEM could not ${command} recording: ${sentence(error)}`, state: switcher.recording()?.state ?? null };
+        const state = switcher.recording()?.state ?? null;
+        if (!current() || (command === 'start' && state === 'recording')) return;
+        pressProblem = { problem: `The ATEM could not ${command} recording: ${sentence(error)}`, state };
         show();
       });
       if (command === 'start') startCheck = clock.every(START_CHECK_MS, checkStart);
@@ -404,6 +428,14 @@ function atemTarget(switcher: SwitcherClient, clock: Pick<Clock, 'now' | 'every'
           retry?.();
           retry = null;
           connectionProblem(report, null);
+        } else {
+          forgetRecording();
+          // The recording's problem goes with the connection, before the row reads offline; a
+          // connect's own problem, reported after this, still shows.
+          if (shownRecordingProblem !== null) {
+            shownRecordingProblem = null;
+            report.problem(null);
+          }
         }
         report.status(connected ? 'online' : 'offline');
         if (connected) {
@@ -412,7 +444,7 @@ function atemTarget(switcher: SwitcherClient, clock: Pick<Clock, 'now' | 'every'
           lastCheckLines = JSON.stringify(switcherRecordingCheck(switcher));
           takeRecordingReport();
           show();
-        } else forgetRecording();
+        }
       });
       switcher.onRecording(() => {
         takeRecordingReport();
@@ -587,13 +619,15 @@ function recordingCheck(recording: SwitcherRecording): string[] {
   const time = workingTimeLeft(recording);
   const unformatted = (working.length > 0 ? working : disks).filter(({ status }) => status === 'unformatted');
   const format = 'Format it in ATEM Software Control.';
-  for (const disk of unformatted) problems.push(`The ATEM's recording disk ${disk.name} is not formatted. ${format}`);
+  // A new disk can carry no name, and then the line names none.
+  for (const disk of unformatted) problems.push(`The ATEM's recording disk ${disk.name.trim() === '' ? '' : `${disk.name} `}is not formatted. ${format}`);
   if (unformatted.length === 0 && error === 'unformatted') problems.push(`The ATEM's recording disk is not formatted. ${format}`);
   if (error === 'disk-error') problems.push("The ATEM's recording disk reports an error.");
   if (error === 'disk-full') problems.push("The ATEM's recording disk is full.");
   // The time a service needs is for before it starts: once the switcher records, the time left
   // shrinks below it as the service plays, which is no problem.
-  else if (recording.state === 'idle' && time !== null && time < LEAST_RECORDING_SECONDS) problems.push(`Only ${duration(time)} of recording is left on the disk, under the ${duration(LEAST_RECORDING_SECONDS)} a service needs.`);
+  // An unformatted disk's time is no time to record in, so the format line stands alone.
+  else if (recording.state === 'idle' && unformatted.length === 0 && error !== 'unformatted' && time !== null && time < LEAST_RECORDING_SECONDS) problems.push(`Only ${duration(time)} of recording is left on the disk, under the ${duration(LEAST_RECORDING_SECONDS)} a service needs.`);
   problems.push(...isoLine);
   return problems;
 }

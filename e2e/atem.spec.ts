@@ -76,3 +76,21 @@ test("the ATEM's Start recording starts on a tap, and its Stop recording is grey
   await expect(row).toContainText('Not recording, 3 h 0 min left on the disk');
   await expect(stop).toBeDisabled();
 });
+
+test('the ATEM row turns red while online when a Start cannot be sent', async ({ page }) => {
+  const switcher = fakeSwitcher({ recording: PRO_ISO_RECORDING });
+  switcher.failRecordingCommands('Socket process is not open');
+  e2e = await startE2eRig({}, SET, { connectionsConfig: ATEM, targetKinds: { atem: atemKind({ client: () => switcher }) } });
+
+  await page.goto(e2e.producerUrl);
+  const row = page.getByRole('region', { name: 'Connections' }).getByRole('listitem', { name: 'ATEM' });
+  await expect(row).toContainText('Not recording, 3 h 0 min left on the disk');
+  const border = () => row.evaluate((element) => getComputedStyle(element).borderTopColor);
+  const neutral = await border();
+
+  await row.getByRole('button', { name: 'Start recording', exact: true }).click();
+  await expect(row).toContainText('The ATEM could not start recording: Socket process is not open.');
+  await expect.poll(border).toBe('rgb(229, 72, 77)');
+  expect(neutral).not.toBe('rgb(229, 72, 77)');
+  await expect(row.locator('.connection-status')).toHaveText('Online');
+});

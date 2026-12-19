@@ -1008,6 +1008,8 @@ main.leader-page {
 
 .stop-label,
 .stop-hint,
+.timeline-pause-label,
+.timeline-pause-hint,
 .connection-button-label,
 .connection-button-hint {
   position: relative;
@@ -1469,8 +1471,11 @@ main.leader-page {
 
 /* A target that cannot be reached, or that the connections config file disabled, in the red of Live
    not connected. */
+/* An online row turns red too while its target reports a problem, such as the ATEM's recording
+   that would not start, with its status still reading Online. */
 .connection.offline,
-.connection.not-configured {
+.connection.not-configured,
+.connection.problem {
   border: 2px solid #e5484d;
   background: #2a1215;
 }
@@ -2229,11 +2234,6 @@ main.leader-page {
   user-select: none;
   -webkit-user-select: none;
   -webkit-touch-callout: none;
-}
-
-.timeline-pause-label,
-.timeline-pause-hint {
-  position: relative;
 }
 
 .timeline-pause-label {
