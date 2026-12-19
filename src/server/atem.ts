@@ -151,9 +151,9 @@ const RECORDING_BUTTONS: TargetButton[] = [
 // put it on 2026-12-16 (setlist-controller#262), with room to start early and stop late.
 const LEAST_RECORDING_SECONDS = 90 * 60;
 
-// How long after a Start the switcher may still report itself idle before the row turns red. A
-// switcher on the stage network answers in milliseconds; the bench check (setlist-controller#306)
-// is to show how long the Pro ISO takes to report a recording.
+// How long after a Start the switcher may still report itself not recording, idle or still stopping
+// an old recording, before the row turns red. On the bench (setlist-controller#306) the Pro ISO
+// reported a recording within about 100 ms of a Start.
 const START_CHECK_MS = 5000;
 
 // How long after one of its own cuts the ATEM still takes a program report of that input as the
@@ -227,8 +227,8 @@ function atemTarget(switcher: SwitcherClient, clock: Pick<Clock, 'now' | 'every'
   // failed press change outside start().
   let reporter: TargetReport | null = null;
   // Whether a recording is wanted or under way: the producer pressed Start recording, or the switcher
-  // reported one running or stopping, and neither a clean stop nor a Stop recording on an idle
-  // switcher came since. Only then does a recording error the switcher reports turn the row red; the
+  // reported one running or stopping, and neither an idle report with no error, while no Start
+  // waits, nor a Stop recording on an idle switcher came since. Only then does a recording error the switcher reports turn the row red; the
   // error of an idle switcher nobody asked to record is the pre-service check's. A Stop pressed while
   // the switcher records leaves it wanted until the switcher stops cleanly, so an error it stops on
   // still shows. A Start that never ran stays wanted until a Stop, even once the disk is fixed, since
@@ -256,7 +256,7 @@ function atemTarget(switcher: SwitcherClient, clock: Pick<Clock, 'now' | 'every'
   // had not started 5 seconds after a Start, with the state the switcher reported then. It holds until
   // the next press, or until the switcher reports another state; a Start's holds until the switcher
   // records, so an old recording that finishes stopping never clears it.
-  let pressProblem: { command: RecordingCommand; problem: string; state: SwitcherRecording['state'] | null } | null = null;
+  let pressProblem: { command: RecordingCommand; problem: string; state: SwitcherRecording['state'] | null; timeout?: true } | null = null;
   // The recording's problem as last reported on the row, so it is reported once per change and
   // never clears a connect's problem it did not set.
   let shownRecordingProblem: string | null = null;
@@ -278,11 +278,13 @@ function atemTarget(switcher: SwitcherClient, clock: Pick<Clock, 'now' | 'every'
     report.problem(problem);
   };
   // Takes the switcher's report of its recording into whether one is under way, and drops a press's
-  // problem once the switcher has moved on from the state it was in then.
+  // problem once the switcher has moved on: a Stop's once the state changes from the one it failed
+  // in, a Start's once the switcher records, and the 5 second line once the switcher names its own
+  // reason.
   //
-  // Only a clean stop, idle with no error after the switcher reported a recording, ends a wanted
-  // recording: an idle report between a Start and the switcher's answer, such as a disk's time, leaves
-  // it wanted, so an error that comes after it still turns the row red.
+  // An idle report with no error ends a wanted recording, unless a Start is still waiting: an idle
+  // report between a Start and the switcher's answer, such as a disk's time, or an old recording
+  // that finishes stopping, leaves it wanted, so an error that comes after it still turns the row red.
   const takeRecordingReport = () => {
     const recording = switcher.recording();
     const before = lastState;
@@ -297,9 +299,10 @@ function atemTarget(switcher: SwitcherClient, clock: Pick<Clock, 'now' | 'every'
       awaitingStart = false;
       cancelStartCheck();
     }
-    if (pressProblem && (pressProblem.command === 'start' ? recording.state === 'recording' : pressProblem.state !== recording.state)) pressProblem = null;
+    const cleared = pressProblem?.command === 'start' ? recording.state === 'recording' || (pressProblem.timeout === true && recordingProblem(recording) !== null) : pressProblem?.state !== recording.state;
+    if (pressProblem && cleared) pressProblem = null;
     if (recording.state !== 'idle') recordingWanted = true;
-    else if (recording.error === null && before !== null && before !== 'idle' && !awaitingStart) recordingWanted = false;
+    else if (recording.error === null && !awaitingStart) recordingWanted = false;
   };
   // A drop or a stop forgets the recording under way, so the next connect counts from the time the
   // switcher says it has run.
@@ -332,9 +335,11 @@ function atemTarget(switcher: SwitcherClient, clock: Pick<Clock, 'now' | 'every'
     startCheck?.();
     startCheck = null;
   };
-  // The producer's Start or Stop recording, either of which sets whether a recording is wanted. A
-  // Start goes to a switcher that is not recording, so a press never restarts one. A Stop goes
-  // whenever the row offers it: while the switcher reports a recording, or one is wanted. The library resolves a command the switcher
+  // The producer's Start or Stop recording. A Start makes a recording wanted, and a Stop on an idle
+  // switcher hands one back; a Stop on a switcher that records leaves it wanted until the switcher
+  // stops cleanly. A Start goes to a switcher that is not recording, so a press never restarts one.
+  // A Stop goes whenever the row offers it: while the switcher reports a recording, or one is
+  // wanted. The library resolves a command the switcher
   // never answers, so a Start that the switcher takes with no recording and no error of its own turns
   // the row red once START_CHECK_MS pass.
   // Counts the presses, and each drop and stop, so a Start still naming its recording when a newer
@@ -381,7 +386,7 @@ function atemTarget(switcher: SwitcherClient, clock: Pick<Clock, 'now' | 'every'
     cancelStartCheck();
     const recording = switcher.recording();
     if (!recording || recording.state === 'recording' || !recordingWanted || pressProblem || recordingProblem(recording)) return;
-    pressProblem = { command: 'start', problem: `The ATEM has not started recording ${START_CHECK_MS / 1000} seconds after Start recording.`, state: recording.state };
+    pressProblem = { command: 'start', problem: `The ATEM has not started recording ${START_CHECK_MS / 1000} seconds after Start recording.`, state: recording.state, timeout: true };
     show();
   };
   // Set by stop, and the pending connect again, if any.

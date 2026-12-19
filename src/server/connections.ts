@@ -1028,7 +1028,7 @@ export function startConnections({
           // is built again after it.
           const button = entry.target.buttons.find(({ id }) => id === command.button);
           if (entry.connection !== 'online' || !button || button.disabled) {
-            console.error(`Setlist server: the connection target ${entry.target.name} ignored the button ${command.button}: ${!button ? 'it offers no such button' : button.disabled ? 'the button is greyed' : 'it is offline'}.`);
+            console.error(`Setlist server: the connection target ${entry.target.name} ignored the button ${command.button}: ${!button ? 'it offers no such button' : entry.connection !== 'online' ? 'it is offline' : 'the button is greyed'}.`);
             break;
           }
           if (button.blanks) entry.early = null;
