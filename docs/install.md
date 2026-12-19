@@ -719,7 +719,7 @@ On a Sunday:
 
 An original ATEM Mini cannot record, so its row offers neither button and shows no recording line.
 
-The ATEM Mini Pro uses DHCP where the ATEM Mini has a fixed address (the ATEM Mini Manual, pages 103 to 104), so on the bench, read the Pro ISO's address in ATEM Setup and put it in `host`.
+The ATEM Mini Pro uses DHCP where the ATEM Mini has a fixed address (the ATEM Mini Manual, pages 103 to 104). On 2026-12-18 the Pro ISO, on firmware 10.3, sat on the stage router and took its address there, and ATEM Setup 11.0.2 showed its network settings greyed out, so it keeps DHCP: give it a reservation on the stage router keyed on the hardware address ATEM Setup shows as MAC Address, as section 3 gives the laptop one, and put that IP in `host`. The same day `atem-connection` 3.10.3 connected to it and read its model, inputs, disk and recording state.
 
 ### An ATEM firmware update needs a test before the next service
 
