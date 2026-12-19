@@ -583,7 +583,7 @@ describe("the switcher client's recording", () => {
 
   // Over the library's own Atem, never connected, as for the program input: each packet goes in
   // through the library's receive path, with the recording commands the library reads from a
-  // switcher that can record, assumed to be what a Pro ISO sends until setlist-controller#306.
+  // switcher that can record, which the Pro ISO sent on the bench (setlist-controller#306).
   it("reads the recording from the library's own recording packets, and reports each change of it alone", async () => {
     const atem = new Atem();
     const client = atemSwitcher(() => atem);

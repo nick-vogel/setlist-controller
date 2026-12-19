@@ -16,7 +16,7 @@ function makeClock() {
 
 const clock = makeClock();
 const switcher = fakeSwitcher({ recording: { ...PRO_ISO_RECORDING, state: 'recording', elapsed: null } });
-const created = atemKind({ client: () => switcher, clock }).create({ host: '192.168.10.117', pro: 1, camera: 2 });
+const created = atemKind({ client: () => switcher, clock }).create({ host: '192.0.2.10', pro: 1, camera: 2 });
 assert('target' in created);
 
 let indicator: string | null = null;

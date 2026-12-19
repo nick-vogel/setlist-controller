@@ -24,7 +24,7 @@ function makeReport() {
 }
 
 function makeTarget(client: SwitcherClient) {
-  const created = atemKind({ client: () => client }).create({ host: '192.168.10.117', pro: 1, camera: 2 });
+  const created = atemKind({ client: () => client }).create({ host: '192.0.2.10', pro: 1, camera: 2 });
   assert('target' in created);
   return created.target;
 }

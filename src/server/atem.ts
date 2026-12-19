@@ -241,8 +241,8 @@ function atemTarget(switcher: SwitcherClient, clock: Pick<Clock, 'now' | 'every'
   // The state the switcher last reported, or null before a report and while it reports none.
   let lastState: SwitcherRecording['state'] | null = null;
   // When the recording under way began, by the clock, so the top bar counts it: the switcher's report
-  // of a recording, less the time the switcher says it has run. Null while it is not recording. The
-  // count ticks each second while it records.
+  // of a recording, less, for one already running at connect, the time the switcher says it has run.
+  // Null while it is not recording. The count ticks each second while it records.
   let recordingSince: number | null = null;
   let stopTicking: (() => void) | null = null;
   const tickWhileRecording = (recording: boolean) => {
@@ -253,9 +253,10 @@ function atemTarget(switcher: SwitcherClient, clock: Pick<Clock, 'now' | 'every'
     }
   };
   // What went wrong with the producer's last Start or Stop: it could not be sent, or the switcher
-  // had not started 5 seconds after a Start, with the state the switcher reported then. It holds until
-  // the next press, or until the switcher reports another state; a Start's holds until the switcher
-  // records, so an old recording that finishes stopping never clears it.
+  // had not started 5 seconds after a Start. It holds until the next press. A Stop's also clears once
+  // the switcher leaves the state it failed in, a Start's once the switcher records, so an old
+  // recording that finishes stopping never clears it, and the 5 second line once the switcher names
+  // its own reason.
   let pressProblem: { command: RecordingCommand; problem: string; state: SwitcherRecording['state'] | null; timeout?: true } | null = null;
   // The recording's problem as last reported on the row, so it is reported once per change and
   // never clears a connect's problem it did not set.
