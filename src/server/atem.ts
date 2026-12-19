@@ -515,7 +515,6 @@ function workingTimeLeft({ timeLeft, disks }: SwitcherRecording): number | null 
   return disks.find(({ working }) => working)?.timeLeft ?? timeLeft;
 }
 
-// The recording's line on the row, from the switcher's report alone.
 // The row's top bar while the switcher records, "Recording 12:34", counting from when the recording
 // began, or "Stopping recording" while it finishes its files. Null while it is not recording.
 function indicatorOf(state: SwitcherRecording['state'], since: number | null, now: number): string | null {
@@ -528,9 +527,11 @@ function indicatorOf(state: SwitcherRecording['state'], since: number | null, no
   return hours > 0 ? `Recording ${hours}:${String(minutes).padStart(2, '0')}:${seconds}` : `Recording ${minutes}:${seconds}`;
 }
 
+// The recording's line on the row, from the switcher's report alone. With no disk listed, the time
+// the switcher still reports is the last disk's, so the line names no disk in its place.
 function recordingLine(recording: SwitcherRecording): string {
   const time = workingTimeLeft(recording);
-  const shownTime = time === null ? '' : `, ${duration(time)} left on the disk`;
+  const shownTime = recording.disks.length === 0 ? ', no disk plugged in' : time === null ? '' : `, ${duration(time)} left on the disk`;
   const named = { recording: 'Recording', stopping: 'Stopping recording', idle: 'Not recording' }[recording.state];
   return `${named}${shownTime}`;
 }

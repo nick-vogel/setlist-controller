@@ -1480,9 +1480,17 @@ describe("the ATEM's recording", () => {
   });
 
   it('shows Recording with no time when the switcher has not said how long it can record', async () => {
-    const { atem, settled } = await atemRig(proIso({ state: 'recording', timeLeft: null, disks: [] }), { armed: false });
+    const { atem, settled } = await atemRig(proIso({ state: 'recording', timeLeft: null, disks: [{ name: 'Disk 1', status: 'recording', timeLeft: 600, working: false }] }), { armed: false });
 
     expect(atem(await settled())?.state).toEqual(['Program: Pro', 'Recording']);
+  });
+
+  // A Pro ISO with its disk pulled lists no disk and keeps reporting the time it last had, as on the
+  // bench on 2026-12-18 (34263 seconds with no disk in).
+  it('shows no disk, and not the time the switcher last reported, once it lists no disk', async () => {
+    const { atem, settled } = await atemRig(proIso({ error: 'no-disk', timeLeft: 34263, disks: [] }), { armed: false });
+
+    expect(atem(await settled())?.state).toEqual(['Program: Pro', 'Not recording, no disk plugged in']);
   });
 
   it('turns the row red with the reason on a Start that cannot be sent, keeps cutting at a Count Off, and clears it once the switcher reports a recording', async () => {
