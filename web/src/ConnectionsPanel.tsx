@@ -50,7 +50,7 @@ export function ConnectionsPanel({
         problems.length === 0 && <p className="status">No connections are configured.</p>
       ) : (
         <ul className="connection-list">
-          {connections.map(({ name, label, configured, problems, connection, arm, pause, movedTo, check, buttons, pick, state, list, listCurrent, lateness }) =>
+          {connections.map(({ name, label, configured, problems, connection, arm, pause, movedTo, check, buttons, pick, state, list, listCurrent, indicator, lateness }) =>
             !configured ? (
               <li key={name} className="connection not-configured" aria-label={label}>
                 <span className="connection-label">{label}</span>
@@ -62,6 +62,7 @@ export function ConnectionsPanel({
                 <span className="connection-label">{label}</span>
                 <span className="connection-status">{connection === 'online' ? 'Online' : 'Offline'}</span>
                 <span className="connection-arm">{arm === 'armed' ? 'Armed' : arm === 'paused' ? pausedLine(pause, movedTo) : 'Disarmed'}</span>
+                {indicator && <span className="connection-indicator">{indicator}</span>}
                 <span className="connection-buttons">
                   <RowButton label="Arm" enabled={connected && arm !== 'armed'} onClick={() => send({ kind: 'arm', target: name })} />
                   <RowButton label="Disarm" enabled={connected && arm !== 'disarmed'} onClick={() => send({ kind: 'disarm', target: name })} />

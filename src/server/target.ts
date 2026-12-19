@@ -25,6 +25,9 @@ export type TargetReport = {
   // out for none, and ignored when it is not an index of list. Ignored while the target is offline,
   // and cleared when it goes offline.
   state(lines: string[] | null, list?: string[] | null, current?: number | null): void;
+  // What to show in the row's top bar, such as the ATEM's "Recording 12:34", or null for nothing.
+  // Ignored while the target is offline, and cleared when it goes offline.
+  indicator(text: string | null): void;
   // The target acted on that cue now, such as an Eos fire event, ProPresenter's success answer to the
   // cue's trigger or an ATEM program change. Counts only from a target that acknowledges, and only for the cue the server
   // last handed it, the very object; any other, such as an older cue or a Fire again, is ignored.

@@ -190,9 +190,10 @@ type LibraryRecording = NonNullable<Atem['state']>['recording'] & object;
 // reads as idle with no error and no time; a status with no time in it the library gives as -1.
 // The working disk is the first working set's; the library deletes a disk the switcher reports
 // removed, so a pulled disk is gone from the list.
-function recordingOf({ status, recordAllInputs, disks, properties }: LibraryRecording): SwitcherRecording {
+function recordingOf({ status, recordAllInputs, disks, properties, duration }: LibraryRecording): SwitcherRecording {
   const time = status?.recordingTimeAvailable;
   return {
+    elapsed: duration ? duration.hours * 3600 + duration.minutes * 60 + duration.seconds : null,
     state: status?.state === Enums.RecordingStatus.Recording ? 'recording' : status?.state === Enums.RecordingStatus.Stopping ? 'stopping' : 'idle',
     error: status ? recordingError(status.error) : null,
     timeLeft: time === undefined || time < 0 ? null : time,

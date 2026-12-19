@@ -105,6 +105,7 @@ export const PRO_ISO_RECORDING: SwitcherRecording = {
   error: null,
   timeLeft: 3 * 3600,
   iso: true,
+  elapsed: 0,
   disks: [{ name: 'Disk 1', status: 'active', timeLeft: 3 * 3600, working: true }],
 };
 

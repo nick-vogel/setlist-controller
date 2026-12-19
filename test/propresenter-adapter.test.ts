@@ -108,6 +108,7 @@ async function startRig(label: string, requestTimeoutMs = 15_000) {
     movedOut: () => {},
     switched: () => {},
     state: (lines) => states.push(lines),
+    indicator: () => {},
     actedOn: () => {},
     missed: () => {},
     problem: () => {},

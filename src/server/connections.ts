@@ -243,6 +243,7 @@ type Entry = {
   list: string[];
   // The index in list of the line the target marks, or null for none.
   listCurrent: number | null;
+  indicator: string | null;
   lateness: LatenessRecord;
   // The measured cue last handed to a target that acknowledges, until it reports acting on it: the
   // time it was due, and its log line, which waits for the acted-on lateness. Null once it has, and
@@ -374,7 +375,7 @@ export function startConnections({
 }): Connections {
   // Every target in the order given, so the rows keep it; the ready ones alone are ever started.
   const all: (Entry | Disabled)[] = targets.map((configured) =>
-    configured.kind === 'ready' ? { target: configured.target, connection: 'offline', arm: 'disarmed', pause: null, movedTo: null, check: NOT_CHECKED, checks: 0, state: [], list: [], listCurrent: null, lateness: latenessRecord(), handed: null, pending: null, early: null, problems: [], pick: null, missed: null } : configured,
+    configured.kind === 'ready' ? { target: configured.target, connection: 'offline', arm: 'disarmed', pause: null, movedTo: null, check: NOT_CHECKED, checks: 0, state: [], list: [], listCurrent: null, indicator: null, lateness: latenessRecord(), handed: null, pending: null, early: null, problems: [], pick: null, missed: null } : configured,
   );
   const entries = all.filter((entry): entry is Entry => 'target' in entry);
   // Set by countOff until the next section cue or a Fade out, whichever comes first, to count-in when
@@ -394,7 +395,7 @@ export function startConnections({
   // song's end toggle looks ahead again.
   let seenPlaysOn = new Map<number, boolean>();
   // A pause for any reason but moved or switched, or none, names no item.
-  const set = (entry: Entry, given: Partial<Pick<Entry, 'connection' | 'arm' | 'pause' | 'movedTo' | 'check' | 'state' | 'list' | 'listCurrent' | 'problems' | 'pick'>>) => {
+  const set = (entry: Entry, given: Partial<Pick<Entry, 'connection' | 'arm' | 'pause' | 'movedTo' | 'check' | 'state' | 'list' | 'listCurrent' | 'indicator' | 'problems' | 'pick'>>) => {
     const change = given.pause !== undefined && given.pause !== 'moved' && given.pause !== 'switched' ? { ...given, movedTo: null } : given;
     const next = { ...entry, ...change };
     const same =
@@ -406,6 +407,7 @@ export function startConnections({
       JSON.stringify(next.state) === JSON.stringify(entry.state) &&
       JSON.stringify(next.list) === JSON.stringify(entry.list) &&
       next.listCurrent === entry.listCurrent &&
+      next.indicator === entry.indicator &&
       JSON.stringify(next.problems) === JSON.stringify(entry.problems) &&
       JSON.stringify(next.pick) === JSON.stringify(entry.pick);
     if (same) return;
@@ -437,7 +439,7 @@ export function startConnections({
       entry.early = null;
       // A check still running answers too late to count.
       entry.checks += 1;
-      set(entry, { connection, check: NOT_CHECKED, state: [], list: [], listCurrent: null });
+      set(entry, { connection, check: NOT_CHECKED, state: [], list: [], listCurrent: null, indicator: null });
     } else set(entry, { connection });
     if (cameOnline) {
       comeback(entry);
@@ -947,9 +949,10 @@ export function startConnections({
               state: [...entry.state],
               list: [...entry.list],
               listCurrent: entry.listCurrent,
+              indicator: entry.indicator,
               lateness: entry.lateness.read(),
             }
-          : { name: entry.name, label: entry.label, configured: false, problems: [...entry.problems], connection: 'offline', arm: 'disarmed', pause: null, movedTo: null, check: NOT_CHECKED, buttons: [], pick: null, state: [], list: [], listCurrent: null, lateness: NOT_MEASURED },
+          : { name: entry.name, label: entry.label, configured: false, problems: [...entry.problems], connection: 'offline', arm: 'disarmed', pause: null, movedTo: null, check: NOT_CHECKED, buttons: [], pick: null, state: [], list: [], listCurrent: null, indicator: null, lateness: NOT_MEASURED },
       ),
     // A target that fails to start stays offline, and never stops the server or another target.
     async start() {
@@ -966,6 +969,9 @@ export function startConnections({
                 const shown = list ? [...list] : [];
                 const marked = typeof current === 'number' && Number.isInteger(current) && current >= 0 && current < shown.length ? current : null;
                 set(entry, { state: lines ? [...lines] : [], list: shown, listCurrent: marked });
+              },
+              indicator: (text) => {
+                if (entry.connection === 'online') set(entry, { indicator: text });
               },
               actedOn: (cue) => actedOn(entry, cue),
               missed: (cue) => miss(entry, cue),

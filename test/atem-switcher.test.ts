@@ -599,10 +599,13 @@ describe("the switcher client's recording", () => {
         new Commands.RecordingSettingsUpdateCommand({ filename: 'Service', workingSet1DiskId: 1, workingSet2DiskId: 0, recordInAllCameras: false }),
         new Commands.RecordingDiskInfoUpdateCommand(1, { diskId: 1, volumeName: 'Disk 1', recordingTimeAvailable: 10800, status: RecordingDiskStatus.Active, isDelete: false }),
         status(RecordingStatus.Idle, RecordingError.None, 10800),
+        // How long the recording has run, which a Pro ISO sends at connect and at a stop alone, as
+        // the bench check on 2026-12-18 found.
+        new Commands.RecordingDurationUpdateCommand({ hours: 1, minutes: 2, seconds: 5, frames: 12, isDropFrame: false }),
         new Commands.RecordingISOCommand(true),
         new Commands.InitCompleteCommand(),
       );
-      expect(client.recording()).toEqual({ state: 'idle', error: null, timeLeft: 10800, iso: true, disks: [{ name: 'Disk 1', status: 'active', timeLeft: 10800, working: true }] });
+      expect(client.recording()).toEqual({ state: 'idle', error: null, timeLeft: 10800, iso: true, elapsed: 3725, disks: [{ name: 'Disk 1', status: 'active', timeLeft: 10800, working: true }] });
       const before = changes;
 
       packet(status(RecordingStatus.Recording, RecordingError.None, 10790));
@@ -631,13 +634,13 @@ describe("the switcher client's recording", () => {
     expect(client.recording()).toBeNull();
   });
 
-  it('reads a recording with no status, ISO setting or disk yet as idle, with no error and no time', () => {
+  it('reads a recording with no status, ISO setting, running time or disk yet as idle, with no error and no time', () => {
     const { stub, atem } = stubAtem();
     const client = atemSwitcher(() => atem, unhooked);
 
     stub.connected((state) => (state.recording = recordingState()));
 
-    expect(client.recording()).toEqual({ state: 'idle', error: null, timeLeft: null, iso: null, disks: [] });
+    expect(client.recording()).toEqual({ state: 'idle', error: null, timeLeft: null, iso: null, elapsed: null, disks: [] });
   });
 
   it.each([

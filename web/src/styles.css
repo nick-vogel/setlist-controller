@@ -1375,6 +1375,14 @@ main.leader-page {
   color: #ccc;
 }
 
+/* What a target shows in its row's top bar, such as the ATEM's "Recording 12:34": red, like the
+   recording light on a camera, with digits that keep their width as the count changes. */
+.connection-indicator {
+  color: #ff6b6f;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
 /* The producer's message panel, above the Devices panel: the quick messages in a row that wraps, the
    text box across the panel, who the message goes to, Send and Clear, and last the active messages.
    Each choice is a label as tall as a tap target. */

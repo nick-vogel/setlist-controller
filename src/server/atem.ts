@@ -49,8 +49,8 @@ export type SwitcherInput = {
 };
 
 // The switcher's own recording to its USB disk, as an ATEM Mini Pro ISO reports it. Times are in
-// seconds, as the library hands them over; the bench check on the real unit
-// (setlist-controller#306) is to confirm the unit.
+// seconds: on 2026-12-18 a Pro ISO on firmware 10.3 reported 34268 seconds left while ATEM Software
+// Control showed 9 h 31 min (setlist-controller#306).
 export type SwitcherRecording = {
   // Whether it records now, is finishing its files after a stop, or is not recording.
   state: 'idle' | 'recording' | 'stopping';
@@ -61,6 +61,10 @@ export type SwitcherRecording = {
   // Whether it records every input to a file of its own beside the program (ISO recording), or
   // null while it has not said.
   iso: boolean | null;
+  // How long the recording has run, as the switcher last said, or null while it has not said. A Pro
+  // ISO says so at connect and at a stop alone, never while it records, so a running count is the
+  // adapter's own.
+  elapsed: number | null;
   // Each disk it reports, by the name the disk carries; working is the disk it records to first. A
   // disk pulled out is gone from the list.
   disks: { name: string; status: RecordingDiskStatus; timeLeft: number; working: boolean }[];
@@ -226,6 +230,18 @@ function atemTarget(switcher: SwitcherClient, clock: Pick<Clock, 'now' | 'every'
   let recordingWanted = false;
   // The state the switcher last reported, or null before a report and while it reports none.
   let lastState: SwitcherRecording['state'] | null = null;
+  // When the recording under way began, by the clock, so the top bar counts it: the switcher's report
+  // of a recording, less the time the switcher says it has run. Null while it is not recording or
+  // stopping. The count ticks each second while it records.
+  let recordingSince: number | null = null;
+  let stopTicking: (() => void) | null = null;
+  const tickWhileRecording = (recording: boolean) => {
+    if (recording && !stopTicking) stopTicking = clock.every(1000, show);
+    if (!recording && stopTicking) {
+      stopTicking();
+      stopTicking = null;
+    }
+  };
   // What went wrong with the producer's last Start or Stop: it could not be sent, or the switcher
   // had not started 5 seconds after a Start, with the state the switcher reported then. It holds until
   // the next press, or until the switcher reports another state.
@@ -238,6 +254,7 @@ function atemTarget(switcher: SwitcherClient, clock: Pick<Clock, 'now' | 'every'
     const recording = switcher.recording();
     const lines = [...(programLine(known, inputs, switcher.inputs()) ?? []), ...(recording ? [recordingLine(recording)] : [])];
     reporter.state(lines.length > 0 ? lines : null);
+    reporter.indicator(indicatorOf(recording?.state ?? 'idle', recordingSince, clock.now()));
     const problem = pressProblem?.problem ?? (recording && recordingWanted ? recordingProblem(recording) : null);
     if (problem === shownRecordingProblem) return;
     shownRecordingProblem = problem;
@@ -259,10 +276,22 @@ function atemTarget(switcher: SwitcherClient, clock: Pick<Clock, 'now' | 'every'
     const recording = switcher.recording();
     const before = lastState;
     lastState = recording?.state ?? null;
+    // A recording seen at connect has run for the time the switcher says; one that starts while
+    // connected starts now.
+    if (recording?.state === 'recording' && recordingSince === null) recordingSince = clock.now() - (before === null ? (recording.elapsed ?? 0) : 0) * 1000;
+    if (!recording || recording.state === 'idle') recordingSince = null;
+    tickWhileRecording(recording?.state === 'recording');
     if (!recording) return;
     if (pressProblem && pressProblem.state !== recording.state) pressProblem = null;
     if (recording.state !== 'idle') recordingWanted = true;
     else if (recording.error === null && before !== null && before !== 'idle') recordingWanted = false;
+  };
+  // A drop or a stop forgets the recording under way, so the next connect counts from the time the
+  // switcher says it has run.
+  const forgetRecording = () => {
+    lastState = null;
+    recordingSince = null;
+    tickWhileRecording(false);
   };
   // The check's recording lines as of the switcher's last report, so a report that changes them, such
   // as ISO turned off or a disk pulled, runs the check again, and one that leaves them as they were
@@ -377,7 +406,7 @@ function atemTarget(switcher: SwitcherClient, clock: Pick<Clock, 'now' | 'every'
           lastCheckLines = JSON.stringify(switcherRecordingCheck(switcher));
           takeRecordingReport();
           show();
-        }
+        } else forgetRecording();
       });
       switcher.onRecording(() => {
         takeRecordingReport();
@@ -412,6 +441,7 @@ function atemTarget(switcher: SwitcherClient, clock: Pick<Clock, 'now' | 'every'
       retry?.();
       retry = null;
       cancelStartCheck();
+      forgetRecording();
       return switcher.close();
     },
     // A Count Off cuts to Camera, each time, Fire again included, even when Camera is on program
@@ -486,6 +516,18 @@ function workingTimeLeft({ timeLeft, disks }: SwitcherRecording): number | null 
 }
 
 // The recording's line on the row, from the switcher's report alone.
+// The row's top bar while the switcher records, "Recording 12:34", counting from when the recording
+// began, or "Stopping recording" while it finishes its files. Null while it is not recording.
+function indicatorOf(state: SwitcherRecording['state'], since: number | null, now: number): string | null {
+  if (state === 'stopping') return 'Stopping recording';
+  if (state !== 'recording' || since === null) return null;
+  const total = Math.max(0, Math.floor((now - since) / 1000));
+  const hours = Math.floor(total / 3600);
+  const minutes = Math.floor((total % 3600) / 60);
+  const seconds = String(total % 60).padStart(2, '0');
+  return hours > 0 ? `Recording ${hours}:${String(minutes).padStart(2, '0')}:${seconds}` : `Recording ${minutes}:${seconds}`;
+}
+
 function recordingLine(recording: SwitcherRecording): string {
   const time = workingTimeLeft(recording);
   const shownTime = time === null ? '' : `, ${duration(time)} left on the disk`;

@@ -1383,6 +1383,51 @@ describe("the ATEM's recording", () => {
     expect(switcher.recordingCommands).toEqual(['start', 'stop']);
   });
 
+  it("shows Recording in the row's top bar from the switcher's report, counting each second, and Stopping recording until it stops", async () => {
+    const clock = manualClock();
+    const switcher = proIso();
+    switcher.ignoreRecordingCommands();
+    const { atem, next, settled } = await atemRig(switcher, { armed: false, clock });
+    expect(atem(await settled())?.indicator).toBeNull();
+
+    const counting = next((snapshot) => atem(snapshot)?.indicator === 'Recording 0:00');
+    switcher.setRecording({ ...PRO_ISO_RECORDING, state: 'recording', elapsed: 0 });
+    await counting;
+    const minute = next((snapshot) => atem(snapshot)?.indicator === 'Recording 1:05');
+    clock.advance(65_000);
+    await minute;
+    const hour = next((snapshot) => atem(snapshot)?.indicator === 'Recording 1:02:05');
+    clock.advance(3660_000);
+    await hour;
+
+    const stopping = next((snapshot) => atem(snapshot)?.indicator === 'Stopping recording');
+    switcher.setRecording({ ...PRO_ISO_RECORDING, state: 'stopping', elapsed: 3725 });
+    await stopping;
+    const stopped = next((snapshot) => atem(snapshot)?.indicator === null);
+    switcher.setRecording(PRO_ISO_RECORDING);
+    await stopped;
+  });
+
+  it("counts from the switcher's own running time for a recording under way at connect", async () => {
+    const clock = manualClock();
+    const { atem, next, settled } = await atemRig(proIso({ state: 'recording', elapsed: 600 }), { armed: false, clock });
+    expect(atem(await settled())?.indicator).toBe('Recording 10:00');
+
+    const later = next((snapshot) => atem(snapshot)?.indicator === 'Recording 10:01');
+    clock.advance(1000);
+    await later;
+  });
+
+  it('clears the top bar while the ATEM is offline', async () => {
+    const switcher = proIso({ state: 'recording', elapsed: 0 });
+    const { atem, next, settled } = await atemRig(switcher, { armed: false });
+    expect(atem(await settled())?.indicator).toBe('Recording 0:00');
+
+    const offline = next((snapshot) => atem(snapshot)?.connection === 'offline');
+    switcher.goOffline();
+    expect(atem(await offline)?.indicator).toBeNull();
+  });
+
   it('turns the row red when the switcher has not started recording 5 seconds after a Start it took, and clears it once it records', async () => {
     const clock = manualClock();
     const switcher = proIso();

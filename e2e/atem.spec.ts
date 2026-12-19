@@ -54,6 +54,7 @@ test("the ATEM's Start recording starts on a tap, and its Stop recording is grey
   await row.getByRole('button', { name: 'Start recording', exact: true }).click();
   await expect.poll(() => switcher.recordingCommands).toEqual(['start']);
   await expect(row).toContainText('Recording, 3 h 0 min left on the disk');
+  await expect(row.getByText(/^Recording \d:\d\d$/)).toBeVisible();
   await expect(stop).toBeEnabled();
 
   await stop.hover();

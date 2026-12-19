@@ -649,6 +649,7 @@ describe("the setup screen's connections section", () => {
     state: [],
     list: [],
     listCurrent: null,
+    indicator: null,
     lateness: { last: null, median: null, acted: null, actedMedian: null },
   };
   const LOADED_CONFIG: ConnectionsStatus = { configPath: '/config/connections.json', config: 'loaded', problems: [], connections: [] };
@@ -1557,6 +1558,7 @@ describe('the producer page', () => {
     state: [],
     list: [],
     listCurrent: null,
+    indicator: null,
     lateness: { last: null, median: null, acted: null, actedMedian: null },
   };
   const WITH_BUTTONS: Connection = {

@@ -284,6 +284,10 @@ export type Connection = {
   // The index in list of the line the target marks, such as its live cue's, which the row marks and
   // scrolls its list to. Null while offline, for a disabled target, and when the target marks none.
   listCurrent: number | null;
+  // What the target last reported to show in the row's top bar, beside its status and arm state,
+  // such as the ATEM's "Recording 12:34" while it records. Null for none, while offline, and for a
+  // disabled target.
+  indicator: string | null;
   // How late the cues reach the target, in milliseconds (connections.ts).
   lateness: ConnectionLateness;
 };
