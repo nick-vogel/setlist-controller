@@ -327,7 +327,7 @@ function atemTarget(switcher: SwitcherClient, clock: Pick<Clock, 'now' | 'every'
     else {
       // A Start names the recording by the day's date first; a name that cannot be set is logged and
       // the recording starts anyway, under the switcher's last name.
-      const asked = command === 'start' ? switcher.nameRecording(recordingName(clock.now())).catch(failed('name the recording')).then(() => switcher.startRecording()) : switcher.stopRecording();
+      const asked = command === 'start' ? switcher.nameRecording(recordingName(new Date())).catch(failed('name the recording')).then(() => switcher.startRecording()) : switcher.stopRecording();
       asked.catch((error: unknown) => {
         failed(`${command} recording`)(error);
         pressProblem = { problem: `The ATEM could not ${command} recording: ${sentence(error)}`, state: switcher.recording()?.state ?? null };
@@ -521,11 +521,11 @@ function workingTimeLeft({ timeLeft, disks }: SwitcherRecording): number | null 
   return disks.find(({ working }) => working)?.timeLeft ?? timeLeft;
 }
 
-// The name a Start gives the recording: the day's date on the playback Mac's clock, such as
+// The name a Start gives the recording: the day's date on the playback Mac's calendar, such as
 // "2026-12-20 Service", so each Sunday's recording has its own folder on the disk. Nick asked for it
-// on 2026-12-18 (setlist-controller#305), in place of ATEM Software Control's own name.
-function recordingName(now: number): string {
-  const day = new Date(now);
+// on 2026-12-18 (setlist-controller#305), in place of ATEM Software Control's own name. It reads the
+// calendar, not the adapter's clock, which counts from the process's start.
+function recordingName(day: Date): string {
   return `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, '0')}-${String(day.getDate()).padStart(2, '0')} Service`;
 }
 

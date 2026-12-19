@@ -21,6 +21,7 @@ afterEach(async () => {
   await rig?.close();
   rig = undefined;
   vi.restoreAllMocks();
+  vi.useRealTimers();
   if (logDir) await rm(logDir, { recursive: true, force: true });
   logDir = undefined;
 });
@@ -1300,11 +1301,13 @@ describe("the ATEM's recording", () => {
     expect(atem(await dropped)).toMatchObject({ buttons: BUTTONS, state: ['Program: Pro'] });
   });
 
-  it("names the recording by the day's date, on the playback Mac's clock, before it starts it", async () => {
-    const clock = manualClock();
-    clock.advance(new Date(2026, 11, 20, 9, 45).getTime());
+  // Only Date is faked: the server's own clock is the real one, which counts from the process's start,
+  // as the bench check on 2026-12-18 found when a recording came out named "1969-12-31 Service".
+  it("names the recording by the day's date, on the playback Mac's calendar, before it starts it", async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(2026, 11, 20, 9, 45));
     const switcher = proIso();
-    const { next, press } = await atemRig(switcher, { armed: false, clock });
+    const { next, press } = await atemRig(switcher, { armed: false });
 
     const recording = next(shows('Recording, 3 h 0 min left on the disk'));
     await press({ kind: 'run-button', target: 'atem', button: 'start-recording' });
@@ -1314,12 +1317,12 @@ describe("the ATEM's recording", () => {
   });
 
   it('starts recording when the name cannot be set, since the recording matters more than its name', async () => {
-    const clock = manualClock();
-    clock.advance(new Date(2026, 11, 20, 9, 45).getTime());
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(2026, 11, 20, 9, 45));
     const switcher = proIso();
     switcher.failNaming('Socket process is not open');
     vi.spyOn(console, 'error').mockImplementation(() => {});
-    const { atem, next, press } = await atemRig(switcher, { armed: false, clock });
+    const { atem, next, press } = await atemRig(switcher, { armed: false });
 
     const recording = next(shows('Recording, 3 h 0 min left on the disk'));
     await press({ kind: 'run-button', target: 'atem', button: 'start-recording' });
