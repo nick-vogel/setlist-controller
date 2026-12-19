@@ -17,13 +17,15 @@ import { CheckResult } from './PreServiceCheck.tsx';
 // reports reaching it, such as a connect that failed, online or offline, and then its pre-service
 // check. Arm is enabled while the target is disarmed or paused, Disarm while it is armed or paused.
 // Fire again and the target's own buttons are enabled while it is online, whatever its arm state,
-// since neither changes it. Under the check, whatever read-only state the target reports, such as its
+// since neither changes it, except a button the target greys, such as Stop recording with nothing to
+// stop. Under the check, whatever read-only state the target reports, such as its
 // live cue, in full, then the read-only list it reports under that, such as its cue list, capped in
 // height and scrolled, so a long list neither hides the state lines above it nor pushes the rows
 // below off the screen. The list line the target marks, such as its live cue's, is marked, and the
 // list scrolls itself, never the page, to put it at the top of the box. Under those, how late the cues reach it once one has: the last and the
 // median, and the same for when it acted on them, for a target that reports it. Every button is disabled while the
-// page is not connected. An offline row shows red, as Live not connected does. A target the
+// page is not connected. An offline row shows red, as Live not connected does, and so does an online row
+// with a problem, such as a recording that could not start. A target the
 // connections config file disabled shows red too, as not configured with its problems, and has no
 // buttons, since it can never follow the set. A problem with the file itself, which started no
 // target, stands where the rows would be.
