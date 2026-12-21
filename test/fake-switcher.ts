@@ -21,8 +21,9 @@ import type { RecordingCommand, SwitcherClient, SwitcherInfo, SwitcherInput, Swi
 // Built with a recording, it is a switcher that can record, as the ATEM Mini Pro ISO: Start and Stop
 // are recorded in recordingCommands, and the switcher reports the recording started or stopped at
 // once, unless the test makes them fail to send or take them with no change, as a switcher with no disk
-// is assumed to do until the bench check on the real unit (setlist-controller#306). The test can
-// change its recording as a press at the switcher would. Built without one, it is the original ATEM
+// is assumed to do until the bench check on the real unit (setlist-controller#306). A name it takes
+// becomes its recording's name, and is reported, as the library reports the switcher's new settings.
+// The test can change its recording as a press at the switcher would. Built without one, it is the original ATEM
 // Mini, which reports no recording.
 //
 // Its inputs are given as SwitcherInputs, or a bare number as the external input of that number named
@@ -106,10 +107,12 @@ export type FakeSwitcher = SwitcherClient & {
   ignoreRecordingCommands(): void;
 };
 
-// A Pro ISO with one disk, three hours left on it, ISO recording on, not recording.
+// A Pro ISO with one disk, three hours left on it, ISO recording on, not recording, its next recording
+// under ATEM Software Control's own name.
 export const PRO_ISO_RECORDING: SwitcherRecording = {
   state: 'idle',
   error: null,
+  name: 'Untitled',
   timeLeft: 3 * 3600,
   iso: true,
   elapsed: 0,
@@ -257,6 +260,7 @@ export function fakeSwitcher({
       namingHeld = null;
       if (held) await held;
       if (namingFails !== null) throw new Error(namingFails);
+      if (recordingNow) changeRecording({ ...recordingNow, name });
     },
     holdNaming() {
       let release = () => {};

@@ -56,6 +56,9 @@ export type SwitcherRecording = {
   // Whether it records now, is finishing its files after a stop, or is not recording.
   state: 'idle' | 'recording' | 'stopping';
   error: RecordingError | null;
+  // The name the switcher records under, its folder and files on the disk: the recording's under way,
+  // or the next one's. Null while it has none.
+  name: string | null;
   // How long the switcher says it can still record, or null while it has not said. The row and the
   // check read the working disk's own time first (workingTimeLeft).
   timeLeft: number | null;
@@ -156,6 +159,19 @@ const LEAST_RECORDING_SECONDS = 90 * 60;
 // reported a recording within about 100 ms of a Start.
 const START_CHECK_MS = 5000;
 
+// How often the server's log notes a recording under way, with the time left on the disk.
+const LOG_EVERY_MS = 60_000;
+
+// Each recording error as the server's log names it.
+const ERROR_NAMES: Record<RecordingError, string> = {
+  'no-disk': 'no disk',
+  'disk-full': 'a full disk',
+  'disk-error': 'a disk error',
+  unformatted: 'an unformatted disk',
+  'dropping-frames': 'dropping frames',
+  unknown: 'a recording error it does not name',
+};
+
 // How long after one of its own cuts the ATEM still takes a program report of that input as the
 // cut's own. An ATEM on the stage network answers in milliseconds; the window only bounds a cut
 // whose report never comes.
@@ -245,12 +261,49 @@ function atemTarget(switcher: SwitcherClient, clock: Pick<Clock, 'now' | 'every'
   // Null while it is not recording. The count ticks each second while it records.
   let recordingSince: number | null = null;
   let stopTicking: (() => void) | null = null;
+  let stopLogging: (() => void) | null = null;
   const tickWhileRecording = (recording: boolean) => {
     if (recording && !stopTicking) stopTicking = clock.every(1000, show);
+    if (recording && !stopLogging) stopLogging = clock.every(LOG_EVERY_MS, logRunning);
     if (!recording && stopTicking) {
       stopTicking();
       stopTicking = null;
     }
+    if (!recording && stopLogging) {
+      stopLogging();
+      stopLogging = null;
+    }
+  };
+  // The server's log of the recording (setlist-controller#309), so a recording that fails during a
+  // service leaves a record of when and why: each start and stop, each error the switcher reports and
+  // its clearing, a line a minute while it records, and a drop while it records. It logs changes
+  // alone: a report that repeats the state, the error and the name logs nothing. The error it last
+  // logged, or undefined before a report and after a drop, so a connect logs an error it finds; and
+  // the name it last saw, for a drop, after which the switcher reports none.
+  let loggedError: RecordingError | null | undefined;
+  let lastName: string | null = null;
+  const named = () => `"${lastName ?? 'unnamed'}"`;
+  const running = (since: number | null) => clockTime(since === null ? 0 : clock.now() - since);
+  const left = (recording: SwitcherRecording) => {
+    const time = workingTimeLeft(recording);
+    return time === null ? '' : `, ${duration(time)} left on the disk`;
+  };
+  const logRunning = () => {
+    const recording = switcher.recording();
+    if (recording?.state !== 'recording') return;
+    console.log(`Setlist server: the ATEM is recording ${named()}, ${running(recordingSince)} in${left(recording)}.`);
+  };
+  // Logs the change from the state reported before, with the recording's start then, to the report.
+  const logReport = (recording: SwitcherRecording, before: SwitcherRecording['state'] | null, sinceBefore: number | null) => {
+    lastName = recording.name;
+    if (recording.state === 'recording' && before === null) console.log(`Setlist server: the ATEM is recording ${named()} as it connects, ${running(recordingSince)} in${left(recording)}.`);
+    else if (recording.state === 'recording' && before !== 'recording') console.log(`Setlist server: the ATEM started recording ${named()}${left(recording)}.`);
+    if (before === 'recording' && recording.state !== 'recording') console.log(`Setlist server: the ATEM stopped recording ${named()} after ${running(sinceBefore)}.`);
+    if (recording.error === loggedError) return;
+    const during = recording.state === 'recording' ? `recording ${named()}, ${running(recordingSince)} in` : recording.state === 'stopping' ? 'stopping its recording' : 'not recording';
+    if (recording.error !== null) console.error(`Setlist server: the ATEM reports ${ERROR_NAMES[recording.error]} while ${during}.`);
+    else if (loggedError) console.log(`Setlist server: the ATEM no longer reports a recording error (${ERROR_NAMES[loggedError]}).`);
+    loggedError = recording.error;
   };
   // What went wrong with the producer's last Start or Stop: it could not be sent, or the switcher
   // had not started 5 seconds after a Start. It holds until the next press. A Stop's also clears once
@@ -289,13 +342,18 @@ function atemTarget(switcher: SwitcherClient, clock: Pick<Clock, 'now' | 'every'
   const takeRecordingReport = () => {
     const recording = switcher.recording();
     const before = lastState;
+    const sinceBefore = recordingSince;
     lastState = recording?.state ?? null;
     // A recording seen at connect has run for the time the switcher says; one that starts while
     // connected starts now.
     if (recording?.state === 'recording' && recordingSince === null) recordingSince = clock.now() - (before === null ? (recording.elapsed ?? 0) : 0) * 1000;
     if (recording?.state !== 'recording') recordingSince = null;
     tickWhileRecording(recording?.state === 'recording');
-    if (!recording) return;
+    if (!recording) {
+      loggedError = undefined;
+      return;
+    }
+    logReport(recording, before, sinceBefore);
     if (recording.state === 'recording') {
       awaitingStart = false;
       cancelStartCheck();
@@ -311,6 +369,7 @@ function atemTarget(switcher: SwitcherClient, clock: Pick<Clock, 'now' | 'every'
   // a Start's pending check and any Start still on its way, so the next connect takes the switcher's
   // own report as it is, as it takes the input on program.
   const forgetRecording = () => {
+    loggedError = undefined;
     lastState = null;
     recordingSince = null;
     tickWhileRecording(false);
@@ -451,6 +510,7 @@ function atemTarget(switcher: SwitcherClient, clock: Pick<Clock, 'now' | 'every'
           retry = null;
           connectionProblem(report, null);
         } else {
+          if (lastState === 'recording') console.error(`Setlist server: lost the ATEM while it was recording ${named()}, ${running(recordingSince)} in. The switcher keeps its own recording running.`);
           forgetRecording();
           // The recording's problem goes with the connection, before the row reads offline; a
           // connect's own problem, reported after this, still shows.
@@ -587,11 +647,16 @@ function recordingName(day: Date): string {
 function indicatorOf(state: SwitcherRecording['state'], since: number | null, now: number): string | null {
   if (state === 'stopping') return 'Stopping recording';
   if (state !== 'recording' || since === null) return null;
-  const total = Math.max(0, Math.floor((now - since) / 1000));
+  return `Recording ${clockTime(now - since)}`;
+}
+
+// A time in milliseconds as a clock reads it, in whole seconds: "12:34", or "1:02:03" from an hour.
+function clockTime(ms: number): string {
+  const total = Math.max(0, Math.floor(ms / 1000));
   const hours = Math.floor(total / 3600);
   const minutes = Math.floor((total % 3600) / 60);
   const seconds = String(total % 60).padStart(2, '0');
-  return hours > 0 ? `Recording ${hours}:${String(minutes).padStart(2, '0')}:${seconds}` : `Recording ${minutes}:${seconds}`;
+  return hours > 0 ? `${hours}:${String(minutes).padStart(2, '0')}:${seconds}` : `${minutes}:${seconds}`;
 }
 
 // Whether the switcher has no disk: it says so, or it lists none and names no fault of a disk it
