@@ -2019,6 +2019,29 @@ describe("the ATEM's recording in the server's log", () => {
       ['out', 'Setlist server: the ATEM is recording "Service" as it connects, 1:35 in, 3 h 0 min left on the disk.'],
     ]);
   });
+
+  // A report still on its way from the library's socket process while the server stops, and the
+  // disconnect that follows it (setlist-controller#309, attack pass 1).
+  it('logs nothing for a report or a drop that comes while the server stops, and logs no minute line after', async () => {
+    const log = recordingLog();
+    const clock = manualClock();
+    const switcher = proIso({ name: 'Service', state: 'recording' });
+    await atemRig(switcher, { armed: false, clock });
+    clock.advance(30 * 1000);
+    const close = switcher.close.bind(switcher);
+    switcher.close = async () => {
+      switcher.setRecording({ ...PRO_ISO_RECORDING, name: 'Service', state: 'recording', ...timeLeft(3 * 3600 - 30) });
+      switcher.goOffline();
+      return close();
+    };
+    const before = log.length;
+
+    await rig!.close();
+    rig = undefined;
+    clock.advance(3 * MINUTE_MS);
+
+    expect(log.slice(before)).toEqual([]);
+  });
 });
 
 describe("the ATEM's pre-service check of its recording", () => {

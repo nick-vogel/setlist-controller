@@ -503,7 +503,10 @@ function atemTarget(switcher: SwitcherClient, clock: Pick<Clock, 'now' | 'every'
     // The recording's line follows each report of it from the switcher, as the program's does.
     async start(report) {
       reporter = report;
+      // A report or a drop that comes once stop() has run is from a switcher client on its way down:
+      // it changes nothing, logs nothing and starts no timer (setlist-controller#309).
       switcher.onConnection((connected) => {
+        if (stopped) return;
         sent = [];
         if (connected) {
           retry?.();
@@ -529,6 +532,7 @@ function atemTarget(switcher: SwitcherClient, clock: Pick<Clock, 'now' | 'every'
         }
       });
       switcher.onRecording(() => {
+        if (stopped) return;
         takeRecordingReport();
         show();
         recheckOnChange(report);
