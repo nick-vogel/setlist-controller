@@ -1871,6 +1871,179 @@ describe("the ATEM's recording", () => {
   });
 });
 
+// The server's log of the recording (setlist-controller#309): on the first service with the Pro
+// ISO, on 2026-12-20, the switcher warned of dropped frames and then stopped recording on its own,
+// and nothing on the playback Mac recorded when.
+describe("the ATEM's recording in the server's log", () => {
+  const proIso = (change: Partial<SwitcherRecording> = {}) => fakeSwitcher({ recording: { ...PRO_ISO_RECORDING, ...change } });
+  const shows = (line: string) => (snapshot: ProducerSnapshot) => rowOf(snapshot, 'atem')?.state.includes(line) ?? false;
+  const MINUTE_MS = 60_000;
+
+  // Every line the server writes about the ATEM's recording, in order, each with the stream it went
+  // to: out for the log, error for the error log.
+  function recordingLog() {
+    const lines: [stream: 'out' | 'error', line: string][] = [];
+    const keep = (stream: 'out' | 'error') => (line: unknown) => {
+      if (typeof line === 'string' && /^Setlist server: .*ATEM.*record/i.test(line)) lines.push([stream, line]);
+    };
+    vi.spyOn(console, 'log').mockImplementation(keep('out'));
+    vi.spyOn(console, 'error').mockImplementation(keep('error'));
+    return lines;
+  }
+
+  it('logs a Start pressed in the controller and a stop at the switcher, with the recording\'s name and how long it ran, and nothing for an idle switcher\'s reports', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(2026, 11, 20, 9, 45));
+    const log = recordingLog();
+    const clock = manualClock();
+    const switcher = proIso();
+    const { next, press, settled } = await atemRig(switcher, { armed: false, clock });
+
+    // The disk's time, reported again while idle.
+    switcher.setRecording({ ...PRO_ISO_RECORDING, ...timeLeft(3 * 3600 - 60) });
+    switcher.setRecording({ ...PRO_ISO_RECORDING, ...timeLeft(3 * 3600 - 120) });
+    await settled();
+    expect(log).toEqual([]);
+
+    const recording = next(shows('Recording, 2 h 58 min left on the disk'));
+    await press({ kind: 'run-button', target: 'atem', button: 'start-recording' });
+    await recording;
+    clock.advance(65 * 1000);
+    const stopped = next(shows('Not recording, 2 h 57 min left on the disk'));
+    switcher.setRecording({ ...switcher.recording()!, state: 'idle', ...timeLeft(3 * 3600 - 180) });
+    await stopped;
+
+    expect(log).toEqual([
+      ['out', 'Setlist server: the ATEM started recording "2026-12-20 Service", 2 h 58 min left on the disk.'],
+      ['out', 'Setlist server: the ATEM is recording "2026-12-20 Service", 1:00 in, 2 h 58 min left on the disk.'],
+      ['out', 'Setlist server: the ATEM stopped recording "2026-12-20 Service" after 1:05.'],
+    ]);
+  });
+
+  it('logs a recording started at the switcher by the name the switcher gives it', async () => {
+    const log = recordingLog();
+    const switcher = proIso({ name: 'Rehearsal' });
+    const { next } = await atemRig(switcher, { armed: false });
+
+    const recording = next(shows('Recording, 3 h 0 min left on the disk'));
+    switcher.setRecording({ ...PRO_ISO_RECORDING, name: 'Rehearsal', state: 'recording' });
+    await recording;
+
+    expect(log).toEqual([['out', 'Setlist server: the ATEM started recording "Rehearsal", 3 h 0 min left on the disk.']]);
+  });
+
+  it('logs a line each minute while the switcher records, with the time left on the disk, and none once it stops', async () => {
+    const log = recordingLog();
+    const clock = manualClock();
+    const switcher = proIso({ name: 'Service' });
+    const { next, settled } = await atemRig(switcher, { armed: false, clock });
+
+    const recording = next(shows('Recording, 3 h 0 min left on the disk'));
+    switcher.setRecording({ ...PRO_ISO_RECORDING, name: 'Service', state: 'recording' });
+    await recording;
+    clock.advance(MINUTE_MS);
+    switcher.setRecording({ ...PRO_ISO_RECORDING, name: 'Service', state: 'recording', ...timeLeft(3 * 3600 - 75) });
+    clock.advance(MINUTE_MS);
+    const stopped = next(shows('Not recording, 2 h 58 min left on the disk'));
+    switcher.setRecording({ ...PRO_ISO_RECORDING, name: 'Service', ...timeLeft(3 * 3600 - 75) });
+    await stopped;
+    clock.advance(3 * MINUTE_MS);
+    await settled();
+
+    expect(log.map(([, line]) => line)).toEqual([
+      'Setlist server: the ATEM started recording "Service", 3 h 0 min left on the disk.',
+      'Setlist server: the ATEM is recording "Service", 1:00 in, 3 h 0 min left on the disk.',
+      'Setlist server: the ATEM is recording "Service", 2:00 in, 2 h 58 min left on the disk.',
+      'Setlist server: the ATEM stopped recording "Service" after 2:00.',
+    ]);
+  });
+
+  it('logs an error the switcher reports to the error log once, however often it reports it, and logs when it clears', async () => {
+    const log = recordingLog();
+    const clock = manualClock();
+    const switcher = proIso({ name: 'Service', state: 'recording' });
+    const { next, settled } = await atemRig(switcher, { armed: false, clock });
+
+    clock.advance(20 * 1000);
+    const dropping = next((snapshot) => rowOf(snapshot, 'atem')?.problems.includes('The ATEM is dropping frames while it records.') ?? false);
+    switcher.setRecording({ ...PRO_ISO_RECORDING, name: 'Service', state: 'recording', error: 'dropping-frames' });
+    await dropping;
+    switcher.setRecording({ ...PRO_ISO_RECORDING, name: 'Service', state: 'recording', error: 'dropping-frames', ...timeLeft(3 * 3600 - 30) });
+    const cleared = next((snapshot) => rowOf(snapshot, 'atem')?.problems.length === 0);
+    switcher.setRecording({ ...PRO_ISO_RECORDING, name: 'Service', state: 'recording', ...timeLeft(3 * 3600 - 30) });
+    await cleared;
+    await settled();
+
+    expect(log.slice(1)).toEqual([
+      ['error', 'Setlist server: the ATEM reports dropping frames while recording "Service", 0:20 in.'],
+      ['out', 'Setlist server: the ATEM no longer reports a recording error (dropping frames).'],
+    ]);
+  });
+
+  it('logs an error that stops the recording, and the stop', async () => {
+    const log = recordingLog();
+    const switcher = proIso({ name: 'Service', state: 'recording' });
+    const { next } = await atemRig(switcher, { armed: false });
+
+    const full = next(shows('Not recording, 0 min left on the disk'));
+    switcher.setRecording({ ...PRO_ISO_RECORDING, name: 'Service', error: 'disk-full', ...timeLeft(0) });
+    await full;
+
+    expect(log.slice(1)).toEqual([
+      ['out', 'Setlist server: the ATEM stopped recording "Service" after 0:00.'],
+      ['error', 'Setlist server: the ATEM reports a full disk while not recording.'],
+    ]);
+  });
+
+  it('logs a drop of the connection while the switcher records, and the recording it finds running when it is back', async () => {
+    const log = recordingLog();
+    const clock = manualClock();
+    const switcher = proIso({ name: 'Service' });
+    const { next, sees } = await atemRig(switcher, { armed: false, clock });
+
+    const recording = next(shows('Recording, 3 h 0 min left on the disk'));
+    switcher.setRecording({ ...PRO_ISO_RECORDING, name: 'Service', state: 'recording' });
+    await recording;
+    clock.advance(30 * 1000);
+    const offline = sees('offline');
+    switcher.goOffline();
+    await offline;
+    // The switcher records on while the controller cannot see it, and says how long at the connect.
+    switcher.setRecording({ ...PRO_ISO_RECORDING, name: 'Service', state: 'recording', elapsed: 95 });
+    const back = next((snapshot) => rowOf(snapshot, 'atem')?.connection === 'online' && shows('Recording, 3 h 0 min left on the disk')(snapshot));
+    switcher.goOnline();
+    await back;
+
+    expect(log.slice(1)).toEqual([
+      ['error', 'Setlist server: lost the ATEM while it was recording "Service", 0:30 in. The switcher keeps its own recording running.'],
+      ['out', 'Setlist server: the ATEM is recording "Service" as it connects, 1:35 in, 3 h 0 min left on the disk.'],
+    ]);
+  });
+
+  // A report still on its way from the library's socket process while the server stops, and the
+  // disconnect that follows it (setlist-controller#309, attack pass 1).
+  it('logs nothing for a report or a drop that comes while the server stops, and logs no minute line after', async () => {
+    const log = recordingLog();
+    const clock = manualClock();
+    const switcher = proIso({ name: 'Service', state: 'recording' });
+    await atemRig(switcher, { armed: false, clock });
+    clock.advance(30 * 1000);
+    const close = switcher.close.bind(switcher);
+    switcher.close = async () => {
+      switcher.setRecording({ ...PRO_ISO_RECORDING, name: 'Service', state: 'recording', ...timeLeft(3 * 3600 - 30) });
+      switcher.goOffline();
+      return close();
+    };
+    const before = log.length;
+
+    await rig!.close();
+    rig = undefined;
+    clock.advance(3 * MINUTE_MS);
+
+    expect(log.slice(before)).toEqual([]);
+  });
+});
+
 describe("the ATEM's pre-service check of its recording", () => {
   const ISO_OFF = 'ISO recording is off, so the ATEM records the program alone. Turn it on in ATEM Software Control.';
   const MODEL = 'Model: ATEM Mini Pro ISO, firmware 9.6.';

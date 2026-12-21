@@ -608,7 +608,7 @@ describe("the switcher client's recording", () => {
         new Commands.RecordingISOCommand(true),
         new Commands.InitCompleteCommand(),
       );
-      expect(client.recording()).toEqual({ state: 'idle', error: null, timeLeft: 10800, iso: true, elapsed: 3725, disks: [{ name: 'Disk 1', status: 'active', timeLeft: 10800, working: true }] });
+      expect(client.recording()).toEqual({ state: 'idle', error: null, name: 'Service', timeLeft: 10800, iso: true, elapsed: 3725, disks: [{ name: 'Disk 1', status: 'active', timeLeft: 10800, working: true }] });
       const before = changes;
 
       packet(status(RecordingStatus.Recording, RecordingError.None, 10790));
@@ -637,13 +637,13 @@ describe("the switcher client's recording", () => {
     expect(client.recording()).toBeNull();
   });
 
-  it('reads a recording with no status, ISO setting, running time or disk yet as idle, with no error and no time', () => {
+  it('reads a recording with no status, ISO setting, running time or disk yet as idle, with no error and no time, under the name its settings carry', () => {
     const { stub, atem } = stubAtem();
     const client = atemSwitcher(() => atem, unhooked);
 
     stub.connected((state) => (state.recording = recordingState()));
 
-    expect(client.recording()).toEqual({ state: 'idle', error: null, timeLeft: null, iso: null, elapsed: null, disks: [] });
+    expect(client.recording()).toEqual({ state: 'idle', error: null, name: 'Service', timeLeft: null, iso: null, elapsed: null, disks: [] });
   });
 
   it.each([
