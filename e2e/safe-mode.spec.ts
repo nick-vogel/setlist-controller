@@ -1,6 +1,6 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import type { CuePoint } from '../src/fake-live/fake-live.ts';
-import { loaded } from '../test/harness.ts';
+import { loaded, type Client } from '../test/harness.ts';
 import { startE2eRig, type E2eRig } from './rig.ts';
 
 const SET: CuePoint[] = [
@@ -14,6 +14,7 @@ const SET: CuePoint[] = [
 
 const JUMP = '/live/song/cue_point/jump';
 const STOP = '/live/song/stop_playing';
+const PLAY_ADDRESSES = ['/live/song/continue_playing', '/live/song/start_playing'];
 const SONG_1_VERSE_CUE = 1;
 const SONG_2_CHORUS_CUE = 4;
 
@@ -231,4 +232,113 @@ test('Timeline Pause empties its hold bar when Safe Mode turns off mid-press and
     await leaderContext.close();
     await producerContext.close();
   }
+});
+
+async function openPlayingTimeline(page: Page): Promise<Client> {
+  e2e = await startE2eRig({ playing: true, position: 4 }, SET);
+  const watcher = await e2e.rig.connectViewer();
+  await watcher.snapshot((s) => loaded(s) && s.playing);
+  await page.goto(e2e.leaderUrl);
+  await page.getByRole('group', { name: 'Leader view' }).getByRole('button', { name: 'Timeline' }).click();
+  await expect(page.locator('button.timeline-pause.hold-required')).toBeVisible();
+  return watcher;
+}
+
+function receivedPlays(): string[] {
+  return PLAY_ADDRESSES.flatMap((address) => e2e!.rig.received(address).map((message) => message.address));
+}
+
+async function waitForPlayUnderHold(page: Page, watcher: Client) {
+  await watcher.snapshot((s) => !s.playing);
+  await expect(page.locator('button.timeline-play')).toBeEnabled();
+  await page.waitForTimeout(200);
+}
+
+async function expectStillStoppedAfterRelease(page: Page, watcher: Client) {
+  await page.waitForTimeout(400);
+  expect(e2e?.rig.received(STOP)).toHaveLength(1);
+  expect(receivedPlays()).toEqual([]);
+  expect(watcher.received.at(-1)?.playing).toBe(false);
+  await expect(page.locator('button.timeline-play')).toBeEnabled();
+}
+
+test('releasing a mouse hold near the edge of Timeline Pause keeps Live stopped, and a new click on Play resumes it', async ({ page }) => {
+  const watcher = await openPlayingTimeline(page);
+  const pause = page.locator('button.timeline-pause.hold-required');
+  const box = (await pause.boundingBox())!;
+
+  await page.mouse.move(box.x + 8, box.y + box.height / 2);
+  await page.mouse.down();
+  await waitForPlayUnderHold(page, watcher);
+  await page.mouse.up();
+  await expectStillStoppedAfterRelease(page, watcher);
+
+  const from = watcher.received.length;
+  await page.locator('button.timeline-play').click();
+  await expect.poll(() => receivedPlays().length).toBe(1);
+  await watcher.snapshot((s) => s.playing && watcher.received.indexOf(s) >= from);
+});
+
+for (const key of ['Enter', 'Space'] as const) {
+  test(`releasing a held ${key} on Timeline Pause keeps Live stopped, and a new ${key} press on Play resumes it`, async ({ page }) => {
+    const watcher = await openPlayingTimeline(page);
+    await page.locator('button.timeline-pause.hold-required').focus();
+
+    const until = Date.now() + 1500;
+    while (Date.now() < until) {
+      await page.keyboard.down(key);
+      await page.waitForTimeout(80);
+    }
+    await page.keyboard.up(key);
+    await watcher.snapshot((s) => !s.playing);
+    await expectStillStoppedAfterRelease(page, watcher);
+
+    const from = watcher.received.length;
+    await expect(page.locator('button.timeline-play')).toBeFocused();
+    await page.keyboard.press(key);
+    await expect.poll(() => receivedPlays().length).toBe(1);
+    await watcher.snapshot((s) => s.playing && watcher.received.indexOf(s) >= from);
+  });
+}
+
+test('releasing a completed Pause hold outside the button leaves Play ready for a new click', async ({ page }) => {
+  const watcher = await openPlayingTimeline(page);
+  const pause = page.locator('button.timeline-pause.hold-required');
+  const box = (await pause.boundingBox())!;
+
+  await page.mouse.move(box.x + 8, box.y + box.height / 2);
+  await page.mouse.down();
+  await waitForPlayUnderHold(page, watcher);
+  await page.mouse.move(1, 1);
+  await page.mouse.up();
+  await expectStillStoppedAfterRelease(page, watcher);
+
+  const from = watcher.received.length;
+  await page.locator('button.timeline-play').click();
+  await expect.poll(() => receivedPlays().length).toBe(1);
+  await watcher.snapshot((s) => s.playing && watcher.received.indexOf(s) >= from);
+});
+
+test('releasing a held touch on Timeline Pause keeps Live stopped, and a new touch on Play resumes it (Chromium)', async ({ page, browserName }) => {
+  test.skip(browserName !== 'chromium', 'Playwright can hold a touch only through the Chromium protocol');
+  const watcher = await openPlayingTimeline(page);
+  const box = (await page.locator('button.timeline-pause.hold-required').boundingBox())!;
+  const session = await page.context().newCDPSession(page);
+
+  await session.send('Input.dispatchTouchEvent', {
+    type: 'touchStart',
+    touchPoints: [{ x: box.x + 8, y: box.y + box.height / 2 }],
+  });
+  await waitForPlayUnderHold(page, watcher);
+  await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await expectStillStoppedAfterRelease(page, watcher);
+
+  const from = watcher.received.length;
+  await session.send('Input.dispatchTouchEvent', {
+    type: 'touchStart',
+    touchPoints: [{ x: box.x + 8, y: box.y + box.height / 2 }],
+  });
+  await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await expect.poll(() => receivedPlays().length).toBe(1);
+  await watcher.snapshot((s) => s.playing && watcher.received.indexOf(s) >= from);
 });
