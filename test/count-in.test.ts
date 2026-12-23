@@ -359,6 +359,7 @@ describe("the landing wait's tick in a stall that runs an earlier tick first", (
         fadeIn: noop,
         countOff: noop,
         fireCue: noop,
+        requestClipNames: noop,
         muteGuide: noop,
       },
       clock,

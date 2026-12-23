@@ -22,7 +22,7 @@ import {
 import type { Clock } from './clock.ts';
 import type { LiveEvent } from './live-bridge.ts';
 import { parseSet } from './set-parser.ts';
-import { cueSlots, CUES_TRACK, GUIDE_TRACK, speaksCue, type CueSlots } from '../shared/spoken-cues.ts';
+import { checkCueClips, cueClipName, CUES_TRACK, GUIDE_TRACK, speaksCue, type CueClipCheck } from '../shared/spoken-cues.ts';
 import { plannedNext } from '../shared/planned-order.ts';
 
 // The core of the server: Live's events and the leader's commands in, one playback state out, and the
@@ -71,16 +71,24 @@ export type PlaybackController = {
   // snapshot, whose loop keeps to Live's word, as the pages do.
   loop(): Loop | null;
   // The CUES track's index in Live's track list, the first track named CUES, which holds the spoken
-  // cues; 'missing' when Live's set has none, and 'unknown' until Live has named its tracks since the
-  // set was read. Kept out of PlaybackState; the server puts it on the snapshot for the setup screen.
+  // cues; 'missing' when Live's set has none, and 'unknown' until Live has named its tracks and the
+  // CUES track's clips since the set was read, or the read of the clips has failed. Kept out of
+  // PlaybackState; the server puts it on the snapshot for the setup screen.
   cuesTrack(): CuesTrack;
+  // How the clips on the CUES track match the set's locators (checkCueClips), 'failed' when Live never
+  // answered the read of their names for this set, and null while the CUES track is not known or the
+  // set has none. Kept out of PlaybackState; the server puts it on the snapshot for the setup screen.
+  cueClips(): CueClips;
   // The section the song plays after the one at that index, by its skip and jump flags and the
   // planned jumps already made in this play of the song (plannedNext): an index into its sections, or
   // 'end' for its End. Undefined for a song or section not in the set.
   following(song: number, index: number): number | 'end' | undefined;
+  close(): void;
 };
 
 export type CuesTrack = number | 'missing' | 'unknown';
+
+export type CueClips = CueClipCheck | 'failed' | null;
 
 export type ControllerOutput = {
   onChange(snapshot: PlaybackState): void;
@@ -116,6 +124,9 @@ export type ControllerOutput = {
   // Fires the clip in that Session slot of that track: a spoken cue on the CUES track. Live starts it
   // on the next bar line.
   fireCue(track: number, slot: number): void;
+  // Asks Live for the names of the clips on that track, the CUES track, which come back as a
+  // clip-names event.
+  requestClipNames(track: number): void;
   // Mutes or unmutes the GUIDE track, at that index in Live's track list. Live sends no reply. Only
   // GUIDE's index is ever passed, so the click and the CUES track are never muted.
   muteGuide(track: number, muted: boolean): void;
@@ -139,6 +150,10 @@ export const LOST_WHILE_STOPPED_MS = 1000;
 // that Live has not reported this long after was lost on its way to Live.
 export const LOOP_REPORT_MS = 1000;
 
+// Live answers a read of a track's clip names on AbletonOSC's next tick, so a read with no answer
+// this long after was lost, or asked for a track Live does not have.
+export const CUE_CLIPS_READ_MS = 1000;
+
 // Live reports a move of the playhead, its tempo and the two parts of its signature as separate
 // reports, all within a millisecond (setlist-controller#284), so a song's meter waits this long after
 // the last of them for the rest, unless another report of Live's comes first.
@@ -147,9 +162,10 @@ export const METER_SETTLE_MS = 50;
 // The clock times a jump tapped while stopped, which no report of the playhead may ever clear, and a
 // loop asked for, which no report of the loop may ever answer.
 export function startPlaybackController(
-  { onChange, jump, continuePlaying, startPlaying, stopPlaying, setSongTime, loopOn: sendLoopOn, loopOff: sendLoopOff, setMetronome, requestCuePoints, renameCuePoint, fadeOut, fadeIn, countOff, fireCue, muteGuide }: ControllerOutput,
+  { onChange, jump, continuePlaying, startPlaying, stopPlaying, setSongTime, loopOn: sendLoopOn, loopOff: sendLoopOff, setMetronome, requestCuePoints, renameCuePoint, fadeOut, fadeIn, countOff, fireCue, requestClipNames, muteGuide }: ControllerOutput,
   clock: Clock,
 ): PlaybackController {
+  let closed = false;
   let live: PlaybackState['live'] = 'not-connected';
   let set: SetList | null = null;
   let playing = false;
@@ -265,10 +281,23 @@ export function startPlaybackController(
     landingWait?.();
     landingWait = null;
   };
-  // The CUES track (cuesTrack on PlaybackController), and the slot of each song's spoken cues, which
-  // the set builder lays out by the same rule (cueSlots), for the set as read.
+  // The CUES track (cuesTrack on PlaybackController), known only once the names of its clips have been
+  // read with it, or their read has failed, so no call fires from a track whose clips are not known.
   let cuesTrack: CuesTrack = 'unknown';
-  let slots: CueSlots = cueSlots([]);
+  // The names of the CUES track's clips, by slot, as Live last gave them for the set held: each spoken
+  // cue's clip is found by its name (cueClipName), never by where the locators would put it, so a
+  // locator added, renamed or deleted in Live after the build never moves a call onto another section.
+  // 'failed' when Live never answered the first read for the set, and null while not known. A read
+  // Live never answers for a set whose names are known keeps them, since the clips change only with a
+  // build or an edit, which Live opens as a new set.
+  let clipNames: (string | null)[] | 'failed' | null = null;
+  // The read of the CUES track's clip names that Live has not answered: the track asked for, and the
+  // function that stops its timer (CUE_CLIPS_READ_MS).
+  let clipRead: { track: number; stop: () => void } | null = null;
+  const cancelClipRead = () => {
+    clipRead?.stop();
+    clipRead = null;
+  };
   // A jump to a section that is not the next one in the song file, held while its spoken cue plays:
   // the jump waits in waitingJump, and barLine stays null until it goes. `at` is the bar line the wait
   // waits for, and wraps whether Live's loop wraps there, which puts the playhead back at the loop's
@@ -960,11 +989,22 @@ export function startPlaybackController(
   };
 
   // The slot of the section's spoken cue, when it gets one: Live has a CUES track, the section speaks
-  // one (speaksCue), and the set builder gave its name a slot in its song. Undefined otherwise.
+  // one (speaksCue), and a clip on the CUES track carries its name (cueClipName). Undefined otherwise,
+  // as for a section whose locator was added or renamed in Live after the build, and while the clips'
+  // names are not known. Read from the names held, so a tap never waits on Live.
   const cueSlotOf = (address: SectionAddress) => {
     const section = sectionAt(set, address);
-    if (typeof cuesTrack !== 'number' || !section || !speaksCue(section.name)) return undefined;
-    return slots.slotFor(address.song, section.name);
+    if (typeof cuesTrack !== 'number' || !Array.isArray(clipNames) || !section || !speaksCue(section.name)) return undefined;
+    const slot = clipNames.indexOf(cueClipName(address.song, section.name));
+    return slot === -1 ? undefined : slot;
+  };
+
+  // Whether the section at that address speaks a spoken cue that the CUES track has no clip for, so no
+  // call takes the guide's place there. False for a song's End and for a section that speaks none,
+  // which keep today's mute.
+  const callMissing = (address: JumpTarget | null | undefined) => {
+    const section = address ? sectionAt(set, address) : undefined;
+    return !!address && !!section && speaksCue(section.name) && !(Array.isArray(clipNames) && clipNames.includes(cueClipName(address.song, section.name)));
   };
 
   // Whether Live's loop, as the controller's decisions see it, wraps on that bar line: on, and braced
@@ -1090,22 +1130,42 @@ export function startPlaybackController(
   };
   // The mute window: the guide is muted while Live plays, with both a CUES track and a GUIDE track
   // found, and either a jump that leaves the file order waits or a loop plays. A set with no CUES
-  // track has no spoken cue to fill the gap, so its guide never mutes.
+  // track has no spoken cue to fill the gap, so its guide never mutes, and neither does a jump to or a
+  // loop of a section whose call has no clip on the CUES track (callMissing).
   const guideMuted = () => {
     if (live !== 'connected' || !playing || typeof cuesTrack !== 'number' || typeof guideTrack !== 'number') return false;
     // A held count-in whose jump has not gone to Live never leaves it, since playback carries it onto
     // its target in file order.
-    const jumpLeaves = waitingJump !== null && waitingLeaves && !(countIn && !countIn.sent);
-    return jumpLeaves || inLoop();
+    const jumpLeaves = waitingJump !== null && waitingLeaves && !(countIn && !countIn.sent) && !callMissing(waitingJump);
+    return jumpLeaves || (inLoop() && !callMissing(intended()?.section));
   };
   // Sends the wanted mute to GUIDE when it differs from the one last sent. Runs after every report of
-  // Live's and every command, whichever way either returns.
+  // Live's and every command, whichever way either returns. While the first read of the CUES track's
+  // clip names for the set waits, it waits too, so the mute it sends is judged with the calls known.
   const syncGuide = () => {
-    if (typeof guideTrack !== 'number') return;
+    if (typeof guideTrack !== 'number' || (cuesTrack === 'unknown' && clipRead)) return;
     const wanted = guideMuted();
     if (wanted === guideSent) return;
     guideSent = wanted;
     muteGuide(guideTrack, wanted);
+  };
+
+  // Asks Live for the names of the CUES track's clips, found at that index. A read Live never answers
+  // within CUE_CLIPS_READ_MS leaves the names held for the set as they are; with none held, the CUES
+  // track is known with no names, so no call plays and the guide is never muted for one, until a read
+  // of the set, the poll's while Live is stopped, asks again.
+  const readClipNames = (track: number) => {
+    cancelClipRead();
+    const stop = clock.every(CUE_CLIPS_READ_MS, () => {
+      cancelClipRead();
+      if (cuesTrack !== 'unknown') return;
+      cuesTrack = track;
+      clipNames = 'failed';
+      onChange(snapshot());
+      syncGuide();
+    });
+    clipRead = { track, stop };
+    requestClipNames(track);
   };
 
   // A report of the playhead and a planned loop, a section whose locator carries a loop flag. A report
@@ -1253,6 +1313,7 @@ export function startPlaybackController(
             forgetStop();
             forgetStart();
             clearJump();
+            cancelClipRead();
             parked = null;
             renameWaiting = false;
             askedSkip = null;
@@ -1281,14 +1342,15 @@ export function startPlaybackController(
           // bar, the song meters and the CUES track (setlist-controller#61).
           if (set && sameButSkips(set, read)) {
             set = read;
-            slots = cueSlots(set.songs);
             break;
           }
           set = read;
           endToggles = defaultEndToggles(set);
-          slots = cueSlots(set.songs);
-          // The track names Live sends after the set say which track holds its spoken cues.
+          // The track names Live sends after the set say which track holds its spoken cues, and the read
+          // of that track's clip names they start says which clip holds each call.
           cuesTrack = 'unknown';
+          clipNames = null;
+          cancelClipRead();
           forgetGuide();
           passCued = null;
           // The meters were read against the old set's songs. The song the playhead sits in takes
@@ -1393,9 +1455,29 @@ export function startPlaybackController(
           const guide = event.names.indexOf(GUIDE_TRACK);
           guideTrack = guide === -1 ? 'missing' : guide;
           const index = event.names.indexOf(CUES_TRACK);
-          const found: CuesTrack = index === -1 ? 'missing' : index;
-          if (found === cuesTrack) return unchanged();
-          cuesTrack = found;
+          if (index === -1) {
+            cancelClipRead();
+            if (cuesTrack === 'missing') return unchanged();
+            cuesTrack = 'missing';
+            clipNames = null;
+            break;
+          }
+          // Every read of the set reads the CUES track's clip names again, so a build or an edit that Live
+          // opens shows. A CUES track at another index holds the clips the names were read from no more.
+          readClipNames(index);
+          if (cuesTrack === index || cuesTrack === 'unknown') return unchanged();
+          cuesTrack = 'unknown';
+          clipNames = null;
+          break;
+        }
+        case 'clip-names': {
+          // An answer for a track other than the one asked for, or with none asked for the CUES track
+          // known, as for a read sent before a new set, says nothing of the CUES track's clips.
+          if (event.track !== (clipRead?.track ?? cuesTrack)) return unchanged();
+          cancelClipRead();
+          if (cuesTrack === event.track && JSON.stringify(clipNames) === JSON.stringify(event.names)) return unchanged();
+          cuesTrack = event.track;
+          clipNames = event.names;
           break;
         }
         // The fade's reads, which change nothing on any page.
@@ -1708,20 +1790,35 @@ export function startPlaybackController(
     meters: () => meters,
     loop: intended,
     cuesTrack: () => cuesTrack,
+    cueClips: () => {
+      if (typeof cuesTrack !== 'number' || !set) return null;
+      return clipNames === 'failed' ? 'failed' : checkCueClips(set.songs, clipNames ?? []);
+    },
     following(number, index) {
       const song = set?.songs.find((candidate) => candidate.number === number);
       if (!song?.sections[index]) return undefined;
       return plannedNext(song.sections, index, spentIn(number));
+    },
+    close() {
+      closed = true;
+      dropMeter();
+      forgetAskedLoop();
+      forgetStop();
+      forgetStart();
+      clearJump();
+      cancelClipRead();
     },
   };
   // The guide's mute follows every report of Live's and every command, whichever way either returns.
   return {
     ...controller,
     fromLive(event) {
+      if (closed) return;
       controller.fromLive(event);
       syncGuide();
     },
     command(command) {
+      if (closed) return;
       controller.command(command);
       syncGuide();
     },

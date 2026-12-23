@@ -1,6 +1,7 @@
 import { createSocket } from 'node:dgram';
 import * as abletonosc from '../shared/abletonosc.ts';
 import {
+  CLIP_NAMES,
   CUE_POINTS,
   LISTEN_REPLY_PREFIX,
   LISTENED_PROPERTIES,
@@ -45,7 +46,10 @@ export type LiveEvent =
   // address takes.
   | { kind: 'track-names'; names: string[] }
   // The answer to a track volume read: the mixer volume, 0 to 1.
-  | { kind: 'track-volume'; track: number; volume: number };
+  | { kind: 'track-volume'; track: number; volume: number }
+  // The answer to a read of a track's clip names: the name of the clip in each Session slot, in slot
+  // order, null for an empty slot.
+  | { kind: 'clip-names'; track: number; names: (string | null)[] };
 
 // A track in Live's list: its name, and whether it sits inside a group. A group track itself is not
 // grouped, unless it sits inside another group.
@@ -90,6 +94,8 @@ export type LiveBridge = {
   requestTrackData(): void;
   // Asks Live for every track's name, which comes back as a track-names event.
   requestTrackNames(): void;
+  // Asks Live for the names of a track's clips, which come back as a clip-names event.
+  requestClipNames(track: number): void;
   // Fires the clip in a Session slot. Live starts it on the next bar line while playing, and sends no
   // reply.
   fireClipSlot(track: number, slot: number): void;
@@ -195,6 +201,12 @@ export function startLiveBridge({ sendPort, receivePort, clock, onLiveEvent }: L
       onLiveEvent({ kind: 'track-names', names: message.args.map((name) => (typeof name === 'string' ? name : '')) });
       return;
     }
+    if (message.address === CLIP_NAMES) {
+      // A name of the wrong type keeps its slot, as an empty one, so the slots after it keep their indexes.
+      const [track, ...names] = message.args;
+      if (Number.isInteger(track)) onLiveEvent({ kind: 'clip-names', track: track as number, names: names.map((name) => (typeof name === 'string' ? name : null)) });
+      return;
+    }
     if (message.address === TRACK_VOLUME) {
       const [track, volume] = message.args;
       if (Number.isInteger(track) && typeof volume === 'number') onLiveEvent({ kind: 'track-volume', track: track as number, volume });
@@ -229,6 +241,7 @@ export function startLiveBridge({ sendPort, receivePort, clock, onLiveEvent }: L
         setMetronome: (on) => send(abletonosc.setMetronome(on)),
         requestTrackData: () => send(abletonosc.getTrackData()),
         requestTrackNames: () => send(abletonosc.getTrackNames()),
+        requestClipNames: (track) => send(abletonosc.getClipNames(track)),
         fireClipSlot: (track, slot) => send(abletonosc.fireClipSlot(track, slot)),
         requestTrackVolume: (track) => send(abletonosc.getTrackVolume(track)),
         setTrackVolume: (track, volume) => send(abletonosc.setTrackVolume(track, volume)),

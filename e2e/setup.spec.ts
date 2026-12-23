@@ -39,6 +39,18 @@ test('the setup screen warns, after the locators, when the set in Live has no CU
   ]);
 });
 
+test('the setup screen warns, after the locators, when the cue clips in Live do not match the locators', async ({ page }) => {
+  // A CUES track with song 1's clip alone, as a locator added in Live after the build leaves it.
+  e2e = await startE2eRig({ tracks: [{ name: 'CUES', grouped: false, volume: 1, clips: ['1 - Intro', null] }] }, BAD_SET);
+  await page.goto(e2e.setupUrl);
+
+  const warnings = page.locator('section[aria-labelledby="warnings"] ul.warnings li');
+  await expect(warnings).toHaveText([
+    ...BAD_SET_WARNINGS,
+    'The cue clips on the CUES track do not match the locators. No cue clip for 3 - Opening, so it plays no spoken cue. Run a build or an edit to make the spoken cues again.',
+  ]);
+});
+
 test("the setup screen lists each connection target's label and what it cannot match", async ({ page }) => {
   const target = fakeTarget({ name: 'propresenter', label: 'ProPresenter' });
   target.setUnmatched(['Verse']);

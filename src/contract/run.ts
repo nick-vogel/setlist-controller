@@ -2,6 +2,7 @@ import { createSocket, type Socket } from 'node:dgram';
 import { setTimeout as delay } from 'node:timers/promises';
 import * as abletonosc from '../shared/abletonosc.ts';
 import {
+  CLIP_NAMES,
   CLIP_SLOT_IS_PLAYING,
   COUNT_IN_LANDING_MS,
   CUE_POINTS,
@@ -450,6 +451,17 @@ async function trackVolumesStep(run: Session): Promise<void> {
   const names = run.reportsOn(TRACK_NAMES, namesAt)[0];
   current.observations['track names reply types'] = names?.types ?? UNOBSERVED;
   current.observations['track names'] = names ? names.args.map((name) => String(name)) : UNOBSERVED;
+  // The controller finds each spoken cue's clip by its name, in a read of the CUES track's clip names after the track
+  // names. Its reply holds one name per scene, and the test set's scene count is Live's own, so the reply types are
+  // recorded as the index's, the first slot's, then each other type the slots hold once: 'i s N' for the test set's
+  // one clip and its empty slots.
+  const clipsAt = run.now();
+  run.send(abletonosc.getClipNames(CUES_TRACK_INDEX));
+  await run.waitFor(() => run.reportsOn(CLIP_NAMES, clipsAt).length > 0, REPLY_TIMEOUT_MS);
+  const clips = run.reportsOn(CLIP_NAMES, clipsAt)[0];
+  current.observations['cue clip names reply types'] = clips ? [clips.types.slice(0, 1), clips.types.slice(1, 2), [...new Set(clips.types.slice(2))].join('')].join(' ').trim() : UNOBSERVED;
+  current.observations['cue clip names track'] = observedArg(clips?.args[0]);
+  current.observations['cue clip in the first slot'] = observedArg(clips?.args[1]);
   if (!isTestSetTracks(tracks)) {
     const listed = (lines: string[]) => (lines.length === 0 ? 'none' : lines.join(', '));
     run.record.warnings.push(
@@ -1019,10 +1031,10 @@ const sleep = (ms: number, signal?: AbortSignal) => delay(ms, undefined, { signa
 
 const round = (value: number) => Math.round(value * 1000) / 1000;
 
-// An OSC argument as an observation: a number rounded, a bool as 'true' or 'false', and a missing
+// An OSC argument as an observation: a number rounded, a bool as 'true' or 'false', nil as 'nil', and a missing
 // argument as unobserved.
 const observedArg = (value: OscArgument | undefined): Value =>
-  value === undefined ? UNOBSERVED : typeof value === 'number' ? round(value) : typeof value === 'boolean' ? String(value) : value;
+  value === undefined ? UNOBSERVED : value === null ? 'nil' : typeof value === 'number' ? round(value) : typeof value === 'boolean' ? String(value) : value;
 
 const msPerBeat = (tempo: number) => 60000 / tempo;
 
@@ -1045,6 +1057,6 @@ function formatArgs(args: OscArgument[]): string {
 
 function formatOutArgs(args: OscOutArgument[]): string {
   return args
-    .map((arg) => (typeof arg === 'object' ? `${arg.int} (int32)` : typeof arg === 'number' ? `${arg} (float32)` : JSON.stringify(arg)))
+    .map((arg) => (arg !== null && typeof arg === 'object' ? `${arg.int} (int32)` : typeof arg === 'number' ? `${arg} (float32)` : JSON.stringify(arg)))
     .join(' ');
 }

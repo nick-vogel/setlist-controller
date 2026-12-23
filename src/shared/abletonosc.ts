@@ -153,6 +153,14 @@ export const TRACK_NAMES = '/live/song/get/track_names';
 
 export const getTrackNames = (): OutMessage => ({ address: TRACK_NAMES, args: [] });
 
+// The names of the clips in a track's Session slots, the track as an int32 index. AbletonOSC answers on this address
+// with the track's index (an int), then one name per slot, in slot order, and nil for an empty slot, as python-osc
+// sends None (abletonosc/track.py, track_get_clip_names, and its tests/test_track.py). A track index out of range gets
+// no answer. The controller reads the CUES track's with the set, and finds each spoken cue's clip by its name.
+export const CLIP_NAMES = '/live/track/get/clips/name';
+
+export const getClipNames = (track: number): OutMessage => ({ address: CLIP_NAMES, args: [{ int: track }] });
+
 // Fires the clip in a Session slot, the track and the slot as int32 indexes (abletonosc/clip_slot.py).
 // Live starts it on the next bar line while playing, by its 1-bar global launch quantization, and
 // sends no reply.

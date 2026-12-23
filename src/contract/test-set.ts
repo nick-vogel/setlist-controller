@@ -32,14 +32,15 @@ export const TEST_SET: CuePoint[] = [
 
 // The tracks, in Live's order: a group track holding one track, then a track on its own, so the list
 // holds both values of the "is grouped" flag the fade reads, then the CUES track, on its own too,
-// whose first Session slot holds a one-bar clip, unlooped, which the clip step fires. The volumes are
+// whose first Session slot holds a one-bar clip, unlooped, named 1 - Chorus as a built set's cue clip
+// is, which the clip step fires, and whose other slots, one per scene of a new set, are empty. The volumes are
 // the fake Live's, each exact in float32, so a volume read and set back over OSC compares equal. The
 // check never compares them with real Live's, which sit wherever the faders are.
 export const TEST_SET_TRACKS: Track[] = [
   { name: 'Group', grouped: false, volume: 0.75 },
   { name: 'Grouped', grouped: true, volume: 0.5 },
   { name: 'Single', grouped: false, volume: 1 },
-  { name: 'CUES', grouped: false, volume: 1 },
+  { name: 'CUES', grouped: false, volume: 1, clips: ['1 - Chorus', null, null, null, null, null, null, null] },
 ];
 
 // The CUES track's index in TEST_SET_TRACKS, and the slot of its one clip.

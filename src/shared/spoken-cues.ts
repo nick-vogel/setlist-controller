@@ -1,7 +1,8 @@
 import { COUNT_OFF, isPad } from './count-in.ts';
 
-// The layout of the spoken cues, which the set builder and the controller both read so they never
-// disagree on which slot holds which call. A spoken cue is the one-bar call on the CUES track, such as
+// The layout and the names of the spoken cues: the set builder lays the clips out by cueSlots and names each by
+// cueClipName, and the controller finds each call by that name on the CUES track, so the two never disagree on which
+// clip holds which call. A spoken cue is the one-bar call on the CUES track, such as
 // "Chorus, 2, 3, 4"; a cue clip is the Session clip that holds it. These are not the connection
 // targets' cues (src/server/cues.ts).
 
@@ -21,9 +22,6 @@ export type CueSlot = { song: number; name: string; slot: number };
 export type CueSlots = {
   // Every slot, in slot order.
   list: CueSlot[];
-  // The slot of the call for that section name in that song. Undefined for a name the song does not
-  // speak, and for a song not in the set.
-  slotFor: (song: number, name: string) => number | undefined;
 };
 
 type SongNames = { number: number; sections: readonly { name: string }[] };
@@ -44,5 +42,22 @@ export function cueSlots(songs: readonly SongNames[]): CueSlots {
       list.push({ song: song.number, name: key, slot: list.length });
     }
   }
-  return { list, slotFor: (song, name) => bySong.get(song)?.get(name.trim()) };
+  return { list };
+}
+
+// The name of a spoken cue's clip on the CUES track, `<song number> - <section name>`, the name trimmed as cueSlots
+// reads it. The build names each clip and its file so, and the controller finds the clip to fire by it, so a locator
+// added, renamed or deleted in Live after the build never moves a call onto another section.
+export const cueClipName = (song: number, name: string) => `${song} - ${name.trim()}`;
+
+// How the clips on the CUES track match the set's locators: the cue clip names the locators call for with no clip of
+// that name (missing), and the cue clip names on the track that no locator calls for (unused), each in order. Only a
+// clip named as a cue clip is, `<number> - <anything>`, can be unused, so another clip on the track is no mismatch.
+export type CueClipCheck = { missing: string[]; unused: string[] };
+
+export function checkCueClips(songs: readonly SongNames[], clips: readonly (string | null)[]): CueClipCheck {
+  const wanted = cueSlots(songs).list.map(({ song, name }) => cueClipName(song, name));
+  const present = new Set(clips.filter((clip): clip is string => clip !== null));
+  const unused = [...present].filter((clip) => /^\d+ - /.test(clip) && !wanted.includes(clip));
+  return { missing: wanted.filter((name) => !present.has(name)), unused };
 }

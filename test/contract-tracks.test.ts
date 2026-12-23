@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { toReport } from '../src/contract/report.ts';
 import { INTERRUPTED } from '../src/contract/run.ts';
 import { TEST_SET_TRACKS } from '../src/contract/test-set.ts';
-import { FIRE, GET_MUTE, GET_VOLUME, SET_MUTE, SET_VOLUME, START, START_VOLUMES, STOP, TRACK_DATA, TRACK_NAMES, closeLive, interruptedRun, live } from './contract-harness.ts';
+import { CLIP_NAMES, FIRE, GET_MUTE, GET_VOLUME, SET_MUTE, SET_VOLUME, START, START_VOLUMES, STOP, TRACK_DATA, TRACK_NAMES, closeLive, interruptedRun, live } from './contract-harness.ts';
 
 // The contract check against the in-process fake Live: the fade's volumes, the guide's mute, the track names and the
 // CUES track's clip.
@@ -51,6 +51,9 @@ describe('the contract check, the tracks', () => {
       ],
       'track names reply types': 'ssss',
       'track names': ['Group', 'Grouped', 'Single', 'CUES'],
+      'cue clip names reply types': 'i s N',
+      'cue clip names track': 3,
+      'cue clip in the first slot': '1 - Chorus',
       'volume reply types': 'if',
       'answers with its index': 'yes',
       'reads back the volume set': 'yes',
@@ -105,6 +108,15 @@ describe('the contract check, the tracks', () => {
     await running;
 
     expect(live?.received.filter((message) => message.address === TRACK_NAMES)).toEqual([{ address: TRACK_NAMES, args: [], types: '' }]);
+  }, 10_000);
+
+  it("reads the names of the CUES track's clips, by which the controller finds each spoken cue", async () => {
+    const { running, interrupt } = await interruptedRun();
+
+    interrupt();
+    await running;
+
+    expect(live?.received.filter((message) => message.address === CLIP_NAMES)).toEqual([{ address: CLIP_NAMES, args: [3], types: 'i' }]);
   }, 10_000);
 
   it('records that a fired clip starts on the next bar line, from the CUES track first slot', async () => {
