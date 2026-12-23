@@ -10,6 +10,7 @@ import { PROBE_INTERVAL_MS } from '../src/server/live-bridge.ts';
 import { manualMidiInput, type ManualMidiInput } from '../src/server/midi-input.ts';
 import type { ManualPowerSource } from '../src/server/power.ts';
 import { startServer, type Server } from '../src/server/server.ts';
+import { parseSet } from '../src/server/set-parser.ts';
 import type { TargetKinds } from '../src/server/connections-config.ts';
 import type { FlagDefinition } from '../src/server/flags.ts';
 import type { Target } from '../src/server/target.ts';
@@ -18,6 +19,7 @@ import { isReload } from '../src/shared/devices.ts';
 import { readMessageFrame, type BandMessage } from '../src/shared/messages.ts';
 import { SET_MANIFEST_FILE, type ManifestSong } from '../src/shared/set-manifest.ts';
 import { isHeartbeat } from '../src/shared/heartbeat.ts';
+import { cueClipName, cueSlots, CUES_TRACK } from '../src/shared/spoken-cues.ts';
 import type { OscMessage } from '../src/shared/osc.ts';
 import { leaderSocketPath, producerSocketPath, SETUP_CONNECTIONS_API, SETUP_DEVICES_API, SETUP_FLAGS_API, SETUP_PEDAL_API, SOCKET_PATHS } from '../src/shared/routes.ts';
 import type { Device } from '../src/shared/devices.ts';
@@ -117,8 +119,19 @@ export type Client<S extends Snapshot = Snapshot> = {
   close(): void;
 };
 
-// The fake Live's transport at startup, such as its tempo and time signature.
+// The fake Live's transport at startup, such as its tempo and time signature. A CUES track given no
+// clips holds the ones a build of the rig's locators lays out (builtCues), so a test reads a set as
+// built unless it gives the clips itself.
 export type LiveSetup = Omit<FakeLiveOptions, 'cuePoints' | 'host' | 'port' | 'replyPort' | 'clock'>;
+
+// The setup with a CUES track given no clips holding a clip per spoken cue of the locators, named and
+// in the slots a build gives them (cueSlots, cueClipName). A test's own expectations, such as the slot
+// a tap fires, stay written out, so they still catch a change to the build's layout.
+function builtCues(cuePoints: CuePoint[], setup: LiveSetup): LiveSetup {
+  if (!setup.tracks?.some((track) => track.name === CUES_TRACK && track.clips === undefined)) return setup;
+  const clips = cueSlots(parseSet(cuePoints).songs).list.map(({ song, name }) => cueClipName(song, name));
+  return { ...setup, tracks: setup.tracks.map((track) => (track.name === CUES_TRACK && track.clips === undefined ? { ...track, clips } : track)) };
+}
 
 export type RigOptions = {
   // False starts the server while Live is down, as when the app starts it before Live opens. Defaults to true.
@@ -157,7 +170,7 @@ export async function startRig(
   setup: LiveSetup = {},
   { liveRunning = true, pedalConfig, targets, connectionsConfig = NO_CONNECTIONS, targetKinds, flags, latenessLog, setManifest, hubClock, heartbeatMs, power }: RigOptions = {},
 ): Promise<Rig> {
-  let live = await startFakeLive({ cuePoints, ...setup });
+  let live = await startFakeLive({ cuePoints, ...builtCues(cuePoints, setup) });
   let running = true;
   const stopLive = async () => {
     if (!running) return;
@@ -227,7 +240,7 @@ export async function startRig(
     async startLive(changes = {}) {
       if (running) throw new Error('The fake Live is already running');
       await drain(live.port);
-      live = await startFakeLive({ cuePoints, ...setup, ...changes, port: live.port, replyPort: server.oscReceivePort });
+      live = await startFakeLive({ cuePoints, ...builtCues(cuePoints, { ...setup, ...changes }), port: live.port, replyPort: server.oscReceivePort });
       running = true;
     },
     connectViewer: () => open(SOCKET_PATHS.viewer),

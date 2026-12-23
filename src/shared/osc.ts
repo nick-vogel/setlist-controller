@@ -1,8 +1,10 @@
-// The part of OSC 1.0 that AbletonOSC uses: messages with int32, float32, string and boolean
-// arguments. A boolean is the type tag T or F with no data, as python-osc sends a Python bool.
+// The part of OSC 1.0 that AbletonOSC uses: messages with int32, float32, string, boolean and nil
+// arguments. A boolean is the type tag T or F with no data, as python-osc sends a Python bool, and
+// nil is the type tag N with no data, as python-osc sends a Python None, such as an empty clip slot's
+// name.
 // https://opensoundcontrol.stanford.edu/spec-1_0.html
 
-export type OscArgument = number | string | boolean;
+export type OscArgument = number | string | boolean | null;
 
 export type OscMessage = {
   address: string;
@@ -19,7 +21,9 @@ export function encode(address: string, args: OscOutArgument[] = []): Buffer {
   let tags = ',';
   const parts: Buffer[] = [];
   for (const arg of args) {
-    if (typeof arg === 'string') {
+    if (arg === null) {
+      tags += 'N';
+    } else if (typeof arg === 'string') {
       tags += 's';
       parts.push(oscString(arg));
     } else if (typeof arg === 'boolean') {
@@ -62,6 +66,8 @@ export function decode(packet: Buffer): OscMessage | null {
         offset = string.next;
       } else if (tag === 'T' || tag === 'F') {
         args.push(tag === 'T');
+      } else if (tag === 'N') {
+        args.push(null);
       } else {
         return null;
       }

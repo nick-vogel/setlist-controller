@@ -52,9 +52,10 @@ export type FakeLiveOptions = {
 export type Loop = { on: boolean; start: number; length: number };
 
 // A track as AbletonOSC reports it: its name, whether it sits inside a group, its mixer volume, 0 to
-// 1, and whether it is muted, false when not given. A group track itself is not grouped, unless it
-// sits inside another group.
-export type Track = { name: string; grouped: boolean; volume: number; mute?: boolean };
+// 1, whether it is muted, false when not given, and the names of the clips in its Session slots, in
+// slot order, null for an empty slot, none when not given. A group track itself is not grouped,
+// unless it sits inside another group.
+export type Track = { name: string; grouped: boolean; volume: number; mute?: boolean; clips?: (string | null)[] };
 
 export type FakeLive = {
   port: number;
@@ -85,6 +86,9 @@ export type FakeLive = {
   // Replaces the locators, as the operator does at the laptop. Sends nothing: AbletonOSC has no cue
   // point listener, so the server learns of it only when it reads them again.
   setCuePoints(cuePoints: CuePoint[]): void;
+  // Replaces the names of a track's Session clips, as a build or an edit of the set leaves them once
+  // Live opens it again. Sends nothing: the server learns of it only when it reads them again.
+  setClips(track: number, clips: (string | null)[]): void;
   // The locators as Live holds them now, a cue_point/set/name rename included.
   cuePoints(): CuePoint[];
   // Moves the playhead by the beats that many milliseconds hold at the current tempo, while playing.
@@ -177,7 +181,7 @@ export function startFakeLive({
   // The addresses whose next message is lost.
   const losing = new Set<string>();
   let cuePoints = [...initialCuePoints];
-  const tracks = initialTracks.map((track) => ({ ...track }));
+  const tracks = initialTracks.map((track) => ({ ...track, clips: [...(track.clips ?? [])] }));
   const transport: Transport = {
     position,
     playing,
@@ -430,6 +434,15 @@ export function startFakeLive({
     } else if (message.address === '/live/song/get/track_names') {
       // AbletonOSC answers on the same address with every track's name, in Live's order.
       reply(from, message.address, tracks.map((track) => track.name));
+    } else if (message.address === '/live/track/get/clips/name') {
+      // AbletonOSC answers on the same address with the track's index, as python-osc sends a Python
+      // int, then the name of the clip in each of its Session slots, in slot order, and nil, as
+      // python-osc sends None, for an empty slot (abletonosc/track.py, track_get_clip_names). It
+      // reads the index as int() does, so a float names a track too. A track that is not in the set
+      // gets no answer.
+      const [index] = message.args;
+      const track = typeof index === 'number' ? tracks[Math.trunc(index)] : undefined;
+      if (track) reply(from, message.address, [{ int: Math.trunc(index as number) }, ...track.clips]);
     } else if (message.address === '/live/clip_slot/fire') {
       // The track and the slot as python-osc decodes two ints. Sends no reply.
       const [track, slot] = message.args;
@@ -507,6 +520,10 @@ export function startFakeLive({
           cuePoints = [...update];
         },
         cuePoints: () => cuePoints.map((cuePoint) => ({ ...cuePoint })),
+        setClips: (track, clips) => {
+          const found = tracks[track];
+          if (found) found.clips = [...clips];
+        },
         setMetronome: (on) => change({ metronome: on }),
         metronome: () => transport.metronome,
         advance,

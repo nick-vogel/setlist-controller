@@ -27,6 +27,7 @@ export const TRACK_NAMES = '/live/song/get/track_names';
 export const GET_MUTE = '/live/track/get/mute';
 export const SET_MUTE = '/live/track/set/mute';
 export const FIRE = '/live/clip_slot/fire';
+export const CLIP_NAMES = '/live/track/get/clips/name';
 export const SET_TIME = '/live/song/set/current_song_time';
 export const SET_NAME = '/live/song/cue_point/set/name';
 

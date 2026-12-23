@@ -496,6 +496,32 @@ describe('the setup screen', () => {
     expect(setup({ ...SNAPSHOT, cuesTrack: null })).not.toContain('CUES');
   });
 
+  it('warns, as one more line, when the cue clips in Live do not match the locators, says what to run, and gives no such warning while they match', () => {
+    const items = (snapshot: Snapshot) => {
+      const list = /<ul class="warnings">(.*?)<\/ul>/.exec(renderToStaticMarkup(createElement(Setup, { snapshot, connected: true })))?.[1] ?? '';
+      return [...list.matchAll(/<li>([^<]*)<\/li>/g)].map(([, item]) => item);
+    };
+
+    expect(items({ ...SNAPSHOT, cuesTrack: 'found', cueClips: { missing: ['1 - Verse 2', '2 - Tag'], unused: ['1 - Bridge'] } })).toEqual([
+      'The cue clips on the CUES track do not match the locators. No cue clip for 1 - Verse 2 and 2 - Tag, so they play no spoken cue. No locator for the cue clip 1 - Bridge. Run a build or an edit to make the spoken cues again.',
+    ]);
+    expect(items({ ...SNAPSHOT, cuesTrack: 'found', cueClips: { missing: ['1 - Verse 2'], unused: [] } })).toEqual([
+      'The cue clips on the CUES track do not match the locators. No cue clip for 1 - Verse 2, so it plays no spoken cue. Run a build or an edit to make the spoken cues again.',
+    ]);
+    expect(items({ ...SNAPSHOT, cuesTrack: 'found', cueClips: { missing: [], unused: ['1 - Chorus', '2 - Bridge'] } })).toEqual([
+      'The cue clips on the CUES track do not match the locators. No locator for the cue clips 1 - Chorus and 2 - Bridge. Run a build or an edit to make the spoken cues again.',
+    ]);
+    expect(items({ ...SNAPSHOT, cuesTrack: 'found', cueClips: { missing: [], unused: [] } })).toEqual([]);
+    expect(setup({ ...SNAPSHOT, cuesTrack: 'found', cueClips: { missing: [], unused: [] } })).toContain('No warnings.');
+    expect(setup({ ...SNAPSHOT, cuesTrack: null, cueClips: null })).toContain('No warnings.');
+  });
+
+  it('warns when Live never sent the names of the cue clips', () => {
+    expect(setup({ ...SNAPSHOT, cuesTrack: 'found', cueClips: 'failed' })).toContain(
+      'Live did not send the names of the clips on the CUES track, so no spoken cue plays. The server asks again while Live is stopped.',
+    );
+  });
+
   it("shows Live's connection status as its own line", () => {
     expect(liveStatus(SNAPSHOT)).toBe('Live connected');
     expect(liveStatus({ ...SNAPSHOT, live: 'not-connected', now: null, position: null })).toBe('Live not connected');

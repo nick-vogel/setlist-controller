@@ -47,7 +47,7 @@ export function Setup({
           <section className="set-actions" aria-label="Set">
             <RefreshButton live={snapshot.live} playing={snapshot.playing} available={connected} send={refreshFromLaptop} />
           </section>
-          <Warnings set={snapshot.set} cuesTrack={snapshot.cuesTrack} />
+          <Warnings set={snapshot.set} cuesTrack={snapshot.cuesTrack} cueClips={snapshot.cueClips} />
         </>
       ) : (
         <p className="status">Connecting to the server.</p>
@@ -68,8 +68,30 @@ function refreshFromLaptop() {
 // The line the Warnings list adds, after the locators' own, while Live's set has no CUES track.
 const NO_CUES_TRACK = 'The set in Live has no CUES track, so no spoken cue plays. Build the set again from a template with a CUES track.';
 
-function Warnings({ set, cuesTrack }: { set: Snapshot['set']; cuesTrack: Snapshot['cuesTrack'] }) {
-  const warnings = [...(set?.warnings.map((warning) => warning.message) ?? []), ...(cuesTrack === 'missing' ? [NO_CUES_TRACK] : [])];
+// The line the Warnings list adds while Live never sent the names of the CUES track's clips.
+const CUE_CLIPS_UNREAD = 'Live did not send the names of the clips on the CUES track, so no spoken cue plays. The server asks again while Live is stopped.';
+
+// The line the Warnings list adds while the clips on the CUES track do not match the locators, as a locator added,
+// renamed or deleted in Live after the build leaves them, or none while they match.
+function cueClipsWarning(cueClips: Snapshot['cueClips']): string[] {
+  if (cueClips === 'failed') return [CUE_CLIPS_UNREAD];
+  if (!cueClips || (cueClips.missing.length === 0 && cueClips.unused.length === 0)) return [];
+  const { missing, unused } = cueClips;
+  return [
+    [
+      'The cue clips on the CUES track do not match the locators.',
+      ...(missing.length > 0 ? [`No cue clip for ${listed(missing)}, so ${missing.length === 1 ? 'it plays' : 'they play'} no spoken cue.`] : []),
+      ...(unused.length > 0 ? [`No locator for the cue ${unused.length === 1 ? 'clip' : 'clips'} ${listed(unused)}.`] : []),
+      'Run a build or an edit to make the spoken cues again.',
+    ].join(' '),
+  ];
+}
+
+// Names in a sentence: "a", "a and b", "a, b and c".
+const listed = (names: string[]) => (names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`);
+
+function Warnings({ set, cuesTrack, cueClips }: { set: Snapshot['set']; cuesTrack: Snapshot['cuesTrack']; cueClips: Snapshot['cueClips'] }) {
+  const warnings = [...(set?.warnings.map((warning) => warning.message) ?? []), ...(cuesTrack === 'missing' ? [NO_CUES_TRACK] : []), ...cueClipsWarning(cueClips)];
   return (
     <section className="setup-section" aria-labelledby="warnings">
       <h2 id="warnings">Warnings</h2>

@@ -232,6 +232,8 @@ export async function startServer(options: ServerOptions): Promise<Server> {
     renameCuePoint: (cue, name) => live.renameCuePoint(cue, name),
     // A spoken cue on the CUES track. Live starts it on the next bar line.
     fireCue: (track, slot) => live.fireClipSlot(track, slot),
+    // The names of the CUES track's clips, which the controller reads after the track names.
+    requestClipNames: (track) => live.requestClipNames(track),
     // The GUIDE track goes quiet while a spoken cue takes its place. The fade sets volumes only, and
     // keeps GUIDE's level, so mute and fade never fight.
     muteGuide: (track, muted) => live.setTrackMute(track, muted),
@@ -369,6 +371,7 @@ export async function startServer(options: ServerOptions): Promise<Server> {
       songTimings: timeSongs(state.set, manifest.charts().songs, { now: state.now, playing: state.playing, tempo: controller.reportedTempo() }),
       power: powerSource?.current() ?? UNKNOWN_POWER,
       cuesTrack: cuesTrackOf(controller.cuesTrack()),
+      cueClips: controller.cueClips(),
     };
   };
   const publish = () => hub.publish(snapshot(), connectionsPart());

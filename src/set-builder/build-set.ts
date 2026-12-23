@@ -4,7 +4,7 @@ import { basename, dirname, join } from 'node:path';
 import { parseSet } from '../server/set-parser.ts';
 import { withFlags, withLoopFlag, type SectionFlags } from '../shared/locator-flags.ts';
 import { itemsNamed, occurrenceAt } from '../shared/occurrence.ts';
-import { cueSlots } from '../shared/spoken-cues.ts';
+import { cueClipName, cueSlots } from '../shared/spoken-cues.ts';
 import { child, childElements, readAls, valueOf, writeAls, type AlsDocument, type Element } from './als.ts';
 import { audioCopies, audioProblems, carryOver, copyAudio, copyCues, copyPads, copyProjectInfo, keepReplacedSet } from './audio.ts';
 import { introProblems, overlapProblems, padProblems, padTrackProblems, stemProblems, templateProblems } from './checks.ts';
@@ -272,8 +272,9 @@ function orderSummary(placed: PlacedSong, given: SongOrder | undefined, orderWar
 }
 
 // The spoken cues of the built set, rendered, when the template has a CUES track: one per slot of the shared rule
-// (cueSlots) over the songs the built set's locators give, read as the controller reads them (parseSet), so the slots
-// are the ones it fires, and so a section the build drops, as an overlap drops its song's Ending, gets none. Each is
+// (cueSlots) over the songs the built set's locators give, read as the controller reads them (parseSet), each named
+// by cueClipName, the name the controller finds it by, and so a section the build drops, as an overlap drops its
+// song's Ending, gets none. Each is
 // rendered at the tempo (tempoAt) and in the meter where its section first starts in its song. The name's override is
 // read from the library's _cues folder. A template with no CUES track gets none, and nothing is rendered. A word the voice
 // cannot speak, or an override that cannot be read, is the one problem that stops the build.
@@ -285,7 +286,7 @@ async function renderCues(liveSet: Element, placed: PlacedSong[], options: Build
   const modified = Math.floor(Date.now() / 1000);
   const readings = await Promise.all(
     cueSlots(songs).list.map(async ({ song: number, name, slot }) => {
-      const label = `${number} - ${name}`;
+      const label = cueClipName(number, name);
       const start = songs.find((song) => song.number === number)?.sections.find((section) => section.name === name)?.time;
       const song = placed.find((candidate) => candidate.number === number);
       if (start === undefined || !song) throw new Error(`The built set has no section ${label}.`);
