@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { CuePoint, Track } from '../src/fake-live/fake-live.ts';
+import { manualClock } from '../src/server/clock.ts';
 import { PROBE_INTERVAL_MS } from '../src/server/live-bridge.ts';
-import { CUE_CLIPS_READ_MS } from '../src/server/playback-controller.ts';
+import { CUE_CLIPS_READ_MS, startPlaybackController } from '../src/server/playback-controller.ts';
 import type { Snapshot } from '../src/shared/snapshot.ts';
 import { loaded, startRig, type Client, type Rig } from './harness.ts';
 
@@ -295,6 +296,19 @@ describe("a read of the cue clips' names", () => {
     await vi.waitFor(() => expect(fires()).toEqual([[CUES, BRIDGE_SLOT]]));
   });
 
+  it('that waits when the server closes ends with it, so nothing goes to Live after the close', async () => {
+    await stoppedWithClips();
+    rig?.live.loseNext(CLIP_NAMES);
+    rig?.live.setCuePoints(added({ name: '1 - Verse 2', time: 40 }));
+    await rig?.advanceConnected(SET_POLL_MS);
+    expect(rig?.live.lost.map(({ address }) => address)).toEqual([CLIP_NAMES]);
+    const closing = rig;
+    rig = undefined;
+    await closing?.close();
+
+    expect(() => closing?.clock.advance(CUE_CLIPS_READ_MS)).not.toThrow();
+  });
+
   it("clears the warning once a build or an edit has made the cues again and Refresh reads them", async () => {
     rig = await startRig(added({ name: '1 - Verse 2', time: 40 }), { playing: false, position: 17, tracks: tracks() });
     const leader = await rig.connectLeader();
@@ -316,5 +330,68 @@ describe("a read of the cue clips' names", () => {
     expect(rig?.received(CLIP_NAMES)).toHaveLength(reads ?? 0);
     leader.send(tap(4));
     await vi.waitFor(() => expect(fires()).toEqual([[CUES, BRIDGE_SLOT]]));
+  });
+});
+
+describe("a read of the cue clips' names, in the controller alone", () => {
+  function reading() {
+    const published: { cuesTrack: unknown; cueClips: unknown }[] = [];
+    const reads: number[] = [];
+    const noop = () => {};
+    const clock = manualClock();
+    const controller = startPlaybackController(
+      {
+        onChange: () => published.push({ cuesTrack: controller.cuesTrack(), cueClips: controller.cueClips() }),
+        jump: noop,
+        continuePlaying: noop,
+        startPlaying: noop,
+        stopPlaying: noop,
+        setSongTime: noop,
+        loopOn: noop,
+        loopOff: noop,
+        setMetronome: noop,
+        requestCuePoints: noop,
+        renameCuePoint: noop,
+        fadeOut: noop,
+        fadeIn: noop,
+        countOff: noop,
+        fireCue: noop,
+        requestClipNames: (track) => reads.push(track),
+        muteGuide: noop,
+      },
+      clock,
+    );
+    controller.fromLive({ kind: 'connection', connected: true });
+    controller.fromLive({ kind: 'cue-points', cuePoints: BUILT });
+    controller.fromLive({ kind: 'track-names', names: ['GUIDE', 'MT CLICK', 'CUES'] });
+    return { controller, clock, published, reads };
+  }
+
+  it('that waits when Live is lost is dropped with it: the CUES track stays unknown and nothing is published', () => {
+    const { controller, clock, published } = reading();
+    expect(controller.cuesTrack()).toBe('unknown');
+    controller.fromLive({ kind: 'connection', connected: false });
+    published.length = 0;
+
+    clock.advance(CUE_CLIPS_READ_MS);
+
+    expect(controller.cuesTrack()).toBe('unknown');
+    expect(controller.cueClips()).toBeNull();
+    expect(published).toEqual([]);
+  });
+
+  it('that waits when the controller closes is dropped, and a report that comes after the close starts no read', () => {
+    const { controller, clock, published, reads } = reading();
+    controller.close();
+    controller.close();
+    published.length = 0;
+    reads.length = 0;
+
+    controller.fromLive({ kind: 'track-names', names: ['GUIDE', 'MT CLICK', 'CUES'] });
+    clock.advance(CUE_CLIPS_READ_MS);
+
+    expect(controller.cuesTrack()).toBe('unknown');
+    expect(reads).toEqual([]);
+    expect(published).toEqual([]);
   });
 });

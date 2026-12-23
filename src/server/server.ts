@@ -440,6 +440,7 @@ export async function startServer(options: ServerOptions): Promise<Server> {
       stopPoll();
       reportWait?.();
       manifest.close();
+      controller.close();
       fade.close();
       await midiInput?.close();
       await powerSource?.close();

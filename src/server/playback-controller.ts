@@ -83,6 +83,7 @@ export type PlaybackController = {
   // planned jumps already made in this play of the song (plannedNext): an index into its sections, or
   // 'end' for its End. Undefined for a song or section not in the set.
   following(song: number, index: number): number | 'end' | undefined;
+  close(): void;
 };
 
 export type CuesTrack = number | 'missing' | 'unknown';
@@ -164,6 +165,7 @@ export function startPlaybackController(
   { onChange, jump, continuePlaying, startPlaying, stopPlaying, setSongTime, loopOn: sendLoopOn, loopOff: sendLoopOff, setMetronome, requestCuePoints, renameCuePoint, fadeOut, fadeIn, countOff, fireCue, requestClipNames, muteGuide }: ControllerOutput,
   clock: Clock,
 ): PlaybackController {
+  let closed = false;
   let live: PlaybackState['live'] = 'not-connected';
   let set: SetList | null = null;
   let playing = false;
@@ -1311,6 +1313,7 @@ export function startPlaybackController(
             forgetStop();
             forgetStart();
             clearJump();
+            cancelClipRead();
             parked = null;
             renameWaiting = false;
             askedSkip = null;
@@ -1796,15 +1799,26 @@ export function startPlaybackController(
       if (!song?.sections[index]) return undefined;
       return plannedNext(song.sections, index, spentIn(number));
     },
+    close() {
+      closed = true;
+      dropMeter();
+      forgetAskedLoop();
+      forgetStop();
+      forgetStart();
+      clearJump();
+      cancelClipRead();
+    },
   };
   // The guide's mute follows every report of Live's and every command, whichever way either returns.
   return {
     ...controller,
     fromLive(event) {
+      if (closed) return;
       controller.fromLive(event);
       syncGuide();
     },
     command(command) {
+      if (closed) return;
       controller.command(command);
       syncGuide();
     },
