@@ -821,6 +821,10 @@ describe('a set with no CUES track', () => {
     expect(first.cuesTrack).toBeNull();
     await rig.startLive();
     rig.clock.advance(PROBE_INTERVAL_MS);
+    // The server reports the connection before it asks Live for anything, so no track name is in yet.
+    const connected = await viewer.snapshot(({ live }) => live === 'connected');
+    expect(connected.cuesTrack).toBeNull();
     await viewer.snapshot(cuesFound);
+    expect(viewer.received.map(({ cuesTrack }) => cuesTrack)).not.toContain('missing');
   });
 });
