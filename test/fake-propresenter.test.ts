@@ -137,3 +137,20 @@ describe('fake ProPresenter wire conformance against recorded captures', () => {
     expect(bytes.equals(readFileSync(resolve(session, thumb.body_file!)))).toBe(true);
   });
 });
+
+describe('waiting for the adapter', () => {
+  it('idle() waits for the answer to a request still on its way when the machine stalls', async () => {
+    pro = await startFakeProPresenter();
+    let read = false;
+    void get('/version').then(() => (read = true));
+    // Holds the process, as a loaded machine does, so every timer comes due before a socket is read again.
+    setImmediate(() => {
+      const end = performance.now() + 100;
+      while (performance.now() < end);
+    });
+
+    await pro.idle();
+
+    expect(read).toBe(true);
+  });
+});
