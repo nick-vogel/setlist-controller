@@ -1069,6 +1069,11 @@ const SONGS: CuePoint[] = [
   { name: '4 - End', time: 112 },
 ];
 
+// Whether the row's check was made with the picked playlist read. A check that ran while the pick was
+// taken can say the playlist could not be read, with its read still to come.
+const checkedAgainstRead = ({ check }: Connection) =>
+  check.kind !== 'not-checked' && !(check.kind === 'unmatched' && check.problems.some((problem) => problem === 'no playlist picked' || problem.endsWith(': could not be read from ProPresenter')));
+
 // A rig playing from position in SONGS, ProPresenter online with its playlists listed and armed, and
 // the playlist picked and read when one is given. Every helper waits for the producer to see the
 // change it makes; a cue reaches ProPresenter before the pages hear of the change that raised it.
@@ -1098,7 +1103,9 @@ async function armedRig({
   await row((row) => row.connection === 'online' && (row.pick?.options.length ?? 0) > 0);
   if (playlist) {
     producer.send({ kind: 'pick', target: 'propresenter', choice: playlist });
-    await row((row) => row.pick?.picked?.id === playlist);
+    // The row shows the pick before the server has saved it and asked for the playlist, and a cue
+    // handed before the read is in sends nothing, so the rig waits for a check made from the read.
+    await row((row) => row.pick?.picked?.id === playlist && checkedAgainstRead(row));
     await pro!.idle();
   }
   producer.send({ kind: 'arm', target: 'propresenter' });
@@ -1630,7 +1637,7 @@ describe('the pick across a restart', () => {
     rig = undefined;
 
     const again = await armedRig({ position: 8, statePath });
-    expect((await again.row((row) => row.pick?.picked !== null)).pick?.picked).toEqual(OCTOBER_25);
+    expect((await again.row((row) => row.pick?.picked !== null && checkedAgainstRead(row))).pick?.picked).toEqual(OCTOBER_25);
     await pro!.idle();
     await again.play(8, 16);
     expect(await again.triggers()).toEqual([trigger(THERE_IS_FREEDOM, 5)]);
@@ -3183,7 +3190,7 @@ describe('the pause by hand', () => {
     const { producer, row, latest, clock } = await proRig({ cuePoints: VERSE_1_CUE_POINTS });
     await row((row) => row.connection === 'online' && (row.pick?.options.length ?? 0) > 0);
     producer.send({ kind: 'pick', target: 'propresenter', choice: OCTOBER_25.id });
-    await row((row) => row.pick?.picked?.id === OCTOBER_25.id);
+    await row((row) => row.pick?.picked?.id === OCTOBER_25.id && checkedAgainstRead(row));
     await pro!.idle();
     await pro!.streaming();
     // Verse 2 slide 1, put up while disarmed.
