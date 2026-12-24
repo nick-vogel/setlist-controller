@@ -84,9 +84,14 @@ const found = [];
 const scan = (where, text, place = () => '') => {
   for (const { number, pattern } of terms) {
     const named = new Set();
-    for (const match of text.matchAll(pattern)) {
+    pattern.lastIndex = 0;
+    for (let match; (match = pattern.exec(text)) !== null; ) {
       const at = place(match.index, match.index + match[0].length);
-      if (at === null || named.has(at)) continue;
+      if (at === null) {
+        pattern.lastIndex = match.index + (text.codePointAt(match.index) > 0xffff ? 2 : 1);
+        continue;
+      }
+      if (named.has(at)) continue;
       named.add(at);
       found.push(`${where}${at} holds the term on line ${number} of ${termsFile}`);
     }

@@ -181,6 +181,17 @@ describe('pnpm check:private', () => {
     ]);
   });
 
+  it('finds, in a range, a term that starts inside an unchanged copy of itself and ends on an added line', async () => {
+    await scratch();
+    await writeFile(join(dir, 'terms.txt'), `${TERMS}\nAlder Birch Cedar\nEcho Echo`);
+    await commit('echo.md', 'Echo\nEcho\nx\n');
+    const before = git('rev-parse', 'HEAD');
+    const sha = (await commit('echo.md', 'Echo\nEcho\nEcho\n')).slice(0, 7);
+    const result = check(['--range', `${before}..HEAD`]);
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain(`commit ${sha}, echo.md holds the term on line 7 `);
+  });
+
   it("finds a split term that a merge commit's own conflict resolution joins by dropping the line between its parts", async () => {
     await scratch();
     await commit('notes.md', 'a\nAt Example\nb\nFellowship.\n');
