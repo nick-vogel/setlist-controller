@@ -1,3 +1,4 @@
+import { subscribe, unsubscribe } from 'node:diagnostics_channel';
 import { readdirSync, readFileSync } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
@@ -171,12 +172,12 @@ export type FakeProPresenter = {
   // Renames one group of the presentation, in its body and for its triggers, as an operator who names
   // a group with characters a URL must encode, such as "Chorus #2", does.
   renameGroup(uuid: string, from: string, to: string): void;
-  // Resolves once every request it has received is answered, and a little after, so the adapter has
-  // read the answers too: a test that checks nothing was triggered waits on it first. A stream counts
-  // as answered once its 200 is sent, though it stays open.
+  // Resolves once the adapter has read the answer to every request it sent, one still on its way here
+  // included, and then sent nothing more for a little while: a test that checks nothing was triggered
+  // waits on it first. A stream counts as answered once its 200 is read, though it stays open.
   idle(): Promise<void>;
-  // Resolves once a stream is open and its opening frames are sent, and a little after, so the adapter
-  // is reading it: a test sends nothing on the stream before.
+  // Resolves once a stream is open, its opening frames are sent and the adapter has read its 200, and a
+  // little after, so the adapter is reading it: a test sends nothing on the stream before.
   streaming(): Promise<void>;
   // Sends every recorded chunk at that time in stream-status-updates.json on each open stream, such as
   // the Chorus slide at 251835, and resolves a little after, so the adapter has read it. A status/slide
@@ -288,6 +289,41 @@ const INVISIBLE = /[\u200B-\u200D\u2060\uFEFF]/g;
 // How long a send waits after writing, so the adapter has read the frame before the test goes on.
 const SETTLE_MS = 50;
 const settle = () => new Promise((resolve) => setTimeout(resolve, SETTLE_MS));
+
+// The adapter's side of its requests to the fake at that port, from the diagnostics channels Node's own
+// fetch reports on (undici's DiagnosticsChannel). The adapter runs in the test's process, so a loaded
+// machine can hold a request or an answer on its way for longer than any fixed wait, and the fake
+// cannot see a request it has not received. A request is unread from the moment fetch is called until
+// its answer's body is read or it fails, and a stream's until its answer's headers are read.
+type Sent = { origin?: unknown; method?: unknown };
+function adapterSide(port: number) {
+  const origin = `http://127.0.0.1:${port}`;
+  const unread = new Set<Sent>();
+  let sent = 0;
+  const on = (event: string, run: (request: Sent) => void) => {
+    const listener = (message: unknown) => {
+      const { request } = message as { request: Sent };
+      if (String(request.origin) === origin) run(request);
+    };
+    subscribe(`undici:request:${event}`, listener);
+    return () => void unsubscribe(`undici:request:${event}`, listener);
+  };
+  const stops = [
+    on('create', (request) => {
+      sent += 1;
+      unread.add(request);
+    }),
+    on('headers', (request) => void (request.method === 'POST' && unread.delete(request))),
+    on('trailers', (request) => void unread.delete(request)),
+    on('error', (request) => void unread.delete(request)),
+  ];
+  return {
+    unread: () => unread.size,
+    unreadStreams: () => [...unread].filter(({ method }) => method === 'POST').length,
+    sent: () => sent,
+    stop: () => stops.forEach((stop) => stop()),
+  };
+}
 
 let cachedRecordings: { bodies: Map<string, Recording>; before: Recording; november8: Recording; presentations: Map<string, Presentation> } | undefined;
 
@@ -638,6 +674,7 @@ export async function startFakeProPresenter(): Promise<FakeProPresenter> {
   await listen(0);
   running = true;
   const port = (server.address() as AddressInfo).port;
+  const adapter = adapterSide(port);
   return {
     port,
     requests,
@@ -705,16 +742,20 @@ export async function startFakeProPresenter(): Promise<FakeProPresenter> {
       presentations.set(uuid, { ...presentation, groups: presentation.groups.map((name) => (name === from ? to : name)) });
     },
     async idle() {
-      const start = performance.now();
-      while (answered < requests.length) {
-        if (performance.now() - start > 2000) throw new Error(`The fake ProPresenter waited 2000ms to answer ${requests.length - answered} requests.`);
-        await new Promise((resolve) => setTimeout(resolve, 5));
+      const waiting = () => Math.max(requests.length - answered, adapter.unread());
+      for (let sent = -1; sent !== adapter.sent() || waiting() > 0; ) {
+        const start = performance.now();
+        while (waiting() > 0) {
+          if (performance.now() - start > 2000) throw new Error(`The fake ProPresenter waited 2000ms to answer ${waiting()} requests.`);
+          await new Promise((resolve) => setTimeout(resolve, 5));
+        }
+        sent = adapter.sent();
+        await settle();
       }
-      await settle();
     },
     async streaming() {
       const start = performance.now();
-      while (streams.size === 0) {
+      while (streams.size === 0 || adapter.unreadStreams() > 0) {
         if (performance.now() - start > 2000) throw new Error('The fake ProPresenter waited 2000ms for a stream to open.');
         await new Promise((resolve) => setTimeout(resolve, 5));
       }
@@ -768,7 +809,10 @@ export async function startFakeProPresenter(): Promise<FakeProPresenter> {
       }
     },
     answerStreams: (...given) => void streamStatuses.push(...given),
-    close: stop,
+    async close() {
+      await stop();
+      adapter.stop();
+    },
   };
 }
 
