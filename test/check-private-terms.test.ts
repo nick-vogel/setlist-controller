@@ -128,11 +128,14 @@ describe('pnpm check:private', () => {
     { file: 'words.md', text: 'x\nWith Alder\nBirch\n  Cedar.\n', line: 2, term: 6 },
   ];
 
-  it('finds a term of more than one word parted by a line break or other white space, in the tree, a range, a message and stdin', async () => {
+  it('finds a term of more than one word parted by a line break or other white space, in the tree, a range and a message', async () => {
     const first = await scratch();
     await writeFile(join(dir, 'terms.txt'), `${TERMS}\nAlder Birch Cedar`);
-    const shas: string[] = [];
-    for (const { file, text } of SPLIT) shas.push((await commit(file, text, `A change\n\n${text}`)).slice(0, 7));
+    for (const { file, text } of SPLIT) await writeFile(join(dir, file), text);
+    git('add', ...SPLIT.map(({ file }) => file));
+    // Each of the three terms is in the message once, split.
+    const message = ['break.md', 'three.md', 'words.md'].map((name) => SPLIT.find(({ file }) => file === name)?.text).join('\n');
+    const sha = (await commit('README.md', 'A setlist controller, wrapped.\n', `A change\n\n${message}`)).slice(0, 7);
 
     const tree = check([]);
     expect(tree.status).toBe(1);
@@ -140,11 +143,13 @@ describe('pnpm check:private', () => {
 
     const range = check(['--range', `${first}..HEAD`]);
     expect(range.status).toBe(1);
-    SPLIT.forEach(({ file, term }, index) => {
-      expect(range.stderr).toContain(`commit ${shas[index]}'s message holds the term on line ${term} `);
-      expect(range.stderr).toContain(`commit ${shas[index]}, ${file} holds the term on line ${term} `);
-    });
+    for (const term of [3, 5, 6]) expect(range.stderr).toContain(`commit ${sha}'s message holds the term on line ${term} `);
+    for (const { file, term } of SPLIT) expect(range.stderr).toContain(`commit ${sha}, ${file} holds the term on line ${term} `);
+  });
 
+  it('finds a term of more than one word parted by a line break or other white space on stdin', async () => {
+    await scratch();
+    await writeFile(join(dir, 'terms.txt'), `${TERMS}\nAlder Birch Cedar`);
     for (const { text, term } of SPLIT) {
       const stdin = check(['--stdin'], { input: text });
       expect(stdin.status).toBe(1);
