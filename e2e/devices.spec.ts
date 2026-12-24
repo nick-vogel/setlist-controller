@@ -3,7 +3,10 @@ import { startE2eRig, type E2eRig } from './rig.ts';
 
 let e2e: E2eRig | undefined;
 
-test.afterEach(async () => {
+// Playwright closes only the contexts its own fixtures make, and one left open keeps its pages running
+// for the rest of the run, each trying to reach a server that is gone.
+test.afterEach(async ({ browser }) => {
+  await Promise.all(browser.contexts().map((context) => context.close()));
   await e2e?.close();
   e2e = undefined;
 });

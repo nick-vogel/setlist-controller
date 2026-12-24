@@ -814,10 +814,17 @@ describe('a set with no CUES track', () => {
   });
 
   it('knows no CUES track before Live names its tracks', async () => {
-    rig = await startRig(SET, { playing: false, position: 17, tracks: TRACKS });
+    // Live starts only once the viewer has its first snapshot, so its track names cannot come first.
+    rig = await startRig(SET, { playing: false, position: 17, tracks: TRACKS }, { liveRunning: false });
     const viewer = await rig.connectViewer();
     const first = await viewer.snapshot();
     expect(first.cuesTrack).toBeNull();
+    await rig.startLive();
+    rig.clock.advance(PROBE_INTERVAL_MS);
+    // The server reports the connection before it asks Live for anything, so no track name is in yet.
+    const connected = await viewer.snapshot(({ live }) => live === 'connected');
+    expect(connected.cuesTrack).toBeNull();
     await viewer.snapshot(cuesFound);
+    expect(viewer.received.map(({ cuesTrack }) => cuesTrack)).not.toContain('missing');
   });
 });

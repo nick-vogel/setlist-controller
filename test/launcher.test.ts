@@ -55,12 +55,15 @@ async function jobFiles(home: string, { viaSymlink = false } = {}): Promise<{ pa
   return { paths: files(folder), resolved };
 }
 
-const FAST_TIMINGS = { LAUNCHER_WAIT_MS: '350', LAUNCHER_CHECK_MS: '80', LAUNCHER_RETRY_MS: '20', LAUNCHER_UNLOAD_WAIT_MS: '180' };
+// Short waits, for a test that waits one out. Any other test runs with the launcher's own, since a loaded machine can
+// take longer than these to run one launchctl, and the launcher would give up before the page is asked.
+const SHORT_WAITS = { LAUNCHER_WAIT_MS: '350', LAUNCHER_CHECK_MS: '80', LAUNCHER_UNLOAD_WAIT_MS: '180' };
 
-// The command as the applet runs it, a child process with real arguments.
+// The command as the applet runs it, a child process with real arguments. It asks again quickly, so a test that gets
+// its answer ends at once.
 function launcher(args: string[], env: NodeJS.ProcessEnv): Promise<{ code: number | null; stdout: string; stderr: string; seconds: number }> {
   const began = Date.now();
-  const child = spawn(process.execPath, [LAUNCHER, ...args], { env: { ...FAST_TIMINGS, ...env } });
+  const child = spawn(process.execPath, [LAUNCHER, ...args], { env: { LAUNCHER_RETRY_MS: '20', ...env } });
   return new Promise((done, fail) => {
     let stdout = '';
     let stderr = '';
@@ -176,7 +179,7 @@ describe('the launcher start', () => {
     await writeFile(r.loaded, jobs.production);
     const address = await page(onTestFinished, () => true);
 
-    const result = await launcher(['start', '--connections', 'dev', '--address', address], { ...r.env, FAKE_BOOTOUT_ERROR: 'Boot-out failed: 1: Operation not permitted' });
+    const result = await launcher(['start', '--connections', 'dev', '--address', address], { ...r.env, ...SHORT_WAITS, FAKE_BOOTOUT_ERROR: 'Boot-out failed: 1: Operation not permitted' });
 
     expect(result.code).not.toBe(0);
     expect(result.stderr).toContain('Could not restart the setlist server: Boot-out failed: 1: Operation not permitted');
@@ -232,9 +235,9 @@ describe('the launcher start', () => {
   it('waits for the page without loading the job again when the job is already loaded from the chosen job file', async ({ onTestFinished }) => {
     const r = await fakeRig(onTestFinished, 'launcher');
     await writeFile(r.loaded, (await jobFiles(r.home)).resolved.production);
-    let up = false;
-    const address = await page(onTestFinished, () => up);
-    setTimeout(() => (up = true), 100);
+    // The page answers from the second time it is asked, so the launcher has to wait for it.
+    let asked = 0;
+    const address = await page(onTestFinished, () => (asked += 1) > 1);
 
     const result = await launcher(['start', '--connections', 'production', '--address', address], r.env);
 
@@ -284,7 +287,7 @@ describe('the launcher start', () => {
     const lines = Array.from({ length: 30 }, (_, i) => `error line ${i + 1}`);
     await writeFile(log, `${lines.join('\n')}\n`);
 
-    const result = await launcher(['start', '--connections', 'production', '--address', address], { ...r.env, LAUNCHER_WAIT_MS: '500' });
+    const result = await launcher(['start', '--connections', 'production', '--address', address], { ...r.env, ...SHORT_WAITS, LAUNCHER_WAIT_MS: '500' });
 
     expect(result.code).not.toBe(0);
     expect(result.seconds).toBeGreaterThanOrEqual(0.5);
@@ -299,7 +302,7 @@ describe('the launcher start', () => {
     await writeConnections(r.home, 'production');
     const address = await page(onTestFinished, () => false);
 
-    const result = await launcher(['start', '--connections', 'production', '--address', address], r.env);
+    const result = await launcher(['start', '--connections', 'production', '--address', address], { ...r.env, ...SHORT_WAITS });
 
     expect(result.code).not.toBe(0);
     expect(result.stderr).toContain(`No error log at ${serverErrorLogPath(r.home)}.`);
@@ -312,7 +315,7 @@ describe('the launcher start', () => {
     // A folder where the log should be, so reading it fails with something other than a missing file.
     await mkdir(serverErrorLogPath(r.home), { recursive: true });
 
-    const result = await launcher(['start', '--connections', 'production', '--address', address], r.env);
+    const result = await launcher(['start', '--connections', 'production', '--address', address], { ...r.env, ...SHORT_WAITS });
 
     expect(result.code).not.toBe(0);
     expect(result.stderr).toContain(`Could not read ${serverErrorLogPath(r.home)}: EISDIR`);
@@ -373,7 +376,7 @@ describe('the launcher stop', () => {
     const r = await fakeRig(onTestFinished, 'launcher');
     await writeFile(r.loaded, '');
 
-    const result = await launcher(['stop'], { ...r.env, FAKE_BOOTOUT_ERROR: 'Boot-out failed: 1: Operation not permitted' });
+    const result = await launcher(['stop'], { ...r.env, ...SHORT_WAITS, FAKE_BOOTOUT_ERROR: 'Boot-out failed: 1: Operation not permitted' });
 
     expect(result.code).not.toBe(0);
     expect(result.stderr).toContain('Boot-out failed: 1: Operation not permitted');

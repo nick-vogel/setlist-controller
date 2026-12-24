@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
-import { createSocket } from 'node:dgram';
+import { createSocket, type Socket } from 'node:dgram';
+import { subscribe, unsubscribe } from 'node:diagnostics_channel';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { request } from 'node:http';
 import { join, resolve } from 'node:path';
@@ -80,7 +81,8 @@ export type Rig = {
   // Every device in the hub's registry as the setup screen reads it, from the laptop itself. Resolves
   // with the first read that matches, asking again until one does. Rejects after WAIT_TIMEOUT_MS.
   devices(matches?: (devices: Device[]) => boolean): Promise<Device[]>;
-  // Stops the fake Live, as Live quitting does. It answers nothing until startLive().
+  // Stops the fake Live, as Live quitting does. It answers nothing until startLive(), and the server has
+  // read every reply it sent, so none reaches the server later as word from a Live that is gone.
   stopLive(): Promise<void>;
   // Starts a new fake Live on the same port with the same set and transport, and no listeners
   // registered, as a restarted Live has. It replies on the server's OSC receive port, where it sends
@@ -172,18 +174,18 @@ export async function startRig(
 ): Promise<Rig> {
   let live = await startFakeLive({ cuePoints, ...builtCues(cuePoints, setup) });
   let running = true;
-  const stopLive = async () => {
+  const closeLive = async () => {
     if (!running) return;
     running = false;
     await live.close();
   };
   // The port stays reserved for the fake Live that starts later.
-  if (!liveRunning) await stopLive();
+  if (!liveRunning) await closeLive();
   const clock = manualClock();
   const midi = manualMidiInput();
   const leaderSecret = randomBytes(16).toString('hex');
   const producerSecret = randomBytes(16).toString('hex');
-  const server = await startServer({
+  const { result: server, sockets } = await withUdpSockets(() => startServer({
     httpHost: '127.0.0.1',
     httpPort: 0,
     oscSendPort: live.port,
@@ -202,7 +204,9 @@ export async function startRig(
     producerSecret,
     latenessLog,
     powerSource: power,
-  });
+  }));
+  const bridge = sockets.find((socket) => portOf(socket) === server.oscReceivePort);
+  if (!bridge) throw new Error("The harness found no UDP socket at the server's OSC receive port.");
   const clients: { close(): void }[] = [];
   const open = async <S extends Snapshot = Snapshot>(path: string) => {
     const client = await connect<S>(`ws://127.0.0.1:${server.httpPort}${path}`);
@@ -236,7 +240,12 @@ export async function startRig(
     connectionsStatus: (matches = any) => readUntil<ConnectionsStatus>(server.httpPort, SETUP_CONNECTIONS_API, 'a connections status', matches),
     flags: (matches = any) => readUntil<FlagsStatus>(server.httpPort, SETUP_FLAGS_API, 'the flags', matches),
     devices: (matches = any) => readUntil<Device[]>(server.httpPort, SETUP_DEVICES_API, 'the devices', matches),
-    stopLive,
+    async stopLive() {
+      if (!running) return;
+      await closeLive();
+      // A server that has closed reads nothing more.
+      if (portOf(bridge) !== null) await readAll(bridge);
+    },
     async startLive(changes = {}) {
       if (running) throw new Error('The fake Live is already running');
       await drain(live.port);
@@ -250,7 +259,7 @@ export async function startRig(
       closeInOrder([
         { what: 'the harness clients', close: () => clients.forEach((client) => client.close()) },
         { what: 'the server', close: () => server.close() },
-        { what: 'the fake Live', close: stopLive },
+        { what: 'the fake Live', close: closeLive },
       ]),
   };
 }
@@ -330,6 +339,48 @@ async function drain(port: number): Promise<void> {
     await until(() => marked, `the drain marker to come back on port ${port}`);
   } finally {
     await new Promise<void>((resolve) => sink.close(() => resolve()));
+  }
+}
+
+// Runs start and gives its result with every UDP socket this process made meanwhile, from the
+// diagnostics channel node:dgram reports each on.
+async function withUdpSockets<T>(start: () => Promise<T>): Promise<{ result: T; sockets: Socket[] }> {
+  const sockets: Socket[] = [];
+  const made = (message: unknown) => void sockets.push((message as { socket: Socket }).socket);
+  subscribe('udp.socket', made);
+  try {
+    return { result: await start(), sockets };
+  } finally {
+    unsubscribe('udp.socket', made);
+  }
+}
+
+// The port a UDP socket is bound to, or null for one not bound, such as a target's own.
+function portOf(socket: Socket): number | null {
+  try {
+    return socket.address().port;
+  } catch {
+    return null;
+  }
+}
+
+// Resolves once this process has read every datagram already sent to the bound socket: it sends the
+// socket a marker, which loopback delivers after them. The server's bridge drops the marker unseen,
+// since it is not OSC.
+async function readAll(socket: Socket): Promise<void> {
+  let marked = false;
+  const read = (message: Buffer) => {
+    if (message.equals(DRAIN_MARKER)) marked = true;
+  };
+  const { port } = socket.address();
+  const sender = createSocket('udp4');
+  socket.on('message', read);
+  try {
+    await new Promise<void>((resolve, reject) => sender.send(DRAIN_MARKER, port, '127.0.0.1', (error) => (error ? reject(error) : resolve())));
+    await until(() => marked, `the drain marker to come back on port ${port}`);
+  } finally {
+    socket.off('message', read);
+    sender.close();
   }
 }
 
