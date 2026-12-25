@@ -574,6 +574,30 @@ describe('the status stream', () => {
     expect(await row((row) => sameLines(row.state, CHORUS_TEXT))).toMatchObject({ connection: 'online', state: CHORUS_TEXT });
   });
 
+  it('does not call the slide text not live while slide frames come with no heartbeat, and says so again once nothing comes', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { clock, row, producer, next, latest } = await streamRig();
+    pro!.loseHeartbeat();
+    await pro!.send(CHORUS);
+    clock.advance(10_000);
+    await row((row) => sameLines(row.state, [...CHORUS_TEXT, QUIET_LINE]));
+    // The reopened stream sends the slide it opens over, which says nothing about the ones after it.
+    await pro!.streaming();
+    expect((await latest()).state).toEqual([...CHORUS_TEXT, QUIET_LINE]);
+
+    const start = producer.received.length;
+    for (const [shown, text] of [[VERSE_3, VERSE_3_TEXT], [CHORUS, CHORUS_TEXT], [VERSE_3, VERSE_3_TEXT]] as const) {
+      clock.advance(8000);
+      await pro!.send(shown);
+      expect((await latest()).state).toEqual(text);
+    }
+    expect(producer.received.slice(start).map((snapshot) => proRow(snapshot)!.state)).not.toContainEqual(expect.arrayContaining([QUIET_LINE]));
+
+    const said = next((snapshot) => proRow(snapshot)?.state.includes(QUIET_LINE) ?? false);
+    clock.advance(20_000);
+    expect(proRow(await said)!.state).toEqual([...VERSE_3_TEXT, QUIET_LINE]);
+  });
+
   // The degraded ProPresenter of setlist-controller#331: a heartbeat every 10 to 23 s, for hours.
   it('holds the quiet warning through a heartbeat every 10 to 23 s, with one more check and one log line in all, then clears it once the heartbeat is steady', async () => {
     const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
