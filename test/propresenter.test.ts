@@ -598,6 +598,29 @@ describe('the status stream', () => {
     expect(proRow(await said)!.state).toEqual([...VERSE_3_TEXT, QUIET_LINE]);
   });
 
+  it('checks 10 s after the last frame again once a slide or a heartbeat came on a quiet stream, so old slide text is not left as live', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { clock, next, latest } = await streamRig();
+    pro!.loseHeartbeat();
+    await reopenAfter(clock, 10_000, 2);
+    await reopenAfter(clock, 20_000, 3);
+    await reopenAfter(clock, 40_000, 4);
+    clock.advance(6000);
+    await pro!.send(CHORUS);
+    expect((await latest()).state).toEqual(CHORUS_TEXT);
+
+    await reopenAfter(clock, 10_000, 5);
+    expect((await latest()).state).toEqual([...CHORUS_TEXT, QUIET_LINE]);
+
+    clock.advance(6000);
+    await pro!.heartbeat();
+    pro!.hang();
+    const offline = next((snapshot) => proRow(snapshot)?.connection === 'offline');
+    clock.advance(10_000);
+    expect(proRow(await offline)!.state).toEqual([]);
+    pro!.answer();
+  });
+
   // The degraded ProPresenter of setlist-controller#331: a heartbeat every 10 to 23 s, for hours.
   it('holds the quiet warning through a heartbeat every 10 to 23 s, with one more check and one log line in all, then clears it once the heartbeat is steady', async () => {
     const errors = vi.spyOn(console, 'error').mockImplementation(() => {});

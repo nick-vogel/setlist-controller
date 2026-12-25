@@ -31,24 +31,25 @@ import type { FileCheck, SlidePlan, Target, TargetButton, TargetReport } from '.
 // A stream that goes quiet does not put ProPresenter offline: slide changes go out by HTTP, and the
 // stream only feeds the row's slide text. On 2026-11-03, after it had run for 1 day and 15 hours, the
 // home ProPresenter sent its heartbeat every 10 to 23 s and then not at all, while /version still
-// answered, and reopening the stream never brought it back (setlist-controller#302). So after 10 s
-// with no frame of any kind, counted from the last frame or the stream's open, /version is asked, one
-// at a time. An answer, with no frame since it went, keeps ProPresenter online, and the stream is
-// opened again, with the wait doubled each time up to 60 s, so the reopens come at 10, 20, 40, 60 and
-// 60 s of silence; a steady heartbeat brings the wait back to 10 s, and so does going offline. Only a failed
-// or timed-out /version puts ProPresenter offline. From the first answered probe until the heartbeat is
-// steady again, coming for 10 s with no gap over 3 s, the stream is quiet, so one heartbeat every 10 to
-// 23 s, as that ProPresenter sent for hours, holds the quiet and never runs the check again for each
-// (setlist-controller#331). While it is quiet, the row keeps the last slide text and shows "slide text
-// not live, status stream quiet" after it, but not while slide frames still come: a status/slide frame
-// takes that line off, other than the ones a stream sends as it opens, and the next answered probe,
-// after a silence with no frame at all, puts it back (setlist-controller#332). The check names
-// "ProPresenter's status stream is quiet: quit and reopen ProPresenter before the service." first among
-// its problems, and the log gets one line when the quiet starts and one when the heartbeat is steady
-// again. Going offline ends the quiet with no line. A cue or a slide change that came due while
-// ProPresenter was offline and armed, or whose trigger got no answer before it went offline, as when
-// that trigger is what finds it gone, is sent once it comes back, as the slide for the playhead, when
-// it is still armed and Live is still in that section (connections.ts).
+// answered, and reopening the stream never brought it back (setlist-controller#302). So after 10 s with
+// no frame of any kind, counted from the last frame or the stream's open, /version is asked, one at a
+// time. An answer, with no frame since it went, keeps ProPresenter online, and the stream is opened
+// again, with the wait doubled each time up to 60 s, so the reopens come at 10, 20, 40, 60 and 60 s of
+// silence; a heartbeat, or any frame after the ones a stream opens with, brings the wait back to 10 s,
+// and so does going offline. Only a failed or timed-out /version puts ProPresenter offline. From the
+// first answered probe until the heartbeat is steady again, coming for 10 s with no gap over 3 s, the
+// stream is quiet, so one heartbeat every 10 to 23 s, as that ProPresenter sent for hours, holds the
+// quiet and never runs the check again for each (setlist-controller#331). While it is quiet, the row
+// keeps the last slide text and shows "slide text not live, status stream quiet" after it, but not
+// while slide frames still come: a status/slide frame takes that line off, other than the ones a stream
+// sends as it opens, and the next answered probe, after a silence with no frame at all, puts it back
+// (setlist-controller#332). The check names "ProPresenter's status stream is quiet: quit and reopen
+// ProPresenter before the service." first among its problems, and the log gets one line when the quiet
+// starts and one when the heartbeat is steady again. Going offline ends the quiet with no line. A cue
+// or a slide change that came due while ProPresenter was offline and armed, or whose trigger got no
+// answer before it went offline, as when that trigger is what finds it gone, is sent once it comes
+// back, as the slide for the playhead, when it is still armed and Live is still in that section
+// (connections.ts).
 //
 // The log also gets the time of each opening of the stream, and the start and length of each gap
 // between heartbeats over 3 s, to show whether the heartbeat stops by itself as ProPresenter runs or
@@ -592,7 +593,8 @@ function proPresenterTarget({
   let lastFrame = 0;
   let frames = 0;
   // The silence that sends a probe of /version: silenceMs, doubled at each reopen of a quiet stream up
-  // to MAX_SILENCE_MS, and silenceMs again once the heartbeat is steady or on going offline. One probe at a time.
+  // to MAX_SILENCE_MS, and silenceMs again at a heartbeat, at any frame after the ones a stream opens
+  // with, or on going offline. One probe at a time.
   let silence = silenceMs;
   let probing = false;
   // Going offline forgets the slide showing, so a second drop before any frame keeps the one left.
@@ -862,13 +864,16 @@ function proPresenterTarget({
       return;
     }
     const { url, data } = (parsed ?? {}) as { url?: unknown; data?: unknown };
+    // A stream that brings more than the frames it opens with is worth a check soon after its last one,
+    // however quiet it was before, so old slide text is not left as live, nor a ProPresenter that has gone
+    // left online.
+    if (url === HEARTBEAT || lastFrame - openedAt > OPENING_MS) silence = silenceMs;
     if (url === HEARTBEAT) {
       noteGap();
       writeDueNotes();
       beats = { since: beats !== null && lastFrame - beats.last <= HEARTBEAT_GAP_MS ? beats.since : lastFrame, last: lastFrame, lastAt: new Date() };
       if (quiet && lastFrame - beats.since >= silenceMs) {
         quiet = false;
-        silence = silenceMs;
         console.error(`Setlist server: ProPresenter's status stream at ${where} sends its heartbeat steadily again.`);
         reportState();
         report?.fileChanged();
