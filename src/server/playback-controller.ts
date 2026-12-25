@@ -164,6 +164,7 @@ export const METER_SETTLE_MS = 50;
 export function startPlaybackController(
   { onChange, jump, continuePlaying, startPlaying, stopPlaying, setSongTime, loopOn: sendLoopOn, loopOff: sendLoopOff, setMetronome, requestCuePoints, renameCuePoint, fadeOut, fadeIn, countOff, fireCue, requestClipNames, muteGuide }: ControllerOutput,
   clock: Clock,
+  manifestMeter?: (title: string | null) => number | null,
 ): PlaybackController {
   let closed = false;
   let live: PlaybackState['live'] = 'not-connected';
@@ -721,9 +722,9 @@ export function startPlaybackController(
   // set builder writes one at each song's handoff, in the next song's meter, then whole bars of it up to
   // that song's first locator (timeline.ts placeSongs, write-set.ts stitch), so the bars are not on a
   // grid from beat 0. In a song they run from its first locator; in a Pad or a Pad Out from its own
-  // start, a handoff; between songs from the song before up to its handoff, the first of its bar lines
-  // at or after its End, then from the song after. A meter change inside a song starts a bar too, which
-  // this does not follow, as the controller keeps one meter per song.
+  // start, a handoff; between songs from the song before up to its handoff, which can come after End
+  // when the audio rings on, then from the song after. A meter change inside a song starts a bar too,
+  // which this does not follow, as the controller keeps one meter per song.
   const barsFrom = (at: number) => {
     const here = now(at);
     const songs = set?.songs ?? [];
@@ -735,10 +736,23 @@ export function startPlaybackController(
     const starts = songs.flatMap((song) => (song.sections[0] ? [{ song, from: song.sections[0].time }] : [])).sort((a, b) => a.from - b.from);
     const previous = starts.findLast(({ from }) => from <= at + EPSILON);
     const next = starts.find(({ from }) => from > at + EPSILON);
-    if (previous && previous.song.end !== null) {
-      const bar = meters.get(previous.song.number) ?? barLength();
-      const handoff = previous.from + Math.ceil((previous.song.end - previous.from - EPSILON) / bar) * bar;
-      if (at + EPSILON < handoff || !next) return previous.from;
+    if (previous && next && previous.song.end !== null) {
+      // The outgoing audio can ring past End. Live changes meter at the handoff, so match its
+      // current bar length to the songs. With a common meter the two grids line up. Only use the
+      // manifest before Live has visited either song: the file can be older than the set.
+      const bar = barLength();
+      const visited = meters.has(previous.song.number) || meters.has(next.song.number);
+      const meter = (song: Song) => visited ? meters.get(song.number) : manifestMeter?.(song.title);
+      const outgoing = meter(previous.song);
+      const incoming = meter(next.song);
+      if (incoming === bar) return next.from;
+      if (outgoing === bar) return previous.from;
+      // With only one meter known, a different one puts us on the other side of the handoff.
+      if (outgoing != null && incoming == null) return next.from;
+      if (incoming != null && outgoing == null) return previous.from;
+      // Neither meter known, or both disagree with Live: keep the first bar line at or after End as the estimate.
+      const earliest = previous.from + Math.ceil((previous.song.end - previous.from - EPSILON) / bar) * bar;
+      if (at + EPSILON < earliest) return previous.from;
     }
     return next?.from ?? previous?.from ?? 0;
   };

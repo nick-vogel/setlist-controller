@@ -251,7 +251,7 @@ export async function startServer(options: ServerOptions): Promise<Server> {
       fade.fadeInOver(ms);
       connections.countOff(countIn);
     },
-  }, clock);
+  }, clock, (title) => meterForSong(manifest.charts().songs, title));
   // The controller starts with no song's meter, which runs no check.
   checkedMeters = controller.meters();
   // The fade reaches the bridge by late reference too. The controller decides when a fade may start.
