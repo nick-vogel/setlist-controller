@@ -627,7 +627,7 @@ describe('the status stream', () => {
       found: 'a read that fails',
       change: () => {
         pro!.lateOpeningSlide();
-        pro!.answerSlideReads(500);
+        pro!.answerPath(LIVE_SLIDE, 500);
       },
       text: CHORUS_TEXT,
     },
@@ -3880,6 +3880,38 @@ describe('the pre-service check', () => {
     expect(pro.requests.filter(({ path }) => path === `/v1/presentation/${THERE_IS_FREEDOM}`)).toHaveLength(1);
   });
 
+  const readsOf = (path: string) => pro!.requests.filter((request) => request.path === path).length;
+
+  it("asks again for the picked playlist when its read answers 500 once, so every song keeps its slides", async () => {
+    pro = await startFakeProPresenter();
+    pro.answerPath(`/v1/playlist/${OCTOBER_25.id}`, 500);
+
+    const { shown } = await pickedRig(OCTOBER_25.id);
+
+    expect(shown.check).toEqual(OCTOBER_25_LINES);
+  });
+
+  it('says the picked playlist could not be read when it answers 500 on every try, after 3 tries', async () => {
+    pro = await startFakeProPresenter();
+    pro.answerPath(`/v1/playlist/${OCTOBER_25.id}`, 500, 500, 500);
+
+    const { shown } = await pickedRig(OCTOBER_25.id);
+
+    expect(shown.check).toEqual(fileCheck({ problems: [`${OCTOBER_25.label}: could not be read from ProPresenter`] }));
+    expect(readsOf(`/v1/playlist/${OCTOBER_25.id}`)).toBe(3);
+  });
+
+  it('asks again for the playlists when a Refresh finds them answering 500 once, so the pick list gets the new one', async () => {
+    pro = await startFakeProPresenter();
+    const { producer, row } = await pickedRig(OCTOBER_25.id);
+    pro.listNovember8();
+    pro.answerPath('/v1/playlists', 500);
+
+    producer.send({ kind: 'refresh' });
+
+    await row((row) => row.pick?.options.some(({ id }) => id === NOVEMBER_8.id) ?? false);
+  });
+
   it('runs again on each pick, against the playlist picked', async () => {
     const { producer, row, shown } = await pickedRig(OCTOBER_25.id);
     expect(shown.check).toEqual(OCTOBER_25_LINES);
@@ -6232,6 +6264,25 @@ describe('the slide timing file', () => {
     const { shown } = await pickedRig(NOVEMBER_8.id, TIMING_CHECKED, slideTiming);
 
     expect(shown.check.kind === 'unmatched' ? shown.check.problems : []).toEqual(["Holy Forevr: slide timing for no song in the set or in ProPresenter's libraries"]);
+  });
+
+  it.each([
+    { read: 'the list of libraries', path: '/v1/libraries' },
+    { read: 'a library', path: '/v1/library/Default' },
+  ])("asks again for $read when a Refresh finds it answering 500 once, so the slide timing file's titles are still checked", async ({ path }) => {
+    pro = await startFakeProPresenter();
+    pro.listNovember8();
+    const entries = [{ section: 'Outro', occurrence: 1, group: 12 }];
+    const slideTiming = await timingFile({ 'Holy Forevr': entries });
+    const { producer, row } = await pickedRig(NOVEMBER_8.id, TIMING_CHECKED, slideTiming);
+    await pro.idle();
+    // Another typo, so the row shows which check it holds.
+    await writeFile(slideTiming, JSON.stringify({ 'Holy Forver': entries }));
+    pro.answerPath(path, 500);
+
+    producer.send({ kind: 'refresh' });
+
+    await row(({ check }) => check.kind === 'unmatched' && check.problems.includes("Holy Forver: slide timing for no song in the set or in ProPresenter's libraries"));
   });
 
   it("names the titles it could not check as one problem when ProPresenter's libraries cannot be read", async () => {

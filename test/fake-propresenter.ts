@@ -169,6 +169,8 @@ export type FakeProPresenter = {
   // each, in order, and no body, then as recorded. Its triggers and other presentations' reads answer
   // as before.
   answerReads(uuid: string, ...statuses: number[]): void;
+  // Answers the next GETs of this path, such as a playlist's or a library's, in the same way.
+  answerPath(path: string, ...statuses: number[]): void;
   // Renames one group of the presentation, in its body and for its triggers, as an operator who names
   // a group with characters a URL must encode, such as "Chorus #2", does.
   renameGroup(uuid: string, from: string, to: string): void;
@@ -214,8 +216,6 @@ export type FakeProPresenter = {
   dropStreams(): void;
   // Answers the next stream requests with these statuses, one each, in order, and no stream.
   answerStreams(...statuses: number[]): void;
-  // Answers the next reads of the live slide with these statuses, one each, in order, and no body.
-  answerSlideReads(...statuses: number[]): void;
   close(): Promise<void>;
 };
 
@@ -397,6 +397,7 @@ export async function startFakeProPresenter(): Promise<FakeProPresenter> {
   const statuses: number[] = [];
   // The statuses the test gave for the next reads of each presentation, by its UUID.
   const readStatuses = new Map<string, number[]>();
+  const pathStatuses = new Map<string, number[]>();
   let unresolved = false;
   let listingNovember8 = false;
   // The answers of the 2026-11-12 session, once a test turns it on.
@@ -442,7 +443,6 @@ export async function startFakeProPresenter(): Promise<FakeProPresenter> {
   const held: (() => void)[] = [];
   let answered = 0;
   const streamStatuses: number[] = [];
-  const slideReadStatuses: number[] = [];
   // Each open stream, with the frame names its request asked for.
   const streams = new Map<ServerResponse, Set<string>>();
   // Writes the frames on each open stream that asked for them, and resolves once written.
@@ -545,14 +545,14 @@ export async function startFakeProPresenter(): Promise<FakeProPresenter> {
     };
   };
   const recordedAnswer = (path: string): { status: number; type?: string | null; body?: unknown; bytes?: Buffer } => {
+    const pathStatus = pathStatuses.get(path)?.shift();
+    if (pathStatus !== undefined) return { status: pathStatus };
     if (path === CLEAR) {
       at = null;
       live = null;
       liveCurrent = null;
       return { status: 204 };
     }
-    const slideReadStatus = path === LIVE_SLIDE ? slideReadStatuses.shift() : undefined;
-    if (slideReadStatus !== undefined) return { status: slideReadStatus };
     if (path === LIVE_SLIDE) return liveHasWords() ? { status: 200, body: live } : { status: 204 };
     if (path === NEXT) {
       if (!at || at.index + 1 >= slideCount(at.uuid)) return { status: 404 };
@@ -739,6 +739,7 @@ export async function startFakeProPresenter(): Promise<FakeProPresenter> {
     answerReads(uuid, ...given) {
       readStatuses.set(uuid, [...(readStatuses.get(uuid) ?? []), ...given]);
     },
+    answerPath: (path, ...given) => void pathStatuses.set(path, [...(pathStatuses.get(path) ?? []), ...given]),
     renameGroup(uuid, from, to) {
       const path = `/v1/presentation/${uuid}`;
       const recording = bodies.get(path);
@@ -822,7 +823,6 @@ export async function startFakeProPresenter(): Promise<FakeProPresenter> {
       }
     },
     answerStreams: (...given) => void streamStatuses.push(...given),
-    answerSlideReads: (...given) => void slideReadStatuses.push(...given),
     async close() {
       await stop();
       adapter.stop();
