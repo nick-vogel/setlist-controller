@@ -437,7 +437,7 @@ export function startPlaybackController(
     return true;
   };
   // Holds the song's meter, in place of any song's waiting, until Live's reports for the move settle:
-  // the next report of Live's that is not the tempo or a part of the signature commits it, and so does
+  // the next report of Live's that does not come with a move or a start commits it, and so does
   // METER_SETTLE_MS on the clock with none, so a song never takes the song before's meter, or half of
   // its own (setlist-controller#304). Live reports the signature only when it changes, so it goes to
   // the song at the playhead on each report of the playhead too, and a song entered from one of the
@@ -1350,9 +1350,9 @@ export function startPlaybackController(
 
   const controller: PlaybackController = {
     fromLive(event) {
-      // Every report of Live's but the tempo and the signature, which come with a move, settles the
+      // Every report of Live's but those that come with a move or a start (COMES_WITH_MOVE) settles the
       // waiting meter first, except a lost Live, which drops it.
-      const comesWithMove = event.kind === 'tempo' || event.kind === 'signature-numerator' || event.kind === 'signature-denominator';
+      const comesWithMove = COMES_WITH_MOVE.has(event.kind) || (event.kind === 'playing' && event.playing);
       const goneAway = event.kind === 'connection' && !event.connected;
       if (event.kind === 'position' && settlingCarried) settlingSong = meterSong(event.beats);
       const settled = !comesWithMove && !goneAway && commitMeter();
@@ -1924,6 +1924,21 @@ function sameButSkips(a: SetList, b: SetList): boolean {
 
 // No planned jump made, for a song the playhead is not in.
 const NONE_SPENT: ReadonlySet<number> = new Set();
+
+// The reports Live may send between a move of the playhead and the signature it moved into, in an order
+// not measured for a jump and a start sent together: the tempo and the signature, and the metronome and
+// the loop, which the messages beside that start change. Nor does the start's own report, that Live plays,
+// settle a song's meter, or a song started from stopped would take the song before's
+// (setlist-controller#314).
+const COMES_WITH_MOVE: ReadonlySet<LiveEvent['kind']> = new Set([
+  'tempo',
+  'signature-numerator',
+  'signature-denominator',
+  'metronome',
+  'loop',
+  'loop-start',
+  'loop-length',
+]);
 
 // The commands a held Play goes to Live ahead of (holdPlay). Another start or a Stop takes its place, and
 // the rest ask nothing of the transport.
