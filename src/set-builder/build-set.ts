@@ -183,7 +183,10 @@ export async function buildSet(options: BuildOptions): Promise<BuildResult> {
     stemMap: options.stemMap,
     ...(options.unpitched === undefined ? {} : { unpitched: options.unpitched }),
     pads: options.pads,
-    songs: placed.map(({ song, offset }) => ({ folder: song.folder, title: song.title, start: offset, ...(song.shift === undefined ? {} : { shift: song.shift }) })),
+    songs: placed.map(({ song, number, offset }) => {
+      const order = options.orders?.[number];
+      return { folder: song.folder, title: song.title, start: offset, ...(song.shift === undefined ? {} : { shift: song.shift }), ...(order === undefined ? {} : { order }) };
+    }),
     transitions,
     extras: options.recipe,
   });

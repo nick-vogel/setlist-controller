@@ -1,10 +1,11 @@
 import { existsSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { readAls } from './als.ts';
-import { buildSet, setFolder, setName, type SongSummary, type Transition, type Transposition } from './build-set.ts';
+import { buildSet, setFolder, setName, type SongOrders, type SongSummary, type Transition, type Transposition } from './build-set.ts';
 import { EOS_LIMITS, type EosLimits } from './eos.ts';
 import { listed, matchSongs, songFolders, unreadableLibrary, type LibraryFolders } from './library.ts';
 import { lightsStep } from './lights.ts';
+import { orderWarnings } from './order-lines.ts';
 import { extractLiveEdits } from './live-edits.ts';
 import { PROPRESENTER_AGAIN_MS, PROPRESENTER_TIMEOUT_MS } from './propresenter.ts';
 import { isKey, KEY_GRAMMAR, sameKey, songFolderParts, songNoteKey } from './pads.ts';
@@ -130,6 +131,10 @@ export async function editSet(options: EditOptions): Promise<EditResult> {
     song.chartText === undefined ? undefined : { ...(song.chartKey === undefined ? {} : { chartKey: song.chartKey }), chartText: song.chartText },
   );
 
+  // Each song's order as the plan build read it. An untouched song's locators come from the old set all the same; its order
+  // gives the flags of a section an overlap had cut, which the edit brings back.
+  const orders: SongOrders = Object.fromEntries(planned.songs.flatMap(({ order }, index) => (order === undefined ? [] : [[index + 1, order]])));
+
   const built = await buildSet({
     library: recipe.library,
     template: recipe.template,
@@ -142,6 +147,7 @@ export async function editSet(options: EditOptions): Promise<EditResult> {
     replace: true,
     carryOver: true,
     transitions: planned.transitions,
+    orders,
     pads: recipe.pads,
     recipe: {
       ...(recipe.stemMapPath === undefined ? {} : { stemMapPath: recipe.stemMapPath }),
@@ -160,6 +166,9 @@ export async function editSet(options: EditOptions): Promise<EditResult> {
   });
 
   if (!built.ok) return { ok: false, problems: built.problems };
+  // The lines and warnings of an order go with a song built from the library alone: an untouched song holds what Live
+  // saved, which its order may no longer say.
+  const songs = built.songs.map((song, index) => (planned.untouched.has(index + 1) ? withoutOrder(song) : song));
 
   let manifestProblem: string | undefined;
   if (recipe.setManifest !== undefined) {
@@ -201,12 +210,18 @@ export async function editSet(options: EditOptions): Promise<EditResult> {
     ok: true,
     date: recipe.date,
     setPath: built.setPath,
-    songs: built.songs,
-    warnings: planned.warnings,
+    songs,
+    warnings: [...planned.warnings, ...orderWarnings(planned.songs, songs, songs.map((_, index) => index + 1))],
     lightsLines,
     ...(lightsProblem === undefined ? {} : { lightsProblem }),
     ...(manifestProblem === undefined ? {} : { manifestProblem }),
   };
+}
+
+function withoutOrder(song: SongSummary): SongSummary {
+  const rest = { ...song };
+  for (const key of ['order', 'loops', 'skips', 'jumps', 'orderWarnings'] as const) delete rest[key];
+  return rest;
 }
 
 type PlannedEdit = {
@@ -318,8 +333,9 @@ async function planKey(recipe: SetRecipe, action: Extract<EditAction, { kind: 'k
   }
   const native = await nativeFolder({ library: recipe.library, ...(recipe.pads === undefined ? {} : { pads: recipe.pads }) }, song.folder, wanted);
   if (!native.ok) return { ok: false, problems: [native.problem] };
-  // The song as the plan keeps it: its chart, without its start, which the build places again, or its old shift.
-  const kept: Omit<RecipeSong, 'start'> = { folder: song.folder, title: song.title, ...(song.chartText === undefined ? {} : { ...(song.chartKey === undefined ? {} : { chartKey: song.chartKey }), chartText: song.chartText }) };
+  // The song as the plan keeps it: its chart and its order, without its start, which the build places again, or its old
+  // shift.
+  const kept: Omit<RecipeSong, 'start'> = { folder: song.folder, title: song.title, ...(song.chartText === undefined ? {} : { ...(song.chartKey === undefined ? {} : { chartKey: song.chartKey }), chartText: song.chartText }), ...(song.order === undefined ? {} : { order: song.order }) };
   const everyOther = (except?: number) => new Map(songs.flatMap((_, index) => (index + 1 === except ? [] : [[index + 1, index + 1] as const])));
   const padWarnings = typedPads(transitions, position, position === songs.length).map(
     ({ at, key }) => `The pad after song ${at} keeps its own key, ${key}, and ${song.title} is now in ${wanted}.`,

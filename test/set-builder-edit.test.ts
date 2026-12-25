@@ -613,6 +613,28 @@ describe('the song before the edited position', { timeout: 30_000 }, () => {
     expect(parseSet(locatorList(root)).warnings).toEqual([]);
   }, 20_000);
 
+  it('a section an overlap had cut comes back with the flag its Planning Center order gives it', async () => {
+    const workspace = await createWorkspace();
+    const order = ['Intro', 'Verse 1', 'Chorus', 'Verse 2', 'Chorus', 'Bridge', 'Bridge', 'Interlude', 'Chorus', 'Vamp', 'Chorus', 'Tag'];
+    const built = await buildSet({
+      library: workspace.library,
+      template: workspace.template,
+      stemMap: await readStemMap(),
+      songs: [GOODNESS, GRACE],
+      transitions: { 1: { type: 'overlap' } },
+      orders: { 1: { order, notes: [] } },
+      date: DATE,
+      outputRoot: workspace.outputRoot,
+    });
+    expect(built.ok).toBe(true);
+    expect(locatorList(await readSet(setPath(workspace))).map(({ name }) => name)).not.toContain('1 - Ending');
+
+    const dropped = await editSet({ folder: projectFolder(workspace), action: { kind: 'drop', song: '2' } });
+
+    expect(dropped.ok).toBe(true);
+    expect(locatorList(await readSet(setPath(workspace))).map(({ name }) => name)).toContain('1 - Ending +SKIP');
+  });
+
   it('a song a hand-edited recipe gives an overlap after the last song takes its End from the new build once a song is added after it', async () => {
     const workspace = await createWorkspace();
     const built = await run(['trust', 'grace', '--date', DATE, ...buildPaths(workspace)]);
