@@ -1,7 +1,9 @@
 import { existsSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
-import { readAls } from './als.ts';
+import type { SetManifest } from '../shared/set-manifest.ts';
+import { readAls, type AlsDocument } from './als.ts';
 import { buildSet, setFolder, setName, type SongOrders, type SongSummary, type Transition, type Transposition } from './build-set.ts';
+import type { Voice } from './cue-voice.ts';
 import { EOS_LIMITS, type EosLimits } from './eos.ts';
 import { listed, matchSongs, songFolders, unreadableLibrary, type LibraryFolders } from './library.ts';
 import { lightsStep } from './lights.ts';
@@ -10,6 +12,7 @@ import { extractLiveEdits } from './live-edits.ts';
 import { PROPRESENTER_AGAIN_MS, PROPRESENTER_TIMEOUT_MS } from './propresenter.ts';
 import { isKey, KEY_GRAMMAR, sameKey, songFolderParts, songNoteKey } from './pads.ts';
 import { readRecipe, readStemMapParts, updateRecipe, type RecipeSong, type RecipeSongChart, type SetRecipe, type StemMapParts } from './recipe.ts';
+import { remakeCues } from './remake-cues.ts';
 import { readKey } from '../shared/transpose.ts';
 import { buildManifest, writeSetManifest } from './set-manifest.ts';
 import { songTitle } from './song.ts';
@@ -29,14 +32,17 @@ export const EDIT_USAGE = `Usage:
   pnpm build-set edit [<set folder>] [--date YYYY-MM-DD] [--output-root <folder>] --swap <song> <replacement>
   pnpm build-set edit [<set folder>] [--date YYYY-MM-DD] [--output-root <folder>] --add <song> [--at <pos>]
   pnpm build-set edit [<set folder>] [--date YYYY-MM-DD] [--output-root <folder>] --drop <song>
-  pnpm build-set edit [<set folder>] [--date YYYY-MM-DD] [--output-root <folder>] --key <song> <new key> [--up | --down]`;
+  pnpm build-set edit [<set folder>] [--date YYYY-MM-DD] [--output-root <folder>] --key <song> <new key> [--up | --down]
+  pnpm build-set edit [<set folder>] [--date YYYY-MM-DD] [--output-root <folder>] --cues`;
 
 export type EditAction =
   | { kind: 'swap'; song: string; replacement: string }
   | { kind: 'add'; song: string; at?: number }
   | { kind: 'drop'; song: string }
   // `direction` forces a pitch shift up or down; the shortest shift, from 6 down to 5 up, by default.
-  | { kind: 'key'; song: string; key: string; direction?: ShiftDirection };
+  | { kind: 'key'; song: string; key: string; direction?: ShiftDirection }
+  // Changes no song: makes the spoken cues again from the saved locators (remake-cues.ts).
+  | { kind: 'cues' };
 
 // The way --up or --down forces a --key pitch shift.
 export type ShiftDirection = 'up' | 'down';
@@ -49,6 +55,8 @@ export type EditOptions = {
   proPresenterAgainMs?: number;
   lightsPicks?: string | undefined;
   lightsConfigPath?: string | undefined;
+  // What speaks the spoken cues: macOS `say` by default.
+  voice?: Voice;
 };
 
 export type EditResult =
@@ -106,12 +114,16 @@ export async function editSet(options: EditOptions): Promise<EditResult> {
     return { ok: false, problems: [`Existing set file ${existingAlsPath} was not found.`] };
   }
 
+  let set: AlsDocument;
   let liveEdits;
   try {
-    liveEdits = extractLiveEdits(await readAls(existingAlsPath));
+    set = await readAls(existingAlsPath);
+    liveEdits = extractLiveEdits(set);
   } catch (error) {
     return { ok: false, problems: [`Existing set file ${existingAlsPath} cannot be read: ${oneLine(error)}`] };
   }
+
+  if (options.action.kind === 'cues') return editCues(set, recipe, { folder, setPath: existingAlsPath, name, voice: options.voice });
 
   const planned = await planEdit(recipe, options.action);
   if (!planned.ok) return { ok: false, problems: planned.problems };
@@ -149,6 +161,7 @@ export async function editSet(options: EditOptions): Promise<EditResult> {
     transitions: planned.transitions,
     orders,
     pads: recipe.pads,
+    ...(options.voice === undefined ? {} : { voice: options.voice }),
     recipe: {
       ...(recipe.stemMapPath === undefined ? {} : { stemMapPath: recipe.stemMapPath }),
       ...(recipe.setManifest === undefined ? {} : { setManifest: recipe.setManifest }),
@@ -170,14 +183,7 @@ export async function editSet(options: EditOptions): Promise<EditResult> {
   // saved, which its order may no longer say.
   const songs = built.songs.map((song, index) => (planned.untouched.has(index + 1) ? withoutOrder(song) : song));
 
-  let manifestProblem: string | undefined;
-  if (recipe.setManifest !== undefined) {
-    const manifest = buildManifest(built.songs, charts, built.durations);
-    const err = await writeSetManifest(recipe.setManifest, manifest).then(() => undefined, oneLine);
-    if (err !== undefined) {
-      manifestProblem = `The set is updated, but the set manifest ${recipe.setManifest} cannot be written: ${err}. The chart view still shows the last manifest's charts.`;
-    }
-  }
+  const manifestProblem = await writeManifest(recipe, buildManifest(built.songs, charts, built.durations));
 
   let lightsLines: string[] = [];
   let lightsProblem: string | undefined;
@@ -218,6 +224,32 @@ export async function editSet(options: EditOptions): Promise<EditResult> {
   };
 }
 
+// The set manifest the recipe names, written; the problem when it cannot be.
+async function writeManifest(recipe: SetRecipe, manifest: SetManifest): Promise<string | undefined> {
+  if (recipe.setManifest === undefined) return undefined;
+  const err = await writeSetManifest(recipe.setManifest, manifest).then(() => undefined, oneLine);
+  if (err === undefined) return undefined;
+  return `The set is updated, but the set manifest ${recipe.setManifest} cannot be written: ${err}. The chart view still shows the last manifest's charts.`;
+}
+
+// --cues: the spoken cues made again (remakeCues), and the set manifest written with how long each song's sections play
+// now. No song changes, so the recipe and the Eos cues stay as they are.
+async function editCues(set: AlsDocument, recipe: SetRecipe, place: { folder: string; setPath: string; name: string; voice: Voice | undefined }): Promise<EditResult> {
+  const made = await remakeCues(set, { ...place, library: recipe.library });
+  if (!made.ok) return { ok: false, problems: [made.problem] };
+  const songs = recipe.songs.map((song) => ({ ...song, meter: made.meterAt(song.start) }));
+  const manifestProblem = await writeManifest(recipe, buildManifest(songs, recipe.songs, songs.map((_, index) => made.durations.get(index + 1))));
+  return {
+    ok: true,
+    date: recipe.date,
+    setPath: place.setPath,
+    songs: [],
+    warnings: [`Made ${made.count} spoken ${made.count === 1 ? 'cue' : 'cues'} again from the locators saved in Live. No song changed.`],
+    lightsLines: [],
+    ...(manifestProblem === undefined ? {} : { manifestProblem }),
+  };
+}
+
 function withoutOrder(song: SongSummary): SongSummary {
   const rest = { ...song };
   for (const key of ['order', 'loops', 'skips', 'jumps', 'orderWarnings'] as const) delete rest[key];
@@ -233,7 +265,7 @@ type PlannedEdit = {
   warnings: string[];
 };
 
-async function planEdit(recipe: SetRecipe, action: EditAction): Promise<{ ok: true } & PlannedEdit | { ok: false; problems: string[] }> {
+async function planEdit(recipe: SetRecipe, action: Exclude<EditAction, { kind: 'cues' }>): Promise<{ ok: true } & PlannedEdit | { ok: false; problems: string[] }> {
   const { songs, transitions } = recipe;
 
   if (action.kind === 'swap') {

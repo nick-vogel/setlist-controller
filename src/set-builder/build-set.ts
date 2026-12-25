@@ -2,6 +2,7 @@ import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, rename, rm } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { parseSet } from '../server/set-parser.ts';
+import type { Song as SetSong } from '../shared/snapshot.ts';
 import { withFlags, withLoopFlag, type SectionFlags } from '../shared/locator-flags.ts';
 import { itemsNamed, occurrenceAt } from '../shared/occurrence.ts';
 import { cueClipName, cueSlots } from '../shared/spoken-cues.ts';
@@ -292,18 +293,32 @@ async function renderCues(liveSet: Element, placed: PlacedSong[], options: Build
   if (!cuesTrack(liveSet)) return { ok: true, cues: [] };
   const locators = childElements(child(liveSet, 'Locators', 'Locators'), 'Locator');
   const { songs } = parseSet(locators.map((locator) => ({ name: valueOf(locator, 'Name'), time: Number(valueOf(locator, 'Time')) })));
-  const render = cueRenderer(options.voice ?? sayVoice(), join(options.library, CUES_FOLDER));
+  return speakCues(songs, options, (number, start) => {
+    const song = placed.find((candidate) => candidate.number === number);
+    if (!song) throw new Error(`The built set has no song ${number}.`);
+    const beat = start - song.offset;
+    const tempo = tempoAt(song.song, beat);
+    if (tempo === undefined) throw new Error(`${song.song.folder} has no tempo.`);
+    return { tempo, code: meterCodeAt(song.meter, beat) };
+  });
+}
+
+// Each cue of these songs, rendered, one per slot of the shared rule (cueSlots). `heldAt` gives the tempo and the meter
+// the set holds on the beat where a section first starts in its song. A word the voice cannot speak, or an override in
+// the library's _cues folder that cannot be read, is the one problem that comes back.
+export async function speakCues(
+  songs: SetSong[],
+  { library, voice }: { library: string; voice?: Voice | undefined },
+  heldAt: (song: number, beat: number) => { tempo: number; code: number },
+): Promise<{ ok: true; cues: CueFile[] } | { ok: false; problem: string }> {
+  const render = cueRenderer(voice ?? sayVoice(), join(library, CUES_FOLDER));
   const modified = Math.floor(Date.now() / 1000);
   const readings = await Promise.all(
     cueSlots(songs).list.map(async ({ song: number, name, slot }) => {
       const label = cueClipName(number, name);
       const start = songs.find((song) => song.number === number)?.sections.find((section) => section.name === name)?.time;
-      const song = placed.find((candidate) => candidate.number === number);
-      if (start === undefined || !song) throw new Error(`The built set has no section ${label}.`);
-      const beat = start - song.offset;
-      const tempo = tempoAt(song.song, beat);
-      if (tempo === undefined) throw new Error(`${song.song.folder} has no tempo.`);
-      const code = meterCodeAt(song.meter, beat);
+      if (start === undefined) throw new Error(`The built set has no section ${label}.`);
+      const { tempo, code } = heldAt(number, start);
       const [numerator = 4, denominator = 4] = timeSignature(code).split('/').map(Number);
       try {
         const bytes = await render(name, tempo, code);
@@ -427,7 +442,7 @@ function checkTransitions({ songs, transitions = {} }: CheckOptions): void {
 // set (its audio, a file added by hand, Live's Backup folder) is left among the new one; an edit opts in to carryOver
 // inside writeProject to clone untouched entries and the replaced .als across. A build that fails part way through
 // writing, such as on a WAV the library holds but cannot read, removes what it wrote and leaves the old set as it was.
-async function replaceFolder(folder: string, writeProject: (into: string) => Promise<void>): Promise<void> {
+export async function replaceFolder(folder: string, writeProject: (into: string) => Promise<void>): Promise<void> {
   const work = await mkdtemp(join(dirname(folder), `.${basename(folder)} replacing `));
   const next = join(work, 'new');
   try {

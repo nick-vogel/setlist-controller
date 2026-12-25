@@ -82,7 +82,7 @@ function cueClipsWarning(cueClips: Snapshot['cueClips']): string[] {
       'The cue clips on the CUES track do not match the locators.',
       ...(missing.length > 0 ? [`No cue clip for ${listed(missing)}, so ${missing.length === 1 ? 'it plays' : 'they play'} no spoken cue.`] : []),
       ...(unused.length > 0 ? [`No locator for the cue ${unused.length === 1 ? 'clip' : 'clips'} ${listed(unused)}.`] : []),
-      'Run a build or an edit to make the spoken cues again.',
+      'Save and close the set in Live, then run pnpm build-set edit --cues to make the spoken cues again.',
     ].join(' '),
   ];
 }

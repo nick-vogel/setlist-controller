@@ -13,7 +13,7 @@ import type { PlanSong } from './plan-reader.ts';
 // key and chart text of the plan song at the same position, when it has chart text. A build by song names, with no plan
 // songs, writes no chart key and no chart text. Each song also carries its durations at the same position, when the build
 // gives them (setDurations).
-export function buildManifest(songs: SongSummary[], planSongs?: readonly (Pick<PlanSong, 'chartKey' | 'chartText'> | undefined)[], durations?: SongDurations[]): SetManifest {
+export function buildManifest(songs: Pick<SongSummary, 'folder' | 'title' | 'meter' | 'shift'>[], planSongs?: readonly (Pick<PlanSong, 'chartKey' | 'chartText'> | undefined)[], durations?: readonly (SongDurations | undefined)[]): SetManifest {
   return {
     songs: songs.map(({ folder, title, meter, shift }, index): ManifestSong => {
       const stems = shift === undefined ? songNoteKey(folder) : { ok: true as const, key: shift.key };
