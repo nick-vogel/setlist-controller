@@ -471,7 +471,7 @@ It holds the set's songs in set order, each with its title, the key of its stems
 }
 ```
 
-The server reads the file at start, on Refresh and whenever the file changes, so a new manifest reaches every open page with no restart and no reload. A chart matches a song in the set by the title on its Count Off locator. With no file, every song shows its blocks with no chart text. A file that is not JSON, or whose songs are not in this shape, shows no chart text either, and the server logs its problem.
+The server reads the file at start, on Refresh and whenever the file changes, so a new manifest reaches every open page with no restart and no reload. It also checks the file every 2 seconds, since macOS can miss a change made just as the server starts. A chart matches a song in the set by the title on its Count Off locator. With no file, every song shows its blocks with no chart text. A file that is not JSON, or whose songs are not in this shape, shows no chart text either, and the server logs its problem.
 
 ## 9. The lights: Eos and the DMX cable
 
