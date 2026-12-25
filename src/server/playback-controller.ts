@@ -233,13 +233,23 @@ export function startPlaybackController(
   let askedLoop: { on: boolean; start: number; length: number } | null = null;
   // Stops the timer that forgets the asked-for loop once Live has had time to report it, while one runs.
   let stopLoopTimer: (() => void) | null = null;
-  // Stops the timer that forgets a stop the controller sent, while Live has not reported it. Live takes
-  // messages in order, so it is stopped for any sent after; a lost stop gets no report, hence the timer.
-  let stopWait: (() => void) | null = null;
-  // Stops the timer that forgets a start the controller sent from stopped, while Live has not
-  // reported it. Until that report the snapshot still says stopped, so Play would send Live a second
-  // start behind the first. A lost start gets no report, hence the timer, as for a stop.
-  let startSent: (() => void) | null = null;
+  // The starts from stopped and the stops the controller sent that Live has not reported yet, oldest
+  // first, each with the function that stops its timer: a lost one gets no report, so it is forgotten
+  // after LOOP_REPORT_MS. A Play from start carries its song. Live takes messages in order, so the last
+  // of them says what Live does by the time it takes the next one (liveRuns), whatever a report of an
+  // earlier one says in between (setlist-controller#312).
+  let unreported: { kind: 'start' | 'stop'; song: number | null; cancel: () => void }[] = [];
+  // Stops the timer of a Play from a parked bar whose start waits for the seek's landing (holdPlay),
+  // while one waits.
+  let heldPlay: (() => void) | null = null;
+  // Whether Live has a start on its way that it has not reported, one still held for a landing included:
+  // the snapshot still says stopped, and a second Play would send Live a second start behind the first.
+  const startSent = () => heldPlay !== null || unreported.some(({ kind }) => kind === 'start');
+  // Whether a stop is the last of them, so Live is stopped for any message sent now.
+  const stopSent = () => unreported.at(-1)?.kind === 'stop';
+  // Whether Live's transport runs once it has taken every message sent: by the last start or stop on its
+  // way, or with none, by Live's last report. The one rule for what a press meets in Live.
+  const liveRuns = () => (unreported.length > 0 ? !stopSent() : playing);
   // Live's metronome as its listener last reported it. Null while Live is not connected.
   let metronome: boolean | null = null;
   // Whether the next start from stopped turns Live's metronome on first. A set opens with the
@@ -357,7 +367,12 @@ export function startPlaybackController(
   // keeps it: the start of any section a seek or step since the bar was first parked jumped to, since
   // Live may report an earlier landing after a later one, and the bar itself. Any other report while
   // stopped is a move by hand at the laptop, which forgets it. Null while nothing is parked.
-  let parked: { beat: number; start: number; landings: number[] } | null = null;
+  // jumpedAt is the clock time of its jump, and landed whether Live has reported the playhead on its start
+  // since, which Play waits for (holdPlay).
+  let parked: { beat: number; start: number; landings: number[]; jumpedAt: number; landed: boolean } | null = null;
+  const park = (beat: number, start: number, landings: number[]) => {
+    parked = { beat, start, landings: [...landings, start], jumpedAt: clock.now(), landed: false };
+  };
   // How far on a report after Live's stop may still be the end of the playback before it, whether Live
   // sends that report before its stop's or after, an order not yet measured: the playhead as last reported
   // before the stop, and on from it by the late window, which holds more than one listener interval. Such a
@@ -422,7 +437,7 @@ export function startPlaybackController(
     return true;
   };
   // Holds the song's meter, in place of any song's waiting, until Live's reports for the move settle:
-  // the next report of Live's that is not the tempo or a part of the signature commits it, and so does
+  // the next report of Live's that does not come with a move or a start commits it, and so does
   // METER_SETTLE_MS on the clock with none, so a song never takes the song before's meter, or half of
   // its own (setlist-controller#304). Live reports the signature only when it changes, so it goes to
   // the song at the playhead on each report of the playhead too, and a song entered from one of the
@@ -470,7 +485,7 @@ export function startPlaybackController(
     now: now(shown()),
     jump: waitingJump,
     countIn: countIn !== null,
-    starting: startSent !== null,
+    starting: startSent(),
     endToggles,
     loop: withPassesLeft(loop(liveLoop)),
     safeMode,
@@ -481,13 +496,12 @@ export function startPlaybackController(
   // another song is blocked while safeMode is true and Live is playing, and so is a Previous or Next
   // from Timeline view that would cross into another song. A held count-in keeps Previous and Next
   // inside its song, so they are never refused then. Play from start after a Stop whose report has
-  // not arrived yet starts Live from stopped rather than jumping while playing, so stopWait clears
-  // the guard for it.
+  // not arrived yet starts Live from stopped rather than jumping while playing, so it is not guarded.
   const refuses = (command: Command): boolean => {
     if (!safeMode || !playing) return false;
     const song = activeSong(countIn !== null, waitingJump, now(shown()));
     if (command.kind === 'jump') return command.song !== song;
-    if (command.kind === 'play-from-start') return stopWait === null && command.song !== song;
+    if (command.kind === 'play-from-start') return liveRuns() && command.song !== song;
     if ((command.kind === 'next' || command.kind === 'previous') && command.across && !heldCountIn()) {
       const target = set ? stepTarget(set, now(shown()), shown(), command.kind, true) : null;
       return target !== null && target.song !== song;
@@ -511,7 +525,7 @@ export function startPlaybackController(
     const current = now(shown());
     const target = set ? stepTarget(set, current, shown(), direction, across) : null;
     if (!target) return false;
-    const parks = across && !playing && !stopWait && !startSent && !countIn;
+    const parks = across && !playing && !stopSent() && !startSent() && !countIn;
     const landings = parked?.landings ?? [];
     if (target.section !== 'end') {
       const section = sectionAt(set, target);
@@ -524,7 +538,7 @@ export function startPlaybackController(
       const address = { song: target.song, section: target.section };
       if (cueJump(address, section, null, spendOnLanding)) return true;
       jumpTo(address, section, waitingJump, leavesFileOrder(address), spendOnLanding);
-      if (parks) parked = { beat: section.time, start: section.time, landings: [...landings, section.time] };
+      if (parks) park(section.time, section.time, landings);
       return true;
     }
     // The jump to End, where the end toggle decides, waits as a jump to a section does, and replaces
@@ -532,7 +546,7 @@ export function startPlaybackController(
     const song = set?.songs.find((candidate) => candidate.number === target.song);
     if (!song || song.endCue === null || song.end === null) return false;
     jumpTo(target, { cue: song.endCue, time: song.end });
-    if (parks) parked = { beat: song.end, start: song.end, landings: [...landings, song.end] };
+    if (parks) park(song.end, song.end, landings);
     return true;
   };
 
@@ -587,38 +601,87 @@ export function startPlaybackController(
     askedLoop = null;
   };
 
+  // Records a start or a stop sent to Live until Live reports it, or its time to is up. That timer fires
+  // outside fromLive and command, so it publishes a start's end itself; a stop on its way is on no page.
+  const awaitReport = (kind: 'start' | 'stop', song: number | null = null) => {
+    const message = {
+      kind,
+      song,
+      cancel: clock.every(LOOP_REPORT_MS, () => {
+        forget((other) => other === message);
+        if (kind === 'start') onChange(snapshot());
+      }),
+    };
+    unreported.push(message);
+  };
+
+  const forget = (which: (message: (typeof unreported)[number]) => boolean) => {
+    for (const message of unreported) if (which(message)) message.cancel();
+    unreported = unreported.filter((message) => !which(message));
+  };
+
+  // Live's report that it started or stopped answers the oldest message of that kind, any others of it
+  // right behind, which change nothing in Live, and every message before it, which Live took first. The
+  // ones after it still wait for reports of their own. A report no message asked for is the laptop's.
+  const settleReport = (kind: 'start' | 'stop') => {
+    let last = unreported.findIndex((message) => message.kind === kind);
+    if (last === -1) return;
+    while (unreported[last + 1]?.kind === kind) last += 1;
+    const answered = unreported.slice(0, last + 1);
+    forget((message) => answered.includes(message));
+  };
+
   const askStop = () => {
-    forgetStop();
-    stopWait = clock.every(LOOP_REPORT_MS, forgetStop);
+    awaitReport('stop');
     stopPlaying();
   };
 
-  const forgetStop = () => {
-    stopWait?.();
-    stopWait = null;
-  };
-
-  // The timer fires outside fromLive and command, so it publishes the change itself.
-  const askStart = () => {
-    forgetStart();
-    startSent = clock.every(LOOP_REPORT_MS, () => {
-      forgetStart();
-      onChange(snapshot());
-    });
-  };
-
-  const forgetStart = () => {
-    startSent?.();
-    startSent = null;
-  };
-
-  const startFromStopped = (start: () => void) => {
+  const startFromStopped = (start: () => void, song: number | null = null) => {
     if (metronomeDue) {
       setMetronome(true);
       metronomeDue = false;
     }
     start();
-    askStart();
+    awaitReport('start', song);
+  };
+
+  // Plays from the parked bar: the seek's or step's jump moved Live's start marker to its section's start,
+  // so start_playing plays from there, and a set of the playhead straight after it, with nothing in
+  // between, moves the start to the bar (setlist-controller-archive#619). The playhead is the bar from
+  // here, so the start's report is a start mid-section, and a later Stop then Play resumes through
+  // continue_playing again.
+  const playParked = () => {
+    cancelHeldPlay();
+    if (!parked) return;
+    const { beat, start } = parked;
+    parked = null;
+    startFromStopped(() => {
+      startPlaying();
+      if (beat > start + EPSILON) setSongTime(beat);
+    });
+    position = beat;
+    if (waitingJump) clearJump();
+  };
+
+  // Holds a Play from a parked bar while its jump may still be in Live's tick, since Live may lose the set
+  // of the playhead sent in the tick of a jump and play from the section's start (abletonosc.ts
+  // setSongTime, setlist-controller#77), as a count-in's start waits: until Live reports the landing, or
+  // COUNT_IN_LANDING_MS after the jump. A bar on the section's start needs no set, so it waits for nothing.
+  // Whether it holds. The timer fires outside fromLive and command, so it publishes the change itself.
+  const holdPlay = () => {
+    if (!parked || parked.landed || parked.beat <= parked.start + EPSILON) return false;
+    const left = COUNT_IN_LANDING_MS - (clock.now() - parked.jumpedAt);
+    if (left <= 0) return false;
+    heldPlay = clock.every(left, () => {
+      playParked();
+      onChange(snapshot());
+    });
+    return true;
+  };
+
+  const cancelHeldPlay = () => {
+    heldPlay?.();
+    heldPlay = null;
   };
 
   // Whether the playhead is on a song's End: on it, or less than a bar past it, as a late report of the
@@ -836,9 +899,10 @@ export function startPlaybackController(
     stopLostTimer = null;
   };
 
-  // No jump waits any more, so no count-in is held either, and no jump waits for its spoken cue.
+  // No jump waits any more, so no count-in and no Play is held either, and no jump waits for its spoken cue.
   const clearJump = () => {
     cueWait = null;
+    cancelHeldPlay();
     cancelStartWait();
     cancelLandingWait();
     cancelLostTimer();
@@ -948,7 +1012,7 @@ export function startPlaybackController(
   // A change sent late, within LATE_TAP_MS of the bar line, keeps the old target it replaces, which
   // Live may have jumped to by then (replaced).
   const sendTarget = (old: JumpTarget | null = null) => {
-    if (!countIn || !waitingJump || (stopWait !== null && !countIn.sent)) return;
+    if (!countIn || !waitingJump || (stopSent() && !countIn.sent)) return;
     const target = sectionAt(set, waitingJump);
     if (!target) return;
     const held = countIn;
@@ -990,8 +1054,7 @@ export function startPlaybackController(
     leaveLoopFor({ song, section: 0 });
     jump(first.cue);
     clearJump();
-    startFromStopped(startPlaying);
-    forgetStop();
+    startFromStopped(startPlaying, song);
     // Live starts the song from its top, so the music comes back, the song playing included, and the
     // playhead already on its first locator, which no report then moves it into.
     comesBack({ song, section: 0 }, first.time);
@@ -1287,9 +1350,9 @@ export function startPlaybackController(
 
   const controller: PlaybackController = {
     fromLive(event) {
-      // Every report of Live's but the tempo and the signature, which come with a move, settles the
+      // Every report of Live's but those that come with a move or a start (COMES_WITH_MOVE) settles the
       // waiting meter first, except a lost Live, which drops it.
-      const comesWithMove = event.kind === 'tempo' || event.kind === 'signature-numerator' || event.kind === 'signature-denominator';
+      const comesWithMove = COMES_WITH_MOVE.has(event.kind) || (event.kind === 'playing' && event.playing);
       const goneAway = event.kind === 'connection' && !event.connected;
       if (event.kind === 'position' && settlingCarried) settlingSong = meterSong(event.beats);
       const settled = !comesWithMove && !goneAway && commitMeter();
@@ -1319,8 +1382,7 @@ export function startPlaybackController(
             plannedCued = null;
             dropMeter();
             forgetAskedLoop();
-            forgetStop();
-            forgetStart();
+            forget(() => true);
             clearJump();
             cancelClipRead();
             parked = null;
@@ -1382,7 +1444,7 @@ export function startPlaybackController(
           // does the end of the playback before the stop. Any other is a move by hand that forgets it.
           const trailsStop = stopTail !== null && position !== null && event.beats >= position - EPSILON && event.beats < stopTail;
           if (!trailsStop) stopTail = null;
-          if (parked && !trailsStop && (playing || ![parked.beat, ...parked.landings].some((beat) => near(event.beats, beat)))) parked = null;
+          if (parked && !trailsStop && !heldPlay && (playing || ![parked.beat, ...parked.landings].some((beat) => near(event.beats, beat)))) parked = null;
           // Judged on the jump still waiting, before this report lands it.
           const wrapping = onBraceEnd(event.beats);
           // A jump the report shows lost clears first, so the stop at End sees no jump waiting.
@@ -1415,6 +1477,11 @@ export function startPlaybackController(
           // Live has made the count-in's jump, on a tick before this report, so its start can go. A
           // report anywhere else while it waits is a move Live made before the press.
           if (startWaits(countIn) && !playing && near(event.beats, countIn.landing)) startCount();
+          // Live has made the parked bar's jump, so a Play held for it can go, and a later one need not wait.
+          if (parked && !playing && near(event.beats, parked.start)) {
+            parked.landed = true;
+            if (heldPlay) playParked();
+          }
           sendCountIn();
           followCue(previous, event.beats);
           followPlannedLoop(previous, event.beats, wrapping);
@@ -1425,22 +1492,17 @@ export function startPlaybackController(
         }
         case 'playing': {
           if (event.playing && !playing && position !== null) anchor = { position, at: clock.now(), tempo };
-          if (event.playing) {
-            cancelStartWait();
-            forgetStart();
-          }
-          // Live started at the laptop while a count-in's start waits: Live plays from wherever that
-          // start began, and a start_playing now would restart it, so the count-in ends.
-          if (event.playing && startWaits(countIn)) clearJump();
+          if (event.playing) cancelStartWait();
+          settleReport(event.playing ? 'start' : 'stop');
+          // Live started at the laptop while a count-in's start, or a Play's, waits: Live plays from
+          // wherever that start began, and a start_playing now would restart it, so the wait ends.
+          if (event.playing && (startWaits(countIn) || heldPlay)) clearJump();
           const stops = playing && !event.playing;
           playing = event.playing;
           if (playing) stopTail = null;
           else if (stops && position !== null) stopTail = position + lateWindow();
           // A stop ends a wrap, so the report after it is judged from where the playhead is.
-          if (!playing) {
-            forgetStop();
-            wrapFrom = null;
-          }
+          if (!playing) wrapFrom = null;
           // Live drops a jump that waits for the bar line when it stops, so the jump no longer waits,
           // and neither does one held for its spoken cue, which Live never got.
           if (!playing && (barLine !== null || cueWait)) {
@@ -1548,6 +1610,9 @@ export function startPlaybackController(
       // nothing, and the server's own toggles and the metronome leave the playhead where it is.
       const planCalled = plannedCued;
       if (!KEEPS_PLANNED_CALL.has(command.kind)) plannedCued = null;
+      // A command that moves a playing Live comes after the Play before it, so a Play still held for its
+      // landing goes first.
+      if (heldPlay && AFTER_HELD_PLAY.has(command.kind)) playParked();
       switch (command.kind) {
         case 'jump': {
           // A target that is not in the set, or no set yet, is ignored.
@@ -1568,6 +1633,10 @@ export function startPlaybackController(
           // A song that is not in the set, or has no sections, is ignored.
           const first = sectionAt(set, { song: command.song, section: 0 });
           if (!first) return;
+          // A second tap while the first one's start is on its way: Live is starting this song from its
+          // top already, and a jump there would play its first bar twice.
+          const sentLast = unreported.at(-1);
+          if (sentLast?.kind === 'start' && sentLast.song === command.song) return;
           // Playing, the jump waits for the bar line, as a tap does, and continue_playing changes
           // nothing: start_playing would restart Live from its start marker at once. Stopped, Live
           // jumps at once, and the jump moves its start marker, which start_playing plays from;
@@ -1575,41 +1644,34 @@ export function startPlaybackController(
           // (setlist-controller#13).
           // The song plays again from its top, with every planned jump to make.
           forgetSpent();
-          if (playing && stopWait === null) {
+          if (liveRuns()) {
             jumpTo({ song: command.song, section: 0 }, first);
             startedSong = command.song;
-            continuePlaying();
+            // Not with a start still on its way: were that one lost, this would resume Live mid-song.
+            if (unreported.length === 0) continuePlaying();
           } else startFromTop(command.song, first);
           break;
         }
         case 'play':
           // Only while Live is stopped, with no start sent that Live has not reported yet, a
           // count-in's included. Live resumes where it last stopped, and ignores any jump made while
-          // stopped (setlist-controller#13). A stopped jump still waiting on its report clears too,
-          // since Live plays from the stop point instead.
-          if (playing || countIn || startSent) return;
+          // stopped (setlist-controller#13), or plays from the parked bar when there is one (playParked).
+          // A stopped jump still waiting on its report clears too, since Live plays from the stop point
+          // instead.
+          if (playing || countIn || startSent()) return;
           startedSong = null;
           if (parked) {
-            // From a parked bar: the seek's or step's jump moved Live's start marker to its section's
-            // start, so start_playing plays from there, and a set of the playhead straight after it,
-            // with nothing in between, moves the start to the bar (setlist-controller-archive#619). The
-            // playhead is the bar from here, so the start's report is a start mid-section, and a later
-            // Stop then Play resumes through continue_playing again.
-            const { beat, start } = parked;
-            parked = null;
-            startFromStopped(() => {
-              startPlaying();
-              if (beat > start + EPSILON) setSongTime(beat);
-            });
-            position = beat;
-          } else startFromStopped(continuePlaying);
+            if (!holdPlay()) playParked();
+            break;
+          }
+          startFromStopped(continuePlaying);
           if (waitingJump) clearJump();
           break;
         case 'seek': {
           // Only while Live is stopped, with no start or stop on its way to Live and no count-in held:
           // Live is playing then, or about to. The server has snapped the beat to a bar line, so it
           // sits in a section; one that sits in none is ignored.
-          if (playing || stopWait || startSent || countIn) return;
+          if (playing || stopSent() || startSent() || countIn) return;
           const address = now(command.beat);
           const section = address && sectionAt(set, address);
           if (!section) return;
@@ -1619,7 +1681,7 @@ export function startPlaybackController(
           const current = intended();
           if (current && (command.beat < current.start - EPSILON || command.beat >= current.start + current.length - EPSILON)) loopOff();
           jump(section.cue);
-          parked = { beat: command.beat, start: section.time, landings: [...(parked?.landings ?? []), section.time] };
+          park(command.beat, section.time, parked?.landings ?? []);
           break;
         }
         case 'count-in': {
@@ -1659,7 +1721,7 @@ export function startPlaybackController(
           leaveLoopFor({ song: song.number, section: command.section });
           jump(holder.cue);
           clearJump();
-          forgetStop();
+          forget((message) => message.kind === 'stop');
           startedSong = null;
           waitingJump = { song: song.number, section: command.section };
           countIn = { count: { time: from, end: target.time }, sent: false, reached: false, landing: holder.time, started: false };
@@ -1668,9 +1730,9 @@ export function startPlaybackController(
           break;
         }
         case 'stop':
-          // A count-in whose start still waits for its landing has started nothing, so it ends at
-          // once, and the stop goes as every Stop does.
-          if (!playing && startWaits(countIn)) {
+          // A count-in or a Play whose start still waits for its landing has started nothing, so it ends
+          // at once, and the stop goes as every Stop does.
+          if (!playing && (startWaits(countIn) || heldPlay)) {
             clearJump();
             askStop();
             break;
@@ -1771,7 +1833,7 @@ export function startPlaybackController(
           // a locator added, moved or deleted at the laptop since the last read shifts the indexes, and AbletonOSC
           // reports no such edit. It keeps every other part of the locator's name as Live holds it, and the read
           // straight after it changes the set, and only then the snapshot (setlist-controller#61).
-          if (playing || stopWait || startSent || countIn || renameWaiting) return;
+          if (playing || stopSent() || startSent() || countIn || renameWaiting) return;
           const song = set?.songs.find((candidate) => candidate.number === command.song);
           const section = song?.sections[command.section];
           const name = section && locatorNames[section.cue];
@@ -1816,8 +1878,7 @@ export function startPlaybackController(
       closed = true;
       dropMeter();
       forgetAskedLoop();
-      forgetStop();
-      forgetStart();
+      forget(() => true);
       clearJump();
       cancelClipRead();
     },
@@ -1863,6 +1924,25 @@ function sameButSkips(a: SetList, b: SetList): boolean {
 
 // No planned jump made, for a song the playhead is not in.
 const NONE_SPENT: ReadonlySet<number> = new Set();
+
+// The reports Live may send between a move of the playhead and the signature it moved into, in an order
+// not measured for a jump and a start sent together: the tempo and the signature, and the metronome and
+// the loop, which the messages beside that start change. Nor does the start's own report, that Live plays,
+// settle a song's meter, or a song started from stopped would take the song before's
+// (setlist-controller#314).
+const COMES_WITH_MOVE: ReadonlySet<LiveEvent['kind']> = new Set([
+  'tempo',
+  'signature-numerator',
+  'signature-denominator',
+  'metronome',
+  'loop',
+  'loop-start',
+  'loop-length',
+]);
+
+// The commands a held Play goes to Live ahead of (holdPlay). Another start or a Stop takes its place, and
+// the rest ask nothing of the transport.
+const AFTER_HELD_PLAY: ReadonlySet<Command['kind']> = new Set(['jump', 'next', 'previous', 'loop']);
 
 // The commands that leave a fired planned call standing (the command case of the controller).
 const KEEPS_PLANNED_CALL: ReadonlySet<Command['kind']> = new Set([
