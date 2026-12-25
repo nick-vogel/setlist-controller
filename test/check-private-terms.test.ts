@@ -366,6 +366,8 @@ describe('pnpm check:private on IP addresses', () => {
       'The stage network is 10.255.255.255, 172.16.0.1, 172.31.255.255 and http://192.168.10.50:8080/leader.',
       'The app on 127.0.0.1:3000 listens on 0.0.0.0, with the subnet mask 255.255.255.0 or 255.0.0.0.',
       'tcp4  0  0  192.168.1.20.52311  192.0.2.10.443  ESTABLISHED',
+      'http://stage-2.192.0.2.10.nip.io:8080/leader, worker-2.192.168.1.20, app_1.10.0.0.5.443 and stage-2.192.0.2.10.1-a.nip.io.',
+      'The shares \\\\v2.192.0.2.10\\sets and "\\n2.192.0.2.10".',
       'A log says "up\\n192.168.1.20\\t10.0.0.5\\n".',
       'Versions 1.2.3, 3.12, 1.2.3.4.5.6, v10.0.0.1, v11.2.3.4.5, V3.3.11.2, v1.10.0.0.1-beta and 300.1.1.1.',
       'Mozilla/5.0 Chrome/141.0.0.0 Safari/537.36',
@@ -473,6 +475,16 @@ describe('pnpm check:private on IP addresses', () => {
       `tcp6  0  0  ${tailnetIPv6}.52311  2001:db8::7.443  ESTABLISHED`,
     ];
     expect((await named(texts, IPV6)).texts).toEqual(texts);
+  });
+
+  it('reads an address in a percent-encoded URL, once or twice encoded, and beside a colour code', async () => {
+    const link = (host: string) => `https://example.com/?next=${encodeURIComponent(`http://${host}:8080/leader`)}`;
+    const forms = [link, (host: string) => link(link(host)), (host: string) => `mailto:a@example.com?body=On%20${host}`, (host: string) => `"\\u001b[32m${host}\\u001b[0m"`];
+    const refused = [tailnet, tailnetIPv6].flatMap((host) => forms.map((form) => form(host)));
+    const texts = [...['192.0.2.10', '192.168.1.20', '127.0.0.1', '2001:db8::7'].flatMap((host) => forms.map((form) => form(host))), ...refused];
+    const result = await named(texts, IPV4);
+    expect(result.texts).toEqual(refused.slice(0, forms.length));
+    expect(lines(result.stderr, IPV6).map((line) => texts[line - 1])).toEqual(refused.slice(forms.length));
   });
 
   it('fails a file whose name holds an address, and names the file without it', async () => {

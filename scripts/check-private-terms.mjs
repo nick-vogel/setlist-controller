@@ -82,12 +82,30 @@ const terms = (listExists ? readFileSync(termsFile, 'utf8') : '')
     return { number, breaks, pattern: new RegExp(word ? `(?<![\\p{L}\\p{N}_])${body}(?![\\p{L}\\p{N}_])` : body, 'giu') };
   });
 
-// A dotted quad is exactly four numbers in a row within a run of dotted labels, or five where the last can be a port, as
-// macOS prints an address in `netstat` and `tcpdump` (`192.0.2.1.443`). A longer row is no address, and a label holding a letter is a name beside it, as in `node1.<ip>.nip.io` or `<ip>.3s`. A
-// number at the end of a row that `-`, `_` or a letter joins to a name may be part of that name instead (`worker-2.<ip>`,
-// `<ip>.1-a.nip.io`), so the row is read both with and without it. A run's first label `v1` is a version mark whose
-// number counts as one of the row's (`v1.10.0.0.1`), unless something that joins a host name or a path comes before it.
-// One straight after a browser's product token in a user agent, such as `Chrome/`, is a version, not an address.
+// A string escape, such as a written `\n`, or a colour code after a written escape character, whose letters are no part
+// of the text after it.
+const STRING_ESCAPE = /\\(?:(?:x1[bB]|u001[bB]|033|e)\[[0-9;]*m|x[0-9A-Fa-f]{2}|u[0-9A-Fa-f]{4}|[abefnrtv0])/g;
+/** What the IPv4 check reads in place of an escape, so it knows that a number there may still be part of a name. */
+const ESCAPED = '\0';
+/**
+ * The text with its percent-encoded ASCII characters read, as a URL inside another URL's query holds them
+ * (`http%3A%2F%2F<ip>%3A8080`), and those of a URL encoded twice.
+ */
+const percentDecoded = (text) => {
+  let decoded = text;
+  for (let pass = 0; pass < 3; pass++) decoded = decoded.replace(/%([0-7][0-9A-Fa-f])/g, (_, code) => String.fromCharCode(parseInt(code, 16)));
+  return decoded;
+};
+const isQuad = (labels) => labels.length === 4 && labels.every((label) => label.length <= 3 && Number(label) <= 255);
+
+// A dotted quad is exactly four numbers in a row within a run of dotted labels, or five where the last can be a port,
+// as macOS prints an address in `netstat` and `tcpdump` (`192.0.2.1.443`). A longer row is no address, and a label
+// holding a letter is a name beside it, as in `node1.<ip>.nip.io` or `<ip>.3s`. A number at the end of a row that `-`,
+// `_` or a letter joins to a name may be part of that name instead (`worker-2.<ip>`, `<ip>.1-a.nip.io`), so the row is
+// read both with and without it, and five numbers after such a name are the name's number and an address where the last
+// four can be one, not an address and its port. A run's first label `v1` is a version mark whose number counts as one
+// of the row's (`v1.10.0.0.1`), unless something that joins a host name or a path comes before it. One straight after a
+// browser's product token in a user agent, such as `Chrome/`, is a version, not an address.
 const DOTTED_RUN = /[A-Za-z0-9]+(?:\.[A-Za-z0-9]+)*/g;
 const JOINS_NAME = /[-_\p{L}\p{N}]/u;
 const JOINS_HOST = /[-_/@\\\p{L}\p{N}]/u;
@@ -104,14 +122,14 @@ const dottedQuads = function* (text) {
         continue;
       }
       if (from < 0) continue;
-      const heads = from === 0 && JOINS_NAME.test(before) ? [0, 1] : [from];
+      const joined = from === 0 && (JOINS_NAME.test(before) || before === ESCAPED);
+      const heads = joined ? [0, 1] : [from];
       const tails = at === labels.length && JOINS_NAME.test(text[index + run.length] ?? '') ? [at, at - 1] : [at];
       for (const head of heads) {
         for (const tail of tails) {
           const quad = labels.slice(head, Math.min(tail, head + 4));
-          const port = tail - head === 5 ? Number(labels[tail - 1]) : 0;
-          if (quad.length !== 4 || tail - head > 5 || port > 65535) continue;
-          if ((head === 0 && marked) || quad.some((label) => label.length > 3)) continue;
+          if (!isQuad(quad) || tail - head > 5 || (head === 0 && marked)) continue;
+          if (tail - head === 5 && (Number(labels[tail - 1]) > 65535 || (joined && head === 0 && isQuad(labels.slice(1, 5))))) continue;
           if (head === 0 && BROWSER.test(text.slice(Math.max(0, index - 20), index))) continue;
           yield quad.map(Number);
         }
@@ -143,13 +161,12 @@ const allowedIPv4 = ([a, b, c, d]) =>
   a === 255 ||
   (a === 0 && b === 0 && c === 0 && d === 0) ||
   ALLOWED_VALUES.has([a, b, c, d].join('.'));
-// A string escape, such as `\n`, whose letter is no part of the text after it. The IPv4 check reads a text both with and
-// without them, since the same letters may be the start of a name, as in the share `\\v2.<ip>\files`.
-const STRING_ESCAPE = /\\(?:x[0-9A-Fa-f]{2}|u[0-9A-Fa-f]{4}|[abefnrtv0])/g;
+// The IPv4 check reads a text as it is too, since the letters of an escape may be the start of a name, as in the share
+// `\\v2.<ip>\files`.
 const holdsOtherIPv4 = (text) => {
-  if (!/\d\.\d/.test(text)) return false;
-  for (const reading of new Set([text, text.replace(STRING_ESCAPE, ' ')])) {
-    for (const octets of dottedQuads(reading)) if (octets.every((octet) => octet <= 255) && !allowedIPv4(octets)) return true;
+  if (!/\d\.\d/.test(percentDecoded(text))) return false;
+  for (const reading of new Set([text, text.replace(STRING_ESCAPE, ESCAPED), percentDecoded(text).replace(STRING_ESCAPE, ESCAPED)])) {
+    for (const octets of dottedQuads(reading)) if (!allowedIPv4(octets)) return true;
   }
   return false;
 };
@@ -194,8 +211,8 @@ const allowedIPv6 = (address) => {
   return mapped !== null && allowedIPv4(mapped.slice(1).flatMap((part) => [parseInt(part, 16) >> 8, parseInt(part, 16) & 255]));
 };
 const holdsOtherIPv6 = (text) => {
-  if (!/::|(?::[0-9A-Fa-f]+){7}/.test(text)) return false;
-  const plain = text.replace(STRING_ESCAPE, ' ');
+  const plain = percentDecoded(text).replace(STRING_ESCAPE, ' ');
+  if (!/::|(?::[0-9A-Fa-f]+){7}/.test(plain)) return false;
   for (const { 0: run, index } of plain.matchAll(COLON_RUN)) {
     const end = index + run.length;
     const addresses = ipv6Readings(run, plain[index - 1] ?? '', plain.slice(end, end + 2)).map((reading) => new URL(`http://[${reading}]`).hostname.slice(1, -1));
