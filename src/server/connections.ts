@@ -93,7 +93,8 @@ const EPSILON = 1e-4;
 // straight to the next song's first slide, and the End cue the playhead plays into then sends no
 // clear and no End or Ending group: nothing after the crossing went early, and when it did not, as
 // after a Fade out or a pause at its send time, the crossing's slide at once, measured against its
-// beat less the lead, as a landing there shows it, counted as sent early. A jump that
+// beat less the lead, as a landing there shows it, counted as sent early. While a jump waits, the End
+// keeps its own clear or group, since the playhead may never reach the next song. A jump that
 // lands on that End, as Next on the song's last section does, sends no clear and no End either: after
 // the crossing went early it sends nothing, and since the jump's request dropped the change the
 // crossing scheduled, its End schedules the next change again; before, it shows the crossing at once.
@@ -1134,7 +1135,9 @@ export function startConnections({
         // there sends no clear before the crossing. So too a song's End the playhead played into inside
         // the crossing's lead (endInsideLead) when the crossing did not go early, as after a Fade out or
         // a pause at its send time: the End sends the crossing's slide, measured against its beat less
-        // the lead, and no clear and no End or Ending group. So too a section that clears, played into,
+        // the lead, and no clear and no End or Ending group, but never while the prediction is unknown,
+        // as while a jump waits, since the playhead may never reach the next song: the End keeps its own
+        // clear or group. So too a section that clears, played into,
         // whose clear the next section's slide 1 on a pickup, or the crossing's, passes (coveredClear),
         // when that slide did not go early, as after a Fade out once the producer arms ProPresenter
         // again, or a pause at its send time: the section sends that slide, measured against its beat
@@ -1150,7 +1153,7 @@ export function startConnections({
           change !== null &&
           here !== null &&
           (intoEnd
-            ? song !== undefined && endInsideLead(entry, song, change)
+            ? song !== undefined && endInsideLead(entry, song, change) && predict(change.beat) !== null
             : clearing
               ? coveredClear(entry, cue, change) && here <= untilBeat(change) + EPSILON
               : here >= change.beat - leadOf(entry) - EPSILON && here <= untilBeat(change) + EPSILON);

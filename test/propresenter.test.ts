@@ -5352,6 +5352,27 @@ describe('the lyric lead', () => {
     expect((await sent()).slice(before)).toEqual([trigger(HOLY_FOREVER, 0)]);
   });
 
+  // The jump takes the playhead away before Holy Forever, so its first slide must not go up meanwhile
+  // (setlist-controller#313).
+  it("sends Ancient Gates' End clear, never Holy Forever's Count Off slide, when a jump tapped before the End still waits, and the jump's own slide on its landing", async () => {
+    const { leader, lead, next, play, sent } = await leadRig(36, { cuePoints: INSIDE_LEAD_CUE_POINTS });
+    await lead({ kind: 'set-end-toggle', song: 1, toggle: 'continue' }, (snapshot) => snapshot.endToggles[1] === 'continue');
+    await play(5, 41);
+    const before = (await sent()).length;
+
+    // The jump to Verse 1 waits for the bar line on 44, past the End on 43.
+    const waiting = next((snapshot) => snapshot.jump?.section === 2);
+    leader.send({ kind: 'jump', song: 1, section: 2 });
+    await waiting;
+    await play(2.5, 43.5);
+    expect((await sent()).slice(before)).toEqual([CLEAR]);
+    const landed = next((snapshot) => snapshot.jump === null && snapshot.position !== null && snapshot.position < 24);
+    rig!.live.advance(BEAT_MS);
+    await landed;
+
+    expect((await sent()).slice(before)).toEqual([CLEAR, trigger(ANCIENT_GATES, 1)]);
+  });
+
   it("measures Holy Forever's Count Off slide, sent for Ancient Gates' End, against its beat less the lead, and logs no line for the End", async () => {
     const path = join(await newFolder(), 'cue-lateness.log');
     const { play, sent, before } = await fadedInsideLead({ path });
