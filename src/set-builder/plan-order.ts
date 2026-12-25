@@ -96,7 +96,7 @@ export function plannedFlags({
   dropped?: ReadonlySet<number>;
   countOff?: boolean;
 }): { flags: Map<number, PlannedFlags>; warnings: OrderWarning[] } {
-  const { loops, warnings } = plannedLoops({ sections, order, notes });
+  const { loops, warnings } = plannedLoops({ sections, order, notes, dropped });
   const loopsOnly = new Map([...loops].map(([index, loop]) => [index, { loop }]));
   const walk = order.length === 0 ? undefined : walkOrder(sections, order);
   if (!walk?.ok) return { flags: loopsOnly, warnings };
@@ -144,8 +144,18 @@ function firstUnplayed(steps: readonly OrderStep[], path: readonly number[], fla
 // walk takes for an entry of that name, or, with no entry of that name, each section the walk plays whose own name is
 // the note's by the order name rule, so "loop Chorus" flags the "Chorus 1" and "Chorus 2" of an order that numbers
 // them. Playing in file order, it is every section of that name by the order name rule. Open replaces a count on the
-// same section. A note whose name flags no section is a warning.
-function plannedLoops({ sections, order, notes }: { sections: readonly string[]; order: readonly string[]; notes: readonly string[] }): {
+// same section. A note whose name flags no section, or only sections the built set drops, is a warning.
+function plannedLoops({
+  sections,
+  order,
+  notes,
+  dropped,
+}: {
+  sections: readonly string[];
+  order: readonly string[];
+  notes: readonly string[];
+  dropped: ReadonlySet<number>;
+}): {
   loops: Map<number, PlannedLoop>;
   warnings: OrderWarning[];
 } {
@@ -164,7 +174,7 @@ function plannedLoops({ sections, order, notes }: { sections: readonly string[];
   }
   for (const name of notes.map(loopNote).filter((name) => name !== undefined)) {
     const flagged = notedSections(name, sections, steps);
-    if (flagged.length === 0) warnings.push({ kind: 'note', name });
+    if (flagged.every((index) => dropped.has(index))) warnings.push({ kind: 'note', name });
     for (const index of flagged) loops.set(index, { passes: null });
   }
   return { loops: new Map([...loops].toSorted(([a], [b]) => a - b)), warnings };

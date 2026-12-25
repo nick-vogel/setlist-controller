@@ -204,6 +204,22 @@ describe('the planned loops', () => {
   });
 });
 
+describe('a loop note and the sections the built set drops', () => {
+  const sections = ['Verse', 'Outro', 'Ending'];
+  const dropped = new Set([2]);
+
+  it('warns of a note that names only dropped sections, with an order and with none', () => {
+    expect(plannedLoops({ sections, order: [], notes: ['loop Ending'], dropped }).warnings).toEqual([{ kind: 'note', name: 'Ending' }]);
+    expect(plannedLoops({ sections, order: sections, notes: ['loop Ending'], dropped }).warnings).toEqual([{ kind: 'note', name: 'Ending' }]);
+  });
+
+  it('gives no warning for a note that names a section the set holds beside a dropped one', () => {
+    const { loops, warnings } = plannedLoops({ sections: ['Verse', 'Outro', 'Ending', 'Outro'], order: [], notes: ['loop Outro'], dropped: new Set([2, 3]) });
+    expect(loops.get(1)).toEqual({ passes: null });
+    expect(warnings).toEqual([]);
+  });
+});
+
 describe('the planned skips and jumps', () => {
   it('skips a section the order passes over', () => {
     expect(plannedFlags({ sections: ['Verse 1', 'Verse 2', 'Chorus'], order: ['Verse 1', 'Chorus'], notes: [] })).toEqual({

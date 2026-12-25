@@ -98,6 +98,17 @@ describe('the planned loops in the Sunday set', () => {
     expect(result.ok && result.songs[0]?.loops).toEqual(['Outro +LOOP']);
   });
 
+  it('warns of a loop note whose only section an overlap drops, since it loops nothing in the built set', async () => {
+    const { root, result } = await build(await createWorkspace({ sharedLibrary: true }), [GRACE, GREAT_ARE], {
+      transitions: { 1: { type: 'overlap' } },
+      orders: { 1: order([], ['loop Ending']) },
+    });
+
+    expect(names(root)).not.toContain('1 - Ending');
+    expect(flagged(root)).toEqual([]);
+    expect(result.ok && result.songs[0]?.orderWarnings).toEqual([{ kind: 'note', name: 'Ending' }]);
+  });
+
   it('never flags the Count Off, the End, a Pad or a Pad Out, which the walk does not see', async () => {
     const { root } = await build(await createWorkspace(), [GRACE], { orders: { 1: order([], ['loop Count Off', 'loop End']) } });
 
