@@ -171,16 +171,22 @@ import type { FileCheck, SlidePlan, Target, TargetButton, TargetReport } from '.
 // it to the slide whose text the frame shows (decide), and a presentation/current naming another
 // presentation moves it there (nowIn). A press's request is chosen when its turn in line comes,
 // so a cue's clear handed before it counts. Before any slide of the presentation last triggered has
-// shown, as when ProPresenter refused the next song's first trigger after a clear, and after a clear
-// made in ProPresenter itself, the buttons send the active paths as ever. A 404 to next or previous, or to the
-// index trigger past the last slide, from the last slide shown, crosses the playlist picked on the row
+// shown, as when ProPresenter refused the next song's first trigger after a clear, the buttons send the
+// active paths as ever. After a clear made in ProPresenter itself, and after a restart, they send the
+// active path first, and its 404 with no presentation active is followed by the same index trigger as
+// after a clear of the server's own (setlist-controller#334), but only when it is sure which slide was
+// the last (placed): not after a change by hand onto a slide the frame does not tell from another
+// (placeOf), as any of MC's or a chorus sung twice, nor from the song before once the next song's
+// trigger went out. A 404 to next or previous, or to the index trigger past the last slide, from the
+// last slide shown, crosses the playlist picked on the row
 // (setlist-controller#561): Next slide triggers slide 1 of the next presentation item, and Previous
 // slide the last slide of the one before, skipping headers and placeholders, from the place in the
 // playlist the last slide shown was triggered from, or else the first that holds its presentation. A
 // crossing into an item that is no song of the set reports that item moved out (target.ts), which
 // pauses ProPresenter until Arm or the music comes back, the next song's Count Off cue, as a Fade out's
 // pause ends (connections.ts), so no cue lands on Facetime or MC. A 404 while ProPresenter has no
-// presentation active, as after a clear made in ProPresenter itself or a restart, crosses nothing.
+// presentation active, as after a clear made in ProPresenter itself or a restart, crosses nothing, so
+// Next slide from the last slide of a presentation finds nothing to move then.
 // With no pick read, a last slide shown in no item of it, or no item past it, the 404 is nothing to
 // move, which the row says in a state line, "Pressed Next slide: nothing to move.", while ProPresenter
 // stays online. The last slide shown follows the presentation ProPresenter names active in a
@@ -480,7 +486,7 @@ function proPresenterTarget({
   // before the latest cue may bring, until BUTTON_FRAME_MS after its 2xx (triggersOut), or a slide a
   // button press since may bring (buttonBrings); any other frame that shows a slide is a change by hand.
   let windowEnd = -Infinity;
-  let triggersOut: { slides: Set<string>; until: number; shown?: boolean }[] = [];
+  let triggersOut: { slides: Set<string>; until: number; shown?: boolean; framed?: boolean }[] = [];
   // The expected slide, as a set of at most one text, or null for none: a cue's trigger sets it to the
   // slide it triggers, and the presentation it triggers is kept, for the slides a button may bring; a
   // cue's clear sets it to none, and so does the producer's Arm (armed), which hands the screen back to
@@ -502,6 +508,9 @@ function proPresenterTarget({
   // stream repeats a slide, and decides nothing about a change by hand. Each frame marks the triggers out
   // whose slide it shows (triggersOut), so a trigger's answer knows whether its own frame came.
   let onScreen: SlideShown | null = null;
+  // Whether the screen is known to show no slide, by a frame that said so, since the last slide or
+  // accepted trigger or press.
+  let blank = false;
   // The slide an accepted button press moved to, by its text, until a frame shows it, a change by hand
   // or none, or the next command is accepted, and null for none or a slide with no words, which many
   // groups hold.
@@ -518,6 +527,10 @@ function proPresenterTarget({
   // a Next slide or Previous slide answered 2xx moves it, and a change by hand moves it too (decide).
   // Kept across going offline, since ProPresenter's screen is as it was after a reconnect.
   let lastShown: Shown | null = null;
+  // The last slide a frame showed and the one after it, by their text, which places an unsure last slide
+  // shown and vouches for a sure one (placed), or null while it is not the screen's: once an accepted
+  // trigger or press moved on with no frame yet.
+  let lastSeen: Seen | null = null;
   let blanked = false;
   // The presentation ProPresenter has active, as far as the adapter knows: the one a presentation/current
   // frame last named (nowIn), or a trigger the adapter sent made active, and none after a clear, a
@@ -932,6 +945,7 @@ function proPresenterTarget({
       active = null;
       leftOn = null;
       pressedTo = null;
+      blank = true;
       slideChanges += 1;
       slideFound({ lines: null });
       slide = null;
@@ -948,8 +962,11 @@ function proPresenterTarget({
   const nowIn = (named: Presentation) => {
     active = read?.presentations.find(({ uuid }) => uuid === named.uuid) ?? named;
     if (lastShown?.presentation.uuid === active.uuid) return;
+    // With no status/slide of its own yet, the last frame is still the presentation's before.
+    if (lastSeen !== null && lastShown !== null && withText(lastShown.presentation, lastSeen.text).length > 0) lastSeen = null;
     const index = onScreen === null ? -1 : active.groups.flatMap(({ slides }) => slides).indexOf(onScreen.text);
-    lastShown = { presentation: active, index: Math.max(index, 0) };
+    const place = lastSeen && placeOf(active, lastSeen);
+    lastShown = { presentation: active, index: place ?? Math.max(index, 0), unsure: place === null };
     blanked = false;
   };
   // Whether a status/slide frame is a change by hand, which is reported whatever the arm state, as the
@@ -983,41 +1000,65 @@ function proPresenterTarget({
     leftOn = null;
     const shows = (screen: SlideShown | null) => current !== null && screen !== null && (uuid !== null && screen.uuid !== null ? uuid === screen.uuid : current === screen.text);
     const repeat = shows(onScreen) || shows(left?.screen ?? null);
+    // Whether the screen was known, a slide or none, so a frame of another slide is a move. A trigger's
+    // own frame comes once, so another slide with its text after it is no longer the trigger's.
+    const moved = onScreen !== null || blank || (left !== null && left.screen !== null);
+    blank = current === null;
+    const framed = triggersOut.find(({ slides, framed }) => current !== null && !framed && slides.has(current));
+    if (framed) framed.framed = true;
     onScreen = current === null ? null : { uuid, text: current };
     for (const held of triggersOut) if (current !== null && held.slides.has(current)) held.shown = true;
     if (current === null || current === pressedTo) pressedTo = null;
-    if (current === null || repeat) return;
-    const own = now <= windowEnd || brought >= 0 || current === left?.pressed || triggersOut.some(({ slides }) => slides.has(current)) || (current === NO_WORDS && !cueAccepted);
+    if (current === null) return;
+    lastSeen = { text: current, next: slideText(next), behind: buttonBrings.length > 0 };
+    if (repeat) return;
+    const brings = brought >= 0 || current === left?.pressed || framed !== undefined;
+    const caused = now <= windowEnd || brings || triggersOut.some(({ slides }) => slides.has(current));
+    if (!caused) place(lastSeen, moved || !expected?.has(current));
+    // A press by hand inside a window passes for the adapter's own, but it leaves the last slide shown
+    // unsure: the screen moved off a slide a frame had shown, or to another than the one last shown.
+    else if (!brings && lastShown && (moved || !agrees(lastShown, lastSeen))) lastShown = { ...lastShown, unsure: true };
+    const own = caused || (current === NO_WORDS && !cueAccepted);
     if (expected?.has(current)) return;
     if (!own) {
       pressedTo = null;
       report?.changedByHand();
-      movedByHand(current);
     }
     if (cueOut !== null && brought < 0) return;
     expected = slideShowing(current) ?? expected;
   };
 
-  // A change by hand moves the last slide shown to the slide of the presentation ProPresenter last named
-  // active, or else of the presentation last triggered, whose text the frame shows, the nearest to the
-  // one it held when the text repeats, as a chorus does, or to the first when it held a slide of
-  // another presentation, as after ProPresenter refused that presentation's trigger, which leaves it
-  // the presentation last triggered, and the screen is no longer blank. A slide with no words, or text
-  // no slide there holds, leaves both as they were. The presentation read gives slides no UUID, so
-  // text is the only key.
-  const movedByHand = (text: string) => {
+  // A slide the adapter did not cause moves the last slide shown to that slide of the presentation
+  // ProPresenter last named active, or else of the presentation last triggered, and the screen is no
+  // longer blank. Its text and the next slide's are the only key, since the presentation read gives
+  // slides no UUID (placeOf). When they fit more than one slide, a change by hand moves it to the
+  // nearest with the text to the one it held, or to the first when it held a slide of another
+  // presentation, but unsure, and the expected slide, whose own frame can come late, leaves it. A slide
+  // with no words that they do not tell from another, or text no slide there holds, leaves it but unsure.
+  const place = (seen: Seen, byHand: boolean) => {
     const presentation = active ?? triggeredIn;
-    if (text === NO_WORDS || !presentation) return;
-    const from = lastShown?.presentation.uuid === presentation.uuid ? lastShown.index : 0;
-    let found = -1;
-    presentation.groups
-      .flatMap(({ slides }) => slides)
-      .forEach((slide, index) => {
-        if (slide === text && (found < 0 || Math.abs(index - from) < Math.abs(found - from))) found = index;
-      });
-    if (found < 0) return;
-    lastShown = { presentation, index: found };
-    blanked = false;
+    if (!presentation) return;
+    const words = seen.text !== NO_WORDS;
+    const held = lastShown?.presentation.uuid === presentation.uuid ? lastShown : null;
+    const at = placeOf(presentation, seen);
+    if (at === null && words && !byHand) return;
+    const from = held?.index ?? 0;
+    const near = words ? withText(presentation, seen.text).toSorted((a, b) => Math.abs(a - from) - Math.abs(b - from))[0] : undefined;
+    const index = at ?? near;
+    if (index !== undefined) lastShown = held?.index === index ? { ...held, unsure: at === null, passed: false } : { presentation, index, unsure: at === null };
+    else if (lastShown) lastShown = { ...lastShown, unsure: true };
+    if (index !== undefined && words) blanked = false;
+  };
+
+  // The last slide shown, when it is sure which one it was, so a press can go on from it with no
+  // presentation active, or null: not one of the song before, nor one the last frame does not agree
+  // with, and an unsure one only as the last frame places it.
+  const placed = (): Shown | null => {
+    if (!lastShown || lastShown.passed) return null;
+    const { presentation, unsure } = lastShown;
+    if (!unsure) return lastSeen === null || agrees(lastShown, lastSeen) ? lastShown : null;
+    const at = lastSeen && !lastSeen.behind ? placeOf(presentation, lastSeen) : null;
+    return at === null ? null : { presentation, index: at };
   };
 
   // An accepted press moved the screen to that slide, or to none.
@@ -1191,6 +1232,8 @@ function proPresenterTarget({
       // slide still out.
       const sent = inLine(async () => {
         waiting = waiting.filter((queued) => queued !== entry);
+        // In its turn, since a slide of the song before can be accepted while this one waits.
+        if (shown && lastShown) lastShown = { ...lastShown, passed: lastShown.presentation.uuid !== shown.presentation.uuid };
         if (given.aborted || entry.dropped) {
           done(false);
           return null;
@@ -1206,8 +1249,10 @@ function proPresenterTarget({
           if (shown) lastShown = shown;
           active = shown ? shown.presentation : null;
           blanked = shown === null;
+          blank = false;
           if (!shown) onScreen = null;
           else if (!mine.shown) {
+            lastSeen = null;
             showing = { slides: out };
             onScreen = text ? { uuid: null, text } : null;
           }
@@ -1295,16 +1340,17 @@ function proPresenterTarget({
       // moves on from that slide rather than from this press's guess. A last slide shown in another
       // presentation, as when ProPresenter refused the next song's first trigger, is a slide of the
       // song before, so the press sends the active path and moves nothing, as before any slide has
-      // shown.
+      // shown. With no presentation active and no clear of the server's own, the press finds out from
+      // the active path's 404 and then goes the same way.
       let path = button.path;
       let sentAt: number | null = null;
       const answer = await inLine(async () => {
         if (given.aborted) return null;
         const from = blanked && lastShown?.presentation.uuid === triggeredIn?.uuid ? lastShown : null;
-        const to = from && button.id !== 'clear' ? { ...from, index: from.index + (button.id === 'next' ? 1 : 0) } : null;
-        if (to) {
-          path = triggerPath(to.presentation, to.index);
-          const text = slideAt(to.presentation, to.index);
+        const beyond = (shown: Shown): Shown => ({ ...shown, index: shown.index + (button.id === 'next' ? 1 : 0), unsure: false });
+        const aimAt = (shown: Shown) => {
+          path = triggerPath(shown.presentation, shown.index);
+          const text = slideAt(shown.presentation, shown.index);
           brings.slides = new Set(text ? [text] : []);
           const moved = new Set([brings]);
           for (const later of buttonBrings) {
@@ -1312,13 +1358,28 @@ function proPresenterTarget({
             later.slides = new Set(slidesBrought(later.id, later.after, movesIn()));
             moved.add(later);
           }
-        }
+        };
+        let to = from && button.id !== 'clear' ? beyond(from) : null;
+        if (to) aimAt(to);
         sentAt = performance.now();
         // A press that moves from the last slide shown, not from a slide of the song before after a
         // clear, and finds nothing to move, the 404 at either end of the presentation, crosses into the
         // next or previous presentation item of the picked playlist (crossing).
         const fromLastShown = to !== null || (!blanked && active !== null && active.uuid === lastShown?.presentation.uuid);
         let answer = await command(path);
+        // A 404 with no presentation active that the server did not cause, as after a clear made in
+        // ProPresenter itself or a restart, moves from the last slide shown as after a clear of the
+        // server's own. There is nothing to move past its presentation's last slide, from a slide the
+        // adapter could not place, or from one of the song before.
+        const last = answer?.status === 404 && button.id !== 'clear' && active === null && !blanked ? placed() : null;
+        if (last) {
+          const again = beyond(last);
+          if (again.index < slideCount(again.presentation)) {
+            to = again;
+            aimAt(to);
+            answer = await command(path);
+          }
+        }
         const across = answer?.status === 404 && fromLastShown && (button.id === 'next' || button.id === 'previous') ? crossing(button.id) : null;
         if (across) {
           path = triggerPath(across.presentation, across.index);
@@ -1327,6 +1388,8 @@ function proPresenterTarget({
           answer = await command(path);
           if (answer !== null && answer.status >= 200 && answer.status < 300) {
             onScreen = null;
+            blank = false;
+            if (buttonBrings.includes(brings)) lastSeen = null;
             blanked = false;
             lastShown = across;
             triggeredIn = across.presentation;
@@ -1343,6 +1406,8 @@ function proPresenterTarget({
         }
         if (answer !== null && answer.status >= 200 && answer.status < 300) {
           onScreen = null;
+          blank = false;
+          if (button.id !== 'clear' && buttonBrings.includes(brings)) lastSeen = null;
           if (button.id === 'clear') {
             blanked = true;
             active = null;
@@ -1353,7 +1418,9 @@ function proPresenterTarget({
               lastShown = to;
               active = to.presentation;
             }
-            else if (lastShown) lastShown = { ...lastShown, index: Math.min(Math.max(lastShown.index + (button.id === 'next' ? 1 : -1), 0), slideCount(lastShown.presentation) - 1) };
+            else if (lastShown) {
+              lastShown = { ...lastShown, index: Math.min(Math.max(lastShown.index + (button.id === 'next' ? 1 : -1), 0), slideCount(lastShown.presentation) - 1) };
+            }
             movedTo(lastShown);
           }
         }
@@ -1884,7 +1951,37 @@ function slideAt(presentation: Presentation, index: number): string | null {
 // A slide of a presentation, by its index from 0, and, for a slide the adapter triggered, a cue's or a
 // press's, the place in the picked playlist as read of the item it was triggered from, so a
 // presentation listed twice is crossed from the listing it was shown in (setlist-controller#561).
-type Shown = { presentation: Presentation; index: number; position?: number };
+// unsure is a slide the adapter could not place in its presentation, as one of several alike reached by
+// hand, or a press's from there, and passed one of the song before, once
+// a cue went to another presentation. placed says when one can be gone on from.
+type Shown = { presentation: Presentation; index: number; position?: number; unsure?: boolean; passed?: boolean };
+
+// A slide a frame showed and the one after it, by their text, null for none after it, and whether a
+// press was still out when it came, whose own frame would come after it.
+type Seen = { text: string; next: string | null; behind: boolean };
+
+// Whether a frame showed that slide, as far as its text and the text after it say. The text after a
+// slide with words did not always fit the presentation's read at home, so it only counts when it fits
+// another slide with the same text.
+function agrees({ presentation, index }: Shown, seen: Seen): boolean {
+  if (slideAt(presentation, index) !== seen.text) return false;
+  if (slideAt(presentation, index + 1) === seen.next) return true;
+  return seen.text !== NO_WORDS && !withText(presentation, seen.text).some((other) => slideAt(presentation, other + 1) === seen.next);
+}
+
+// The indexes of the presentation's slides with that text.
+function withText(presentation: Presentation, text: string): number[] {
+  return presentation.groups.flatMap(({ slides }) => slides).flatMap((slide, index) => (slide === text ? [index] : []));
+}
+
+// The index of the one slide of the presentation that fits what a frame showed, or null for none or
+// more than one: by its text, or else by its text and the text after it, which tell a song's first
+// slide with no words from its last.
+function placeOf(presentation: Presentation, seen: Seen): number | null {
+  const fits = withText(presentation, seen.text);
+  const [at, other] = fits.length === 1 ? fits : fits.filter((index) => slideAt(presentation, index + 1) === seen.next);
+  return at !== undefined && other === undefined ? at : null;
+}
 
 // How many slides the presentation holds, as its index counts them.
 function slideCount(presentation: Presentation): number {

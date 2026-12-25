@@ -2534,6 +2534,287 @@ describe('the manual buttons move the slides', () => {
     expect(pro.showing()).toEqual({ uuid: ANCIENT_GATES, index });
   });
 
+  // No presentation is active then, which ProPresenter says on the stream or by its 404 alone
+  // (setlist-controller#334). The song is on Ancient Gates' slide 2, index 2.
+  const clearedInProPresenter = async () => {
+    // Its status/slide with no slide and its presentation/current with no presentation, as recorded.
+    await fetch(`http://127.0.0.1:${pro!.port}${CLEAR}`);
+    await pro!.send(158238);
+    await pro!.send(158330);
+  };
+  const restarted = async ({ next, clock }: Pick<Awaited<ReturnType<typeof armedRig>>, 'next' | 'clock'>, during = async () => {}) => {
+    const offline = next((snapshot) => proRow(snapshot)?.connection === 'offline');
+    await pro!.stop();
+    await offline;
+    pro!.clearSlide();
+    await during();
+    await pro!.start();
+    const online = next((snapshot) => proRow(snapshot)?.connection === 'online');
+    clock.advance(POLL_MS);
+    await online;
+    await pro!.streaming();
+  };
+  it.each([
+    { button: 'next', path: NEXT, index: 3, after: 'a clear made in ProPresenter', make: clearedInProPresenter },
+    { button: 'previous', path: PREVIOUS, index: 2, after: 'a clear made in ProPresenter', make: clearedInProPresenter },
+    { button: 'next', path: NEXT, index: 3, after: 'ProPresenter restarts', make: restarted },
+    { button: 'previous', path: PREVIOUS, index: 2, after: 'ProPresenter restarts', make: restarted },
+  ])('puts up the slide next to the last one shown for $button after $after, and stays armed', async ({ button, path, index, make }) => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    pro = await startFakeProPresenter();
+    pro.listNovember8();
+    const started = await armedRig({ position: 12, playlist: NOVEMBER_8.id, cuePoints: NOVEMBER_8_CUE_POINTS });
+    const { producer, play, sent, clock, latest } = started;
+    await pro.streaming();
+    await play(4, 16);
+    await play(4.5, 20.5);
+    expect(await sent()).toEqual([trigger(ANCIENT_GATES, 1), trigger(ANCIENT_GATES, 2)]);
+    await make(started);
+    clock.advance(PAST_WINDOW_MS);
+    const before = commandsReceived().length;
+
+    await pressSending(producer, button, 2);
+
+    expect(commandsReceived().slice(before)).toEqual([path, trigger(ANCIENT_GATES, index)]);
+    expect(pro.showing()).toEqual({ uuid: ANCIENT_GATES, index });
+    // Its frame, late, is the press's own.
+    clock.advance(PAST_WINDOW_MS);
+    await pro.sendSlide(ANCIENT_GATES, index);
+    expect(await latest()).toMatchObject({ arm: 'armed', pause: null, connection: 'online' });
+    expect((await latest()).state).not.toContain(NOTHING_TO_MOVE[button as 'next' | 'previous']);
+
+    // From there the buttons move as ever.
+    await press(producer, 'next');
+    expect(pro.showing()).toEqual({ uuid: ANCIENT_GATES, index: index + 1 });
+  });
+
+  it.each([
+    { button: 'next', path: NEXT },
+    { button: 'previous', path: PREVIOUS },
+  ])("says nothing to move for $button after ProPresenter restarts and refuses the next song's trigger, and never shows the song before", async ({ button, path }) => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    pro = await startFakeProPresenter();
+    pro.listNovember8();
+    const started = await armedRig({ position: 4, playlist: NOVEMBER_8.id, cuePoints: HOLY_THEN_WORTHY });
+    const { play, producer, row } = started;
+    await pro.streaming();
+    producer.send({ kind: 'fire-again', target: 'propresenter' });
+    await vi.waitFor(() => expect(pro!.showing()?.uuid).toBe(HOLY_FOREVER), { interval: 5 });
+    // The band goes on into Worthy Of It All while ProPresenter is closed, and it refuses the slide the
+    // server sends once it is back.
+    await restarted(started, async () => {
+      await play(12.5, 16.5);
+      pro!.answerTriggers(500);
+    });
+    await row((row) => row.state.some((line) => line.startsWith('Trigger refused for Worthy Of It All')));
+
+    await pressSending(producer, button, 1);
+
+    expect(commandsReceived().at(-1)).toBe(path);
+    expect(pro!.showing()).toBeNull();
+    await row((row) => row.state.includes(NOTHING_TO_MOVE[button as 'next' | 'previous']));
+  });
+
+  it.each(['next', 'previous'])("says nothing to move for %s after a clear made in ProPresenter when the song before's slide was still out as the next song's was refused", async (button) => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    pro = await startFakeProPresenter();
+    pro.listNovember8();
+    const { play, producer, row } = await armedRig({ position: 9, playlist: NOVEMBER_8.id, cuePoints: HOLY_THEN_WORTHY });
+    await pro.streaming();
+    producer.send({ kind: 'fire-again', target: 'propresenter' });
+    await vi.waitFor(() => expect(pro!.showing()?.uuid).toBe(HOLY_FOREVER), { interval: 5 });
+    await pro.idle();
+    // A slow ProPresenter: Holy Forever's next slide is out as Live plays into Worthy Of It All.
+    pro.hang();
+    await play(3.5, 12.5);
+    await vi.waitFor(() => expect(commandsReceived()).toHaveLength(2), { interval: 5 });
+    await play(4, 16.5);
+    pro.answerTriggers(204, 500);
+    pro.answer();
+    await row((row) => row.state.some((line) => line.startsWith('Trigger refused for Worthy Of It All')));
+    expect(pro.showing()?.uuid).toBe(HOLY_FOREVER);
+    await clearedInProPresenter();
+
+    await pressSending(producer, button, 1);
+
+    expect(pro.showing()).toBeNull();
+    await row((row) => row.state.includes(NOTHING_TO_MOVE[button as 'next' | 'previous']));
+  });
+
+  // Holy Forever opens and ends on a slide with no words, told apart by the slide after it.
+  it.each([
+    { button: 'next', index: 3, frames: true },
+    { button: 'previous', index: 2, frames: true },
+    { button: 'next', index: 3, frames: false },
+  ])('puts up the slide next to the last one shown for $button after a clear made in ProPresenter in a song opened by hand on a slide with no words, its presses reported: $frames', async ({ button, index, frames }) => {
+    const { producer, clock } = await afterTurnaround();
+    clock.advance(PAST_WINDOW_MS);
+    await pro!.sendSlide(HOLY_FOREVER, 0);
+    for (const shown of [1, 2]) {
+      await press(producer, 'next');
+      if (frames) await pro!.sendSlide(HOLY_FOREVER, shown);
+    }
+    clock.advance(PAST_WINDOW_MS);
+    await clearedInProPresenter();
+
+    await pressSending(producer, button, 2);
+
+    expect(pro!.showing()).toEqual({ uuid: HOLY_FOREVER, index });
+  });
+
+  // Scripture Reading opens on two slides with no words, so only the slide with words after them says
+  // where it is.
+  it('puts up the slide next to the last one shown after a clear made in ProPresenter once Next slide went from slides with no words to one with words', async () => {
+    const { producer, clock } = await afterTurnaround();
+    clock.advance(PAST_WINDOW_MS);
+    await pro!.sendSlide(SCRIPTURE_READING, 1);
+    await press(producer, 'next');
+    await pro!.sendSlide(SCRIPTURE_READING, 2);
+    clock.advance(PAST_WINDOW_MS);
+    await clearedInProPresenter();
+
+    await pressSending(producer, 'previous', 2);
+
+    expect(pro!.showing()).toEqual({ uuid: SCRIPTURE_READING, index: 2 });
+  });
+
+  // Worthy Of It All opens with a slide with no words and Verse 1 twice, slides 0 and 7, so the frames
+  // fit both, and its choruses repeat too.
+  it.each([
+    { button: 'next', path: NEXT },
+    { button: 'previous', path: PREVIOUS },
+  ])('says nothing to move for $button after a clear made in ProPresenter in a song opened by hand on one of two like slides, rather than go on from the other', async ({ button, path }) => {
+    const { producer, clock, row } = await afterTurnaround();
+    clock.advance(PAST_WINDOW_MS);
+    await pro!.sendSlide(WORTHY_OF_IT_ALL, 7);
+    for (let shown = 8; shown <= 11; shown += 1) {
+      await press(producer, 'next');
+      await pro!.sendSlide(WORTHY_OF_IT_ALL, shown);
+    }
+    clock.advance(PAST_WINDOW_MS);
+    await clearedInProPresenter();
+
+    await pressSending(producer, button, 1);
+
+    expect(commandsReceived().at(-1)).toBe(path);
+    expect(pro!.showing()).toBeNull();
+    await row((row) => row.state.includes(NOTHING_TO_MOVE[button as 'next' | 'previous']));
+  });
+
+  // Ancient Gates holds Chorus 1 twice, slides 5 and 6, before Verse 3, and 12 and 13, before Chorus 2.
+  // A cue puts up slide 5, and the operator clicks its copy in ProPresenter.
+  const onChorus = async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    pro = await startFakeProPresenter();
+    pro.listNovember8();
+    const cuePoints: CuePoint[] = [
+      { name: '1 - Verse 1 (Ancient Gates)', time: 0 },
+      { name: '1 - Chorus 1', time: 16 },
+      { name: '1 - End', time: 48 },
+    ];
+    const started = await armedRig({ position: 12, playlist: NOVEMBER_8.id, cuePoints });
+    await pro.streaming();
+    await started.play(4, 16);
+    expect((await started.sent()).at(-1)).toBe(trigger(ANCIENT_GATES, 5));
+    await pro.sendSlide(ANCIENT_GATES, 5);
+    return started;
+  };
+  it.each([
+    { how: 'over a screen cleared in ProPresenter', change: clearedInProPresenter, wait: PAST_WINDOW_MS + BUTTON_FRAME_MS },
+    { how: "within 3 s of the cue's own frame", change: async () => {}, wait: PAST_WINDOW_MS },
+  ])('says nothing to move after a clear made in ProPresenter when the operator went to a copy of the last slide $how, rather than go on from the first', async ({ change, wait }) => {
+    const { producer, clock, row } = await onChorus();
+    clock.advance(wait);
+    await change();
+    await pro!.sendSlide(ANCIENT_GATES, 12);
+    clock.advance(PAST_WINDOW_MS + BUTTON_FRAME_MS);
+    await clearedInProPresenter();
+
+    await pressSending(producer, 'next', 1);
+
+    expect(pro!.showing()).toBeNull();
+    await row((row) => row.state.includes(NOTHING_TO_MOVE.next));
+  });
+
+  it("says nothing to move after a clear made in ProPresenter when the operator went to a copy of the slide Next slide brought, with other words after it", async () => {
+    const { producer, clock } = await onChorus();
+    await press(producer, 'next');
+    // The press brings no frame, so the copy's frame, slide 13's, could be its own but for its next slide.
+    await pro!.sendSlide(ANCIENT_GATES, 13);
+    clock.advance(PAST_WINDOW_MS + BUTTON_FRAME_MS);
+    await clearedInProPresenter();
+
+    await pressSending(producer, 'next', 1);
+
+    expect(pro!.showing()).toBeNull();
+  });
+
+  it('goes on from the last slide shown after a cue alone, on a slide the song holds twice', async () => {
+    const { producer, clock } = await onChorus();
+    clock.advance(PAST_WINDOW_MS + BUTTON_FRAME_MS);
+    await clearedInProPresenter();
+
+    await pressSending(producer, 'next', 2);
+
+    expect(pro!.showing()).toEqual({ uuid: ANCIENT_GATES, index: 6 });
+  });
+
+  it('never puts up a wrong slide after a clear made in ProPresenter when a slide was pressed by hand just after Next slide, inside its window', async () => {
+    const { producer, clock, row } = await afterTurnaround();
+    clock.advance(PAST_WINDOW_MS);
+    await pro!.sendSlide(SCRIPTURE_READING, 2);
+    await press(producer, 'next');
+    await pro!.sendSlide(SCRIPTURE_READING, 3);
+    // The operator goes back to slide 1, one of two with no words, before the window is over.
+    await pro!.sendSlide(SCRIPTURE_READING, 0);
+    await press(producer, 'next');
+    expect(pro!.showing()).toEqual({ uuid: SCRIPTURE_READING, index: 1 });
+    clock.advance(PAST_WINDOW_MS);
+    await clearedInProPresenter();
+
+    await pressSending(producer, 'previous', 1);
+
+    expect(pro!.showing()).toBeNull();
+    await row((row) => row.state.includes(NOTHING_TO_MOVE.previous));
+  });
+
+  it('says nothing to move for Previous slide after a clear made in ProPresenter in a song opened by hand with no frame of its slide, after a song that ended on a slide with no words', async () => {
+    const { producer, clock, row } = await afterTurnaround();
+    clock.advance(PAST_WINDOW_MS);
+    await pro!.sendSlide(ANCIENT_GATES, 57);
+    // Holy Forever's first slide, shown by hand, with its presentation/current alone.
+    const host = `http://127.0.0.1:${pro!.port}`;
+    await fetch(`${host}${trigger(HOLY_FOREVER, 0)}`);
+    const data: unknown = await (await fetch(`${host}/v1/presentation/${HOLY_FOREVER}`)).json();
+    await pro!.sendRaw(`${JSON.stringify({ url: 'presentation/current', data })}\r\n\r\n`);
+    await press(producer, 'next', 'next');
+    expect(pro!.showing()).toEqual({ uuid: HOLY_FOREVER, index: 2 });
+    clock.advance(PAST_WINDOW_MS);
+    await clearedInProPresenter();
+
+    await pressSending(producer, 'previous', 1);
+
+    expect(pro!.showing()).toBeNull();
+    await row((row) => row.state.includes(NOTHING_TO_MOVE.previous));
+  });
+
+  // MC's slides have no words, and a frame says no more than its slide's text and the next one's, so the
+  // server cannot tell which of them the operator went to.
+  it.each([
+    { button: 'next', path: NEXT },
+    { button: 'previous', path: PREVIOUS },
+  ])('says nothing to move for $button after a clear made in ProPresenter over a slide with no words reached by hand, rather than put a wrong one up', async ({ button, path }) => {
+    const { producer, row } = await afterTurnaround();
+    for (const index of [0, 1, 2, 3]) await pro!.sendSlide(MC, index);
+    await clearedInProPresenter();
+
+    await pressSending(producer, button, 1);
+
+    expect(commandsReceived().at(-1)).toBe(path);
+    expect(pro!.showing()).toBeNull();
+    await row((row) => row.state.includes(NOTHING_TO_MOVE[button as 'next' | 'previous']));
+  });
+
   it("crosses into slide 1 of the next presentation item for Next slide after a clear when the last slide shown was the presentation's last", async () => {
     // There Is Freedom's End triggers its Ending group, slide 36, the presentation's last.
     const ending: CuePoint[] = [
@@ -8019,9 +8300,17 @@ describe('Next slide and Previous slide across the picked playlist', () => {
     expect((await latest()).state).toContain(NOTHING_TO_MOVE.next);
   });
 
-  it('says nothing to move for Next slide after a clear made in ProPresenter itself, which leaves no presentation active, and never crosses from the song', async () => {
-    const { producer, latest } = await onWorthysLastSlide();
+  it('says nothing to move for Next slide on the last slide of a song after a clear made in ProPresenter itself, which leaves no presentation active, and never crosses from the song', async () => {
+    // There Is Freedom's End triggers its Ending group, slide 36, the presentation's last.
+    const ending: CuePoint[] = [
+      { name: '1 - Verse 1 (There Is Freedom)', time: 0 },
+      { name: '1 - Chorus', time: 16 },
+      { name: '1 - End', time: 32 },
+    ];
+    const { producer, play, sent, latest } = await armedRig({ position: 24, playlist: OCTOBER_25.id, cuePoints: ending });
     await pro!.streaming();
+    await play(8, 32);
+    expect(await sent()).toEqual([trigger(THERE_IS_FREEDOM, 36)]);
     // The operator clears the screen in ProPresenter: its status/slide with no slide and its
     // presentation/current with no presentation, as recorded, and no presentation active.
     await fetch(`http://127.0.0.1:${pro!.port}${CLEAR}`);
