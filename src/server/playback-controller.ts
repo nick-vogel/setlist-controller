@@ -479,11 +479,11 @@ export function startPlaybackController(
   // the guard for it.
   const refuses = (command: Command): boolean => {
     if (!safeMode || !playing) return false;
-    const song = activeSong(countIn !== null, waitingJump, now(position));
+    const song = activeSong(countIn !== null, waitingJump, now(shown()));
     if (command.kind === 'jump') return command.song !== song;
     if (command.kind === 'play-from-start') return stopWait === null && command.song !== song;
     if ((command.kind === 'next' || command.kind === 'previous') && command.across && !heldCountIn()) {
-      const target = set ? stepTarget(set, now(position), position, command.kind, true) : null;
+      const target = set ? stepTarget(set, now(shown()), shown(), command.kind, true) : null;
       return target !== null && target.song !== song;
     }
     return false;
@@ -492,7 +492,8 @@ export function startPlaybackController(
   // Whether a count-in holds its target, which Previous and Next move inside its song.
   const heldCountIn = () => countIn !== null && waitingJump !== null && waitingJump.section !== 'end';
 
-  // Jumps where Previous or Next goes from the section playing (section-step.ts): Next inside the song
+  // Jumps where Previous or Next goes from the section the pages show (section-step.ts), the parked bar's
+  // before Live reports its landing (setlist-controller#93, setlist-controller#206): Next inside the song
   // to the planned next, which the snapshot shows as Next. Next to a planned jump's target makes that
   // jump, so it is spent once it lands, which jumpTo and cueJump carry as spendOnLanding. A step to a
   // section gets its spoken cue as a tap does (cueJump). A step that goes nowhere is ignored, and so
@@ -500,8 +501,8 @@ export function startPlaybackController(
   // Live is stopped with nothing on its way, parks at the start of its target section, as a seek does,
   // so Play starts there; a bare step leaves Play to resume from the stop point (setlist-controller#13).
   const step = (direction: 'next' | 'previous', across: boolean) => {
-    const current = now(position);
-    const target = set ? stepTarget(set, current, position, direction, across) : null;
+    const current = now(shown());
+    const target = set ? stepTarget(set, current, shown(), direction, across) : null;
     if (!target) return false;
     if (target.section !== 'end') {
       const section = sectionAt(set, target);
