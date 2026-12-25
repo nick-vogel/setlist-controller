@@ -2678,6 +2678,68 @@ describe('the manual buttons move the slides', () => {
     expect(pro!.showing()).toEqual({ uuid: SCRIPTURE_READING, index: 2 });
   });
 
+  // Worthy Of It All opens with a slide with no words and Verse 1 twice, slides 0 and 7, so the frames
+  // fit both, and its choruses repeat too.
+  it.each([
+    { button: 'next', path: NEXT },
+    { button: 'previous', path: PREVIOUS },
+  ])('says nothing to move for $button after a clear made in ProPresenter in a song opened by hand on one of two like slides, rather than go on from the other', async ({ button, path }) => {
+    const { producer, clock, row } = await afterTurnaround();
+    clock.advance(PAST_WINDOW_MS);
+    await pro!.sendSlide(WORTHY_OF_IT_ALL, 7);
+    for (let shown = 8; shown <= 11; shown += 1) {
+      await press(producer, 'next');
+      await pro!.sendSlide(WORTHY_OF_IT_ALL, shown);
+    }
+    clock.advance(PAST_WINDOW_MS);
+    await clearedInProPresenter();
+
+    await pressSending(producer, button, 1);
+
+    expect(commandsReceived().at(-1)).toBe(path);
+    expect(pro!.showing()).toBeNull();
+    await row((row) => row.state.includes(NOTHING_TO_MOVE[button as 'next' | 'previous']));
+  });
+
+  it('never puts up a wrong slide after a clear made in ProPresenter when a slide was pressed by hand just after Next slide, inside its window', async () => {
+    const { producer, clock, row } = await afterTurnaround();
+    clock.advance(PAST_WINDOW_MS);
+    await pro!.sendSlide(SCRIPTURE_READING, 2);
+    await press(producer, 'next');
+    await pro!.sendSlide(SCRIPTURE_READING, 3);
+    // The operator goes back to slide 1, one of two with no words, before the window is over.
+    await pro!.sendSlide(SCRIPTURE_READING, 0);
+    await press(producer, 'next');
+    expect(pro!.showing()).toEqual({ uuid: SCRIPTURE_READING, index: 1 });
+    clock.advance(PAST_WINDOW_MS);
+    await clearedInProPresenter();
+
+    await pressSending(producer, 'previous', 1);
+
+    expect(pro!.showing()).toBeNull();
+    await row((row) => row.state.includes(NOTHING_TO_MOVE.previous));
+  });
+
+  it('says nothing to move for Previous slide after a clear made in ProPresenter in a song opened by hand with no frame of its slide, after a song that ended on a slide with no words', async () => {
+    const { producer, clock, row } = await afterTurnaround();
+    clock.advance(PAST_WINDOW_MS);
+    await pro!.sendSlide(ANCIENT_GATES, 57);
+    // Holy Forever's first slide, shown by hand, with its presentation/current alone.
+    const host = `http://127.0.0.1:${pro!.port}`;
+    await fetch(`${host}${trigger(HOLY_FOREVER, 0)}`);
+    const data: unknown = await (await fetch(`${host}/v1/presentation/${HOLY_FOREVER}`)).json();
+    await pro!.sendRaw(`${JSON.stringify({ url: 'presentation/current', data })}\r\n\r\n`);
+    await press(producer, 'next', 'next');
+    expect(pro!.showing()).toEqual({ uuid: HOLY_FOREVER, index: 2 });
+    clock.advance(PAST_WINDOW_MS);
+    await clearedInProPresenter();
+
+    await pressSending(producer, 'previous', 1);
+
+    expect(pro!.showing()).toBeNull();
+    await row((row) => row.state.includes(NOTHING_TO_MOVE.previous));
+  });
+
   // MC's slides have no words, and a frame says no more than its slide's text and the next one's, so the
   // server cannot tell which of them the operator went to.
   it.each([

@@ -794,7 +794,7 @@ A move into a presentation that is not a song of the set, such as Facetime, MC o
 
 After a slide shown by hand in another presentation, such as an announcement after a Turnaround clears the screen, Next slide moves on inside that presentation.
 
-After the screen is cleared, from Live, from the row or in ProPresenter itself, and after ProPresenter quits and opens again, Next slide puts up the slide after the last one shown, and Previous slide puts that last slide back up. The row says "nothing to move" after a clear made in ProPresenter or a restart when someone went by hand to one of several slides with no words, such as in MC, since ProPresenter does not say which one it was.
+After the screen is cleared, from Live, from the row or in ProPresenter itself, and after ProPresenter quits and opens again, Next slide puts up the slide after the last one shown, and Previous slide puts that last slide back up. The row says "nothing to move" after a clear made in ProPresenter or a restart when the server is not sure which slide was up last, such as after someone went by hand to one of several blank slides in MC, or to a chorus the song holds twice.
 
 ### Before the service
 
