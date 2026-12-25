@@ -343,3 +343,183 @@ describe('pnpm check:private', () => {
     expect(result.stderr).toContain('no private terms file');
   });
 });
+
+// The check that needs no list: IP addresses. The addresses it refuses are built here at runtime, so this file passes
+// the check itself. All are made up.
+describe('pnpm check:private on IP addresses', () => {
+  const tailnet = [100, 64, 0, 7].join('.');
+  const tailnetIPv6 = ['fd7a', '115c', 'a1e0', '', '4a'].join(':');
+  const IPV4 = 'holds an IPv4 address outside the ranges the rule allows';
+  const IPV6 = 'holds an IPv6 address outside the ranges the rule allows';
+  const lines = (stderr: string, holds: string) => stderr.split('\n').flatMap((line) => (line.endsWith(` ${holds}`) ? [Number(line.match(/:(\d+) holds/)?.[1])] : []));
+  /** What the tree check finds of one kind, as the text of each line it names, so a miss shows by name. */
+  const named = async (texts: string[], holds: string) => {
+    await scratch();
+    await commit('hosts.md', texts.join('\n'));
+    const result = check([]);
+    return { ...result, texts: lines(result.stderr, holds).map((line) => texts[line - 1]) };
+  };
+
+  it('passes the ranges the rule allows, version numbers and the made-up addresses the tests need', async () => {
+    const allowed = [
+      'Hosts 192.0.2.10, 198.51.100.7 and 203.0.113.255, in 192.0.2.0/24.',
+      'The stage network is 10.255.255.255, 172.16.0.1, 172.31.255.255 and http://192.168.10.50:8080/leader.',
+      'The app on 127.0.0.1:3000 listens on 0.0.0.0, with the subnet mask 255.255.255.0 or 255.0.0.0.',
+      'tcp4  0  0  192.168.1.20.52311  192.0.2.10.443  ESTABLISHED',
+      'http://stage-2.192.0.2.10.nip.io:8080/leader, worker-2.192.168.1.20, app_1.10.0.0.5.443 and stage-2.192.0.2.10.1-a.nip.io.',
+      'The shares \\\\v2.192.0.2.10\\sets and "\\n2.192.0.2.10".',
+      'A log says "up\\n192.168.1.20\\t10.0.0.5\\n".',
+      'Versions 1.2.3, 3.12, 1.2.3.4.5.6, v10.0.0.1, v11.2.3.4.5, V3.3.11.2, v1.10.0.0.1-beta and 300.1.1.1.',
+      'Mozilla/5.0 Chrome/141.0.0.0 Safari/537.36',
+      'Eos 3.3.10.28 refuses 8.8.8.8, 8.8.4.4, 1.2.3.4, 8.0.0.1, 172.15.0.1 and 172.32.0.1, and 169.254.12.34 is self-assigned.',
+      'Hosts 2001:db8::7, [2001:DB8:0:1::2]:443 and 2001:db8:1:2:3:4:5:6, in 2001:db8::/32.',
+      'The app on http://[::1]:3000 listens on ::, and fe80::1%lo0 is loopback, ::ffff a prefix.',
+      'A phone at ::ffff:192.168.1.20, ::ffff:127.0.0.1 or ::ffff:192.0.2.10.',
+      'A string "web 2001:db8::7\\n2001:db8::8\\n" and echo "::add-mask::$TOKEN".',
+      'li::before, a::after, std::fs, $1::uuid[] and now()::date, at 12:34:56, with a MAC 00:00:5e:00:53:01.',
+    ];
+    // The last line shows that the check reads these lines at all.
+    expect((await named([...allowed, tailnet], IPV4)).stderr.trim()).toBe(`check:private: hosts.md:${allowed.length + 1} ${IPV4}`);
+    const first = git('rev-parse', 'HEAD');
+    const text = allowed.join('\n');
+    await commit('notes.md', text, text);
+    expect(check(['--range', `${first}..HEAD`])).toMatchObject({ status: 0, stderr: '' });
+    expect(check(['--stdin'], { input: text })).toMatchObject({ status: 0, stderr: '' });
+  });
+
+  it('fails an address the rule keeps out in the tree, a range and stdin, and never prints it', async () => {
+    const first = await scratch();
+    await commit('hosts.md', `clean\nThe box is on ${tailnet}.\nAnd on ${tailnetIPv6}.\n`, `Reach ${tailnet} or ${tailnetIPv6}`);
+    await commit('hosts.md', 'clean\n');
+    const sha = git('rev-parse', '--short=7', 'HEAD~1');
+    const range = check(['--range', `${first}..HEAD`]);
+    git('checkout', '-q', 'HEAD~1');
+    const tree = check([]);
+    const stdin = check(['--stdin'], { input: `Fix the chart\n\nSee http://${tailnet}:8080 and http://[${tailnetIPv6}]:80` });
+    expect(tree.stderr.trim().split('\n')).toEqual([`check:private: hosts.md:2 ${IPV4}`, `check:private: hosts.md:3 ${IPV6}`]);
+    expect(range.stderr.trim().split('\n').sort()).toEqual([
+      `check:private: commit ${sha}'s message ${IPV4}`,
+      `check:private: commit ${sha}'s message ${IPV6}`,
+      `check:private: commit ${sha}, hosts.md ${IPV4}`,
+      `check:private: commit ${sha}, hosts.md ${IPV6}`,
+    ]);
+    expect(stdin.stderr.trim().split('\n')).toEqual([`check:private: stdin ${IPV4}`, `check:private: stdin ${IPV6}`]);
+    for (const result of [tree, range, stdin]) expect(result.status).toBe(1);
+  });
+
+  it('fails an address just outside each allowed range', async () => {
+    const outside = [
+      [9, 255, 255, 255], [11, 0, 0, 1], [100, 127, 255, 254], [126, 0, 0, 1], [128, 0, 0, 1], [169, 254, 12, 35], [172, 15, 0, 2], [172, 32, 0, 2],
+      [192, 0, 3, 1], [192, 167, 0, 1], [192, 169, 0, 1], [198, 51, 101, 1], [203, 0, 114, 1], [8, 8, 8, 9], [0, 0, 0, 1],
+    ].map((octets) => octets.join('.'));
+    expect((await named(outside, IPV4)).texts).toEqual(outside);
+  });
+
+  it('fails an IPv4 address however it is written: after a written \\n, in a URL or a path, or beside a word', async () => {
+    const texts = [
+      `up\\n${tailnet}`,
+      `"up\\n${tailnet}\\n"`,
+      `up\\r\\n${tailnet}\\tdown`,
+      `up\\u000a${tailnet}`,
+      `up\\x0a${tailnet}`,
+      `up\\\\n${tailnet}`,
+      `http://${tailnet}:8080/leader`,
+      `const d = "ssh root@${tailnet}"`,
+      `hosts/${tailnet}`,
+      `docs/${tailnet}-notes.md`,
+      `${tailnet}.log`,
+      `The box is ${tailnet}.Restart it.`,
+      `host_${tailnet}`,
+      `${tailnet}_prod`,
+      `host.${tailnet}`,
+      `https://node1.${tailnet}.nip.io/api`,
+      `https://v2.${tailnet}.nip.io`,
+      `https://worker-2.${tailnet}.nip.io`,
+      `https://${tailnet}.1-a.nip.io`,
+      `${tailnet}.3s`,
+      `nodé1.${tailnet}`,
+      `\\\\v2.${tailnet}\\share`,
+      `tcp4  0  0  192.168.1.20.52311  ${tailnet}.443  ESTABLISHED`,
+      `IP ${tailnet}.51234 > 192.168.1.20.8000: UDP, length 24`,
+      `worker-2.${tailnet}.443`,
+      `up\\n${tailnet}.22`,
+    ];
+    expect((await named(texts, IPV4)).texts).toEqual(texts);
+  });
+
+  it('fails an IPv6 address however it is written: in full, with a port, a key or a zone, after a written \\n, or beside a word', async () => {
+    const full = ['fd7a', '115c', 'a1e0', '0', '0', '0', '0', '4a'].join(':');
+    const shortest = ['fd12', '', '4a'].join(':');
+    const texts = [
+      full,
+      tailnetIPv6.toUpperCase(),
+      `${tailnetIPv6}/128`,
+      `[${full}]:443`,
+      `${full}:443`,
+      `${tailnetIPv6}:https`,
+      `ip6:${tailnetIPv6}`,
+      `${tailnetIPv6}%en0`,
+      `box_${tailnetIPv6}_old`,
+      `up\\n${full}`,
+      `up\\n${tailnetIPv6}`,
+      `up\\n${shortest}`,
+      `up\\u000a${full}`,
+      `x${full}:443`,
+      `${tailnetIPv6}th`,
+      `echo "::add-mask::${tailnetIPv6}"`,
+      `::error::${shortest}`,
+      ['2001', 'db80', '', '1'].join(':'),
+      ['2001', '', 'db8'].join(':'),
+      ['fe80', '', '1c2d'].join(':'),
+      ['', '', 'ffff', tailnet].join(':'),
+      `tcp6  0  0  ${tailnetIPv6}.52311  2001:db8::7.443  ESTABLISHED`,
+    ];
+    expect((await named(texts, IPV6)).texts).toEqual(texts);
+  });
+
+  it('reads an address in a percent-encoded URL, once or twice encoded, and beside a colour code', async () => {
+    const link = (host: string) => `https://example.com/?next=${encodeURIComponent(`http://${host}:8080/leader`)}`;
+    const forms = [link, (host: string) => link(link(host)), (host: string) => `mailto:a@example.com?body=On%20${host}`, (host: string) => `"\\u001b[32m${host}\\u001b[0m"`];
+    const refused = [tailnet, tailnetIPv6].flatMap((host) => forms.map((form) => form(host)));
+    const texts = [...['192.0.2.10', '192.168.1.20', '127.0.0.1', '2001:db8::7'].flatMap((host) => forms.map((form) => form(host))), ...refused];
+    const result = await named(texts, IPV4);
+    expect(result.texts).toEqual(refused.slice(0, forms.length));
+    expect(lines(result.stderr, IPV6).map((line) => texts[line - 1])).toEqual(refused.slice(forms.length));
+  });
+
+  it('fails a file whose name holds an address, and names the file without it', async () => {
+    const first = await scratch();
+    await mkdir(join(dir, 'hosts'));
+    const sha = (await commit(`hosts/${tailnet}.md`, `The box is on ${tailnet}.\n`)).slice(0, 7);
+    const tree = check([]);
+    expect(tree.stderr.trim().split('\n')).toEqual([`check:private: path hosts/(address) ${IPV4}`, `check:private: hosts/(address):1 ${IPV4}`]);
+    const range = check(['--range', `${first}..HEAD`]);
+    expect(range.stderr.trim().split('\n')).toEqual([`check:private: commit ${sha}, path hosts/(address) ${IPV4}`, `check:private: commit ${sha}, hosts/(address) ${IPV4}`]);
+  });
+
+  it('reads, in a range, only the lines a commit adds', async () => {
+    await scratch();
+    await commit('hosts.md', `The box was on ${tailnet}.\nIt moved.\n`);
+    const before = git('rev-parse', 'HEAD');
+    await commit('hosts.md', `The box was on ${tailnet}.\nIt moved twice.\n`);
+    expect(check(['--range', `${before}..HEAD`])).toMatchObject({ status: 0, stderr: '' });
+    const sha = (await commit('hosts.md', `The box was on ${tailnet}.\nIt is on ${tailnet}.\n`)).slice(0, 7);
+    expect(check(['--range', `${before}..HEAD`]).stderr.trim()).toBe(`check:private: commit ${sha}, hosts.md ${IPV4}`);
+  });
+
+  it('looks for addresses where no terms file exists too, as in a contributor clone', async () => {
+    await scratch();
+    await commit('hosts.md', `The box is on ${tailnet}, at Example Fellowship.\n`);
+    const result = check([], { terms: join(dir, 'missing.txt') });
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain(`hosts.md:1 ${IPV4}`);
+    expect(result.stderr).toContain('no private terms file at');
+  });
+
+  it('reads long runs of digits, dots and colons in linear time, and still finds an address after them', async () => {
+    await scratch();
+    const runs = ['1.'.repeat(200_000), 'a:'.repeat(200_000), ':'.repeat(400_000), `${'a'.repeat(400_000)}::x`];
+    const result = spawnSync('node', [SCRIPT, '--stdin'], { cwd: dir, encoding: 'utf8', timeout: 10_000, input: `${runs.join(' ')} ${tailnet} ${tailnetIPv6}`, env: { ...process.env, PRIVATE_TERMS_FILE: join(dir, 'terms.txt') } });
+    expect(result.stderr.trim().split('\n')).toEqual([`check:private: stdin ${IPV4}`, `check:private: stdin ${IPV6}`]);
+  });
+});
