@@ -2542,11 +2542,12 @@ describe('the manual buttons move the slides', () => {
     await pro!.send(158238);
     await pro!.send(158330);
   };
-  const restarted = async ({ next, clock }: Pick<Awaited<ReturnType<typeof armedRig>>, 'next' | 'clock'>) => {
+  const restarted = async ({ next, clock }: Pick<Awaited<ReturnType<typeof armedRig>>, 'next' | 'clock'>, during = async () => {}) => {
     const offline = next((snapshot) => proRow(snapshot)?.connection === 'offline');
     await pro!.stop();
     await offline;
     pro!.clearSlide();
+    await during();
     await pro!.start();
     const online = next((snapshot) => proRow(snapshot)?.connection === 'online');
     clock.advance(POLL_MS);
@@ -2585,6 +2586,50 @@ describe('the manual buttons move the slides', () => {
     // From there the buttons move as ever.
     await press(producer, 'next');
     expect(pro.showing()).toEqual({ uuid: ANCIENT_GATES, index: index + 1 });
+  });
+
+  it.each([
+    { button: 'next', path: NEXT },
+    { button: 'previous', path: PREVIOUS },
+  ])("says nothing to move for $button after ProPresenter restarts and refuses the next song's trigger, and never shows the song before", async ({ button, path }) => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    pro = await startFakeProPresenter();
+    pro.listNovember8();
+    const started = await armedRig({ position: 4, playlist: NOVEMBER_8.id, cuePoints: HOLY_THEN_WORTHY });
+    const { play, producer, row } = started;
+    await pro.streaming();
+    producer.send({ kind: 'fire-again', target: 'propresenter' });
+    await vi.waitFor(() => expect(pro!.showing()?.uuid).toBe(HOLY_FOREVER), { interval: 5 });
+    // The band goes on into Worthy Of It All while ProPresenter is closed, and it refuses the slide the
+    // server sends once it is back.
+    await restarted(started, async () => {
+      await play(12.5, 16.5);
+      pro!.answerTriggers(500);
+    });
+    await row((row) => row.state.some((line) => line.startsWith('Trigger refused for Worthy Of It All')));
+
+    await pressSending(producer, button, 1);
+
+    expect(commandsReceived().at(-1)).toBe(path);
+    expect(pro!.showing()).toBeNull();
+    await row((row) => row.state.includes(NOTHING_TO_MOVE[button as 'next' | 'previous']));
+  });
+
+  // MC's slides have no words, and a frame says no more than its slide's text, so the server cannot
+  // tell which of them the operator went to.
+  it.each([
+    { button: 'next', path: NEXT },
+    { button: 'previous', path: PREVIOUS },
+  ])('says nothing to move for $button after a clear made in ProPresenter over a slide with no words reached by hand, rather than put a wrong one up', async ({ button, path }) => {
+    const { producer, row } = await afterTurnaround();
+    for (const index of [0, 1, 2, 3]) await pro!.sendSlide(MC, index);
+    await clearedInProPresenter();
+
+    await pressSending(producer, button, 1);
+
+    expect(commandsReceived().at(-1)).toBe(path);
+    expect(pro!.showing()).toBeNull();
+    await row((row) => row.state.includes(NOTHING_TO_MOVE[button as 'next' | 'previous']));
   });
 
   it("crosses into slide 1 of the next presentation item for Next slide after a clear when the last slide shown was the presentation's last", async () => {
