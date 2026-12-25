@@ -404,6 +404,16 @@ async function streamRig() {
   return started;
 }
 
+// The heartbeat back to every second for the 10 s the server waits before it takes the stream as
+// recovered.
+async function steadyHeartbeat(clock: { advance(ms: number): void }) {
+  await pro!.heartbeat();
+  for (let second = 0; second < 10; second += 1) {
+    clock.advance(1000);
+    await pro!.heartbeat();
+  }
+}
+
 describe('the status stream', () => {
   it('opens once ProPresenter is online, asking for the slide and the current presentation alone', async () => {
     await streamRig();
@@ -532,7 +542,7 @@ describe('the status stream', () => {
     await pro!.streaming();
   };
 
-  it('opens a quiet stream again after 10 s, then 20 s, 40 s, 60 s and 60 s of silence, and after 10 s again once a heartbeat comes', async () => {
+  it('opens a quiet stream again after 10 s, then 20 s, 40 s, 60 s and 60 s of silence, and after 10 s again once its heartbeat is steady', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     const { clock, latest } = await streamRig();
     pro!.loseHeartbeat();
@@ -542,13 +552,13 @@ describe('the status stream', () => {
     await reopenAfter(clock, 40_000, 4);
     await reopenAfter(clock, 60_000, 5);
     await reopenAfter(clock, 60_000, 6);
-    await pro!.heartbeat();
+    await steadyHeartbeat(clock);
     await reopenAfter(clock, 10_000, 7);
 
     expect(await latest()).toMatchObject({ connection: 'online', problems: [] });
   });
 
-  it('keeps the slide text while the stream is quiet and says it is not live, until a heartbeat comes', async () => {
+  it('keeps the slide text while the stream is quiet and says it is not live, until its heartbeat is steady', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     const { clock, row } = await streamRig();
     pro!.loseHeartbeat();
@@ -560,8 +570,42 @@ describe('the status stream', () => {
     expect(quiet).toMatchObject({ connection: 'online', problems: [], state: [...CHORUS_TEXT, QUIET_LINE] });
 
     await pro!.streaming();
-    await pro!.heartbeat();
+    await steadyHeartbeat(clock);
     expect(await row((row) => sameLines(row.state, CHORUS_TEXT))).toMatchObject({ connection: 'online', state: CHORUS_TEXT });
+  });
+
+  // The degraded ProPresenter of setlist-controller#331: a heartbeat every 10 to 23 s, for hours.
+  it('holds the quiet warning through a heartbeat every 10 to 23 s, with one more check and one log line in all, then clears it once the heartbeat is steady', async () => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { clock, producer, latest } = await streamRig();
+    await pro!.send(CHORUS);
+    await pro!.idle();
+    const lists = () => pro!.requests.filter(({ path }) => path === '/v1/playlists').length;
+    const quietLines = () => errors.mock.calls.filter(([line]) => /sent nothing for|sends its heartbeat/.test(String(line))).length;
+    const before = lists();
+    const start = producer.received.length;
+
+    for (const gap of [14, 23, 10, 18, 23, 12]) {
+      // A stop 12 s in, so a probe is answered inside the gap it falls in.
+      for (const seconds of [Math.min(gap, 12), gap - 12]) {
+        if (seconds <= 0) continue;
+        clock.advance(seconds * 1000);
+        await pro!.idle();
+      }
+      await pro!.heartbeat();
+    }
+
+    expect((await latest()).state).toEqual([...CHORUS_TEXT, QUIET_LINE]);
+    const states = producer.received.slice(start).map((snapshot) => proRow(snapshot)!.state.includes(QUIET_LINE));
+    expect(states.slice(states.indexOf(true))).not.toContain(false);
+    expect(lists() - before).toBe(1);
+    expect(quietLines()).toBe(1);
+
+    await steadyHeartbeat(clock);
+    await pro!.idle();
+    expect((await latest()).state).toEqual(CHORUS_TEXT);
+    expect(lists() - before).toBe(2);
+    expect(quietLines()).toBe(2);
   });
 
   it('logs one line when the stream goes quiet and one when its heartbeat comes back, with none for each reopen', async () => {
@@ -573,12 +617,12 @@ describe('the status stream', () => {
     await reopenAfter(clock, 10_000, 2);
     await reopenAfter(clock, 20_000, 3);
     await reopenAfter(clock, 40_000, 4);
-    await pro!.heartbeat();
+    await steadyHeartbeat(clock);
     await latest();
 
     expect(errors.mock.calls.map(([line]) => line)).toEqual([
-      `Setlist server: ProPresenter's status stream at ${where} sent nothing for 10 s while its API still answers: ProPresenter stays online, its slide text is not live, and the server reopens the stream until its heartbeat comes back.`,
-      `Setlist server: ProPresenter's status stream at ${where} sends its heartbeat again.`,
+      `Setlist server: ProPresenter's status stream at ${where} sent nothing for 10 s while its API still answers: ProPresenter stays online, its slide text is not live, and the server reopens the stream until its heartbeat is steady again.`,
+      `Setlist server: ProPresenter's status stream at ${where} sends its heartbeat steadily again.`,
     ]);
   });
 
@@ -3396,7 +3440,7 @@ describe('the pre-service check', () => {
     expect(status.connections.find((row) => row.name === 'propresenter')?.check).toEqual(OCTOBER_25_LINES);
   });
 
-  it("names the quiet status stream first among the problems while it is quiet, ahead of the playlist's own, until a heartbeat comes", async () => {
+  it("names the quiet status stream first among the problems while it is quiet, ahead of the playlist's own, until its heartbeat is steady", async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     const { clock, row } = await pickedRig(OCTOBER_11.id);
     await row(sameCheck(OCTOBER_11_LINES));
@@ -3411,7 +3455,7 @@ describe('the pre-service check', () => {
     expect((await row(sameCheck(quiet))).check).toEqual(quiet);
 
     await pro!.streaming();
-    await pro!.heartbeat();
+    await steadyHeartbeat(clock);
     expect((await row(sameCheck(OCTOBER_11_LINES))).check).toEqual(OCTOBER_11_LINES);
   });
 
