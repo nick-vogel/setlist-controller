@@ -170,6 +170,23 @@ describe('the planned loops', () => {
     );
   });
 
+  it('loops open the numbered sections a loop note names when the order writes them with their numbers', () => {
+    const sections = ['Verse', 'Chorus 1', 'Chorus 2'];
+    const bothChoruses = new Map([
+      [1, { passes: null }],
+      [2, { passes: null }],
+    ]);
+    expect(plannedLoops({ sections, order: [], notes: ['loop Chorus'] })).toEqual({ loops: bothChoruses, warnings: [] });
+    expect(plannedLoops({ sections, order: ['Verse', 'Chorus 1', 'Chorus 2'], notes: ['loop Chorus'] })).toEqual({ loops: bothChoruses, warnings: [] });
+  });
+
+  it('loops open only the sections of the entries written as the note names them, when the order holds one', () => {
+    // "Chorus" is an entry of this order, so the note means it, and not the "Chorus 1" beside it.
+    const { loops, warnings } = plannedLoops({ sections: ['Verse', 'Chorus 1', 'Chorus'], order: ['Verse', 'Chorus 1', 'Chorus'], notes: ['loop Chorus'] });
+    expect(loops).toEqual(new Map([[2, { passes: null }]]));
+    expect(warnings).toEqual([]);
+  });
+
   it('loops open over a count on the same section', () => {
     const loops = plannedLoops({ sections: ['Verse', 'Chorus', 'Vamp'], order: ['Verse', 'Chorus', 'Vamp', 'Vamp', 'Vamp'], notes: ['loop Vamp'] });
     expect(loops).toEqual({ loops: new Map([[2, { passes: null }]]), warnings: [] });
