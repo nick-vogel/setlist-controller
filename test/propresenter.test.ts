@@ -574,44 +574,83 @@ describe('the status stream', () => {
     expect(await row((row) => sameLines(row.state, CHORUS_TEXT))).toMatchObject({ connection: 'online', state: CHORUS_TEXT });
   });
 
-  it('does not call the slide text not live while slide frames come with no heartbeat, and says so again once nothing comes', async () => {
+  // A rig whose ProPresenter has no heartbeat but still sent the Chorus after the quiet began, so the
+  // row shows it with no quiet line. The clock stands at the frame.
+  async function slidesButNoHeartbeat() {
     vi.spyOn(console, 'error').mockImplementation(() => {});
-    const { clock, row, producer, next, latest } = await streamRig();
+    const started = await streamRig();
     pro!.loseHeartbeat();
-    await pro!.send(CHORUS);
-    clock.advance(10_000);
-    await row((row) => sameLines(row.state, [...CHORUS_TEXT, QUIET_LINE]));
+    await pro!.send(VERSE_3);
+    started.clock.advance(10_000);
+    await started.row((row) => sameLines(row.state, [...VERSE_3_TEXT, QUIET_LINE]));
     // The reopened stream sends the slide it opens over, which says nothing about the ones after it.
     await pro!.streaming();
-    expect((await latest()).state).toEqual([...CHORUS_TEXT, QUIET_LINE]);
+    expect((await started.latest()).state).toEqual([...VERSE_3_TEXT, QUIET_LINE]);
+    started.clock.advance(2000);
+    await pro!.send(CHORUS);
+    expect((await started.latest()).state).toEqual(CHORUS_TEXT);
+    return started;
+  }
 
+  it('does not call the slide text not live, or blink, with no heartbeat and a slide every 12 s, nor while one slide stays up', async () => {
+    const { clock, producer, latest } = await slidesButNoHeartbeat();
     const start = producer.received.length;
-    for (const [shown, text] of [[VERSE_3, VERSE_3_TEXT], [CHORUS, CHORUS_TEXT], [VERSE_3, VERSE_3_TEXT]] as const) {
-      clock.advance(8000);
+    let streams = streamRequests().length;
+
+    for (const [shown, text] of [[VERSE_3, VERSE_3_TEXT], [CHORUS, CHORUS_TEXT], [VERSE_3, VERSE_3_TEXT], [CHORUS, CHORUS_TEXT]] as const) {
+      await reopenAfter(clock, 10_000, (streams += 1));
+      clock.advance(2000);
       await pro!.send(shown);
       expect((await latest()).state).toEqual(text);
     }
-    expect(producer.received.slice(start).map((snapshot) => proRow(snapshot)!.state)).not.toContainEqual(expect.arrayContaining([QUIET_LINE]));
+    // The Chorus stays up, and each check, still 10 s apart, finds it showing.
+    for (let check = 0; check < 4; check += 1) await reopenAfter(clock, 10_000, (streams += 1));
+    await pro!.idle();
 
-    const said = next((snapshot) => proRow(snapshot)?.state.includes(QUIET_LINE) ?? false);
-    clock.advance(20_000);
-    expect(proRow(await said)!.state).toEqual([...VERSE_3_TEXT, QUIET_LINE]);
+    expect((await latest()).state).toEqual(CHORUS_TEXT);
+    expect(producer.received.slice(start).map((snapshot) => proRow(snapshot)!.state)).not.toContainEqual(expect.arrayContaining([QUIET_LINE]));
   });
 
-  it('checks 10 s after the last frame again once a slide or a heartbeat came on a quiet stream, so old slide text is not left as live', async () => {
+  // The slide moves on with no frame, or cannot be read, after a check that found the Chorus showing.
+  it.each([
+    { found: "the reopened stream's own slide", change: () => pro!.showSlide(VERSE_3), text: VERSE_3_TEXT },
+    {
+      found: 'the live slide read',
+      change: () => {
+        pro!.lateOpeningSlide();
+        pro!.showSlide(VERSE_3);
+      },
+      text: VERSE_3_TEXT,
+    },
+    { found: 'a screen cleared', change: () => pro!.clearSlide(), text: [] },
+    {
+      found: 'a read that fails',
+      change: () => {
+        pro!.lateOpeningSlide();
+        pro!.answerSlideReads(500);
+      },
+      text: CHORUS_TEXT,
+    },
+    { found: 'a stream that does not open again', change: () => pro!.answerStreams(500), text: CHORUS_TEXT },
+  ])('says the slide text is not live within 10 s once the stream stops sending slides, by $found', async ({ change, text }) => {
+    const { clock, row, latest } = await slidesButNoHeartbeat();
+    await reopenAfter(clock, 10_000, streamRequests().length + 1);
+    await pro!.idle();
+    expect((await latest()).state).toEqual(CHORUS_TEXT);
+
+    change();
+    clock.advance(10_000);
+
+    await row((row) => sameLines(row.state, [...text, QUIET_LINE]));
+  });
+
+  it('goes offline 10 s after the last frame when ProPresenter stops answering, after longer waits before', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
-    const { clock, next, latest } = await streamRig();
+    const { clock, next } = await streamRig();
     pro!.loseHeartbeat();
     await reopenAfter(clock, 10_000, 2);
     await reopenAfter(clock, 20_000, 3);
     await reopenAfter(clock, 40_000, 4);
-    clock.advance(6000);
-    await pro!.send(CHORUS);
-    expect((await latest()).state).toEqual(CHORUS_TEXT);
-
-    await reopenAfter(clock, 10_000, 5);
-    expect((await latest()).state).toEqual([...CHORUS_TEXT, QUIET_LINE]);
-
     clock.advance(6000);
     await pro!.heartbeat();
     pro!.hang();

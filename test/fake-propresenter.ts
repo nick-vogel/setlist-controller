@@ -214,6 +214,8 @@ export type FakeProPresenter = {
   dropStreams(): void;
   // Answers the next stream requests with these statuses, one each, in order, and no stream.
   answerStreams(...statuses: number[]): void;
+  // Answers the next reads of the live slide with these statuses, one each, in order, and no body.
+  answerSlideReads(...statuses: number[]): void;
   close(): Promise<void>;
 };
 
@@ -440,6 +442,7 @@ export async function startFakeProPresenter(): Promise<FakeProPresenter> {
   const held: (() => void)[] = [];
   let answered = 0;
   const streamStatuses: number[] = [];
+  const slideReadStatuses: number[] = [];
   // Each open stream, with the frame names its request asked for.
   const streams = new Map<ServerResponse, Set<string>>();
   // Writes the frames on each open stream that asked for them, and resolves once written.
@@ -548,6 +551,8 @@ export async function startFakeProPresenter(): Promise<FakeProPresenter> {
       liveCurrent = null;
       return { status: 204 };
     }
+    const slideReadStatus = path === LIVE_SLIDE ? slideReadStatuses.shift() : undefined;
+    if (slideReadStatus !== undefined) return { status: slideReadStatus };
     if (path === LIVE_SLIDE) return liveHasWords() ? { status: 200, body: live } : { status: 204 };
     if (path === NEXT) {
       if (!at || at.index + 1 >= slideCount(at.uuid)) return { status: 404 };
@@ -817,6 +822,7 @@ export async function startFakeProPresenter(): Promise<FakeProPresenter> {
       }
     },
     answerStreams: (...given) => void streamStatuses.push(...given),
+    answerSlideReads: (...given) => void slideReadStatuses.push(...given),
     async close() {
       await stop();
       adapter.stop();
