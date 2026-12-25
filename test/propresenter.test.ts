@@ -2615,8 +2615,71 @@ describe('the manual buttons move the slides', () => {
     await row((row) => row.state.includes(NOTHING_TO_MOVE[button as 'next' | 'previous']));
   });
 
-  // MC's slides have no words, and a frame says no more than its slide's text, so the server cannot
-  // tell which of them the operator went to.
+  it.each(['next', 'previous'])("says nothing to move for %s after a clear made in ProPresenter when the song before's slide was still out as the next song's was refused", async (button) => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    pro = await startFakeProPresenter();
+    pro.listNovember8();
+    const { play, producer, row } = await armedRig({ position: 9, playlist: NOVEMBER_8.id, cuePoints: HOLY_THEN_WORTHY });
+    await pro.streaming();
+    producer.send({ kind: 'fire-again', target: 'propresenter' });
+    await vi.waitFor(() => expect(pro!.showing()?.uuid).toBe(HOLY_FOREVER), { interval: 5 });
+    await pro.idle();
+    // A slow ProPresenter: Holy Forever's next slide is out as Live plays into Worthy Of It All.
+    pro.hang();
+    await play(3.5, 12.5);
+    await vi.waitFor(() => expect(commandsReceived()).toHaveLength(2), { interval: 5 });
+    await play(4, 16.5);
+    pro.answerTriggers(204, 500);
+    pro.answer();
+    await row((row) => row.state.some((line) => line.startsWith('Trigger refused for Worthy Of It All')));
+    expect(pro.showing()?.uuid).toBe(HOLY_FOREVER);
+    await clearedInProPresenter();
+
+    await pressSending(producer, button, 1);
+
+    expect(pro.showing()).toBeNull();
+    await row((row) => row.state.includes(NOTHING_TO_MOVE[button as 'next' | 'previous']));
+  });
+
+  // Holy Forever opens and ends on a slide with no words, told apart by the slide after it.
+  it.each([
+    { button: 'next', index: 3, frames: true },
+    { button: 'previous', index: 2, frames: true },
+    { button: 'next', index: 3, frames: false },
+  ])('puts up the slide next to the last one shown for $button after a clear made in ProPresenter in a song opened by hand on a slide with no words, its presses reported: $frames', async ({ button, index, frames }) => {
+    const { producer, clock } = await afterTurnaround();
+    clock.advance(PAST_WINDOW_MS);
+    await pro!.sendSlide(HOLY_FOREVER, 0);
+    for (const shown of [1, 2]) {
+      await press(producer, 'next');
+      if (frames) await pro!.sendSlide(HOLY_FOREVER, shown);
+    }
+    clock.advance(PAST_WINDOW_MS);
+    await clearedInProPresenter();
+
+    await pressSending(producer, button, 2);
+
+    expect(pro!.showing()).toEqual({ uuid: HOLY_FOREVER, index });
+  });
+
+  // Scripture Reading opens on two slides with no words, so only the slide with words after them says
+  // where it is.
+  it('puts up the slide next to the last one shown after a clear made in ProPresenter once Next slide went from slides with no words to one with words', async () => {
+    const { producer, clock } = await afterTurnaround();
+    clock.advance(PAST_WINDOW_MS);
+    await pro!.sendSlide(SCRIPTURE_READING, 1);
+    await press(producer, 'next');
+    await pro!.sendSlide(SCRIPTURE_READING, 2);
+    clock.advance(PAST_WINDOW_MS);
+    await clearedInProPresenter();
+
+    await pressSending(producer, 'previous', 2);
+
+    expect(pro!.showing()).toEqual({ uuid: SCRIPTURE_READING, index: 2 });
+  });
+
+  // MC's slides have no words, and a frame says no more than its slide's text and the next one's, so the
+  // server cannot tell which of them the operator went to.
   it.each([
     { button: 'next', path: NEXT },
     { button: 'previous', path: PREVIOUS },
