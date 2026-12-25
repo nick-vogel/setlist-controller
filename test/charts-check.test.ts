@@ -2,6 +2,7 @@ import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promi
 import { join, resolve } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { CuePoint } from '../src/fake-live/fake-live.ts';
+import { SET_MANIFEST_CHECK_MS } from '../src/server/set-manifest.ts';
 import { SET_MANIFEST_FILE, type ManifestSong } from '../src/shared/set-manifest.ts';
 import type { Connection, PreServiceCheck, ProducerSnapshot } from '../src/shared/snapshot.ts';
 import { fakeTarget } from './fake-target.ts';
@@ -147,10 +148,12 @@ describe('the Charts check', () => {
     );
     let seen = next(producer, shows({ kind: 'unmatched', names: ['Made Up Song: Refrain'], problems: [SONG_PROBLEMS[0]!, SONG_PROBLEMS[2]!], notes: [...MADE_UP_NOTES, SECOND_CHORDS_NOTE, THIRD_KEY_NOTE] }));
     await writeFile(path, JSON.stringify({ songs }));
+    await rig!.advanceConnected(SET_MANIFEST_CHECK_MS);
     await seen;
 
     seen = next(producer, shows({ kind: 'unmatched', names: [], problems: [`No set manifest at ${path}. pnpm build-set writes it.`], notes: [] }));
     await rm(path);
+    await rig!.advanceConnected(SET_MANIFEST_CHECK_MS);
     await seen;
 
     const parse = next(producer, (snapshot) => {
@@ -158,6 +161,7 @@ describe('the Charts check', () => {
       return check?.kind === 'unmatched' && check.names.length === 0 && check.notes.length === 0 && check.problems.length === 1 && /^The set manifest is not valid JSON: /.test(check.problems[0]!);
     });
     await writeFile(path, '{ "songs": [');
+    await rig!.advanceConnected(SET_MANIFEST_CHECK_MS);
     await parse;
     expect(error).toHaveBeenCalled();
   });

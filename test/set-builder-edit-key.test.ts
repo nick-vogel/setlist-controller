@@ -3,6 +3,7 @@ import { readFile, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { afterEach, describe, expect, it } from 'vitest';
+import { SET_MANIFEST_CHECK_MS } from '../src/server/set-manifest.ts';
 import { child, childElements, parseAls, valueOf } from '../src/set-builder/als.ts';
 import { buildSet } from '../src/set-builder/build-set.ts';
 import { warpForPitch } from '../src/set-builder/write-set.ts';
@@ -487,6 +488,7 @@ describe('build-set edit --key and the band pages', { timeout: 30_000 }, () => {
     const edited = await run(['edit', projectFolder(workspace), '--key', 'goodness', key]);
     expect(edited.stderr).toBe('');
     expect(edited.code).toBe(0);
+    await rig.advanceConnected(SET_MANIFEST_CHECK_MS);
     await viewer.snapshot(revision(2));
     const charts = await readSetup<SetCharts>(rig.server.httpPort, CHARTS_API, 'the charts');
     return charts.songs.map(({ title, stemsKey }) => ({ title, stemsKey }));

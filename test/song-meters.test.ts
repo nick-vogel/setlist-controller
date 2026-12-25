@@ -1,6 +1,7 @@
-import { writeFile } from 'node:fs/promises';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { CuePoint } from '../src/fake-live/fake-live.ts';
+import { SET_MANIFEST_CHECK_MS } from '../src/server/set-manifest.ts';
+import { writeSetManifest } from '../src/set-builder/set-manifest.ts';
 import type { Snapshot } from '../src/shared/snapshot.ts';
 import { loaded, removeManifestFiles, startRig, writeManifestFile, type Rig } from './harness.ts';
 
@@ -99,15 +100,13 @@ describe('per-song starting meters in the snapshot', () => {
     const first = await leader.snapshot(loaded);
     expect(first.songMeters[2]).toBe(3);
 
-    await writeFile(
-      manifestPath,
-      JSON.stringify({
-        songs: [
-          { title: 'Four Four Song', stemsKey: 'G', meter: '4/4' },
-          { title: 'Six Eight Song', stemsKey: 'D', meter: '12/8' },
-        ],
-      }),
-    );
+    await writeSetManifest(manifestPath, {
+      songs: [
+        { title: 'Four Four Song', stemsKey: 'G', meter: '4/4' },
+        { title: 'Six Eight Song', stemsKey: 'D', meter: '12/8' },
+      ],
+    });
+    await rig.advanceConnected(SET_MANIFEST_CHECK_MS);
 
     const refreshed = await leader.snapshot((snapshot: Snapshot) => snapshot.chartRevision === 2);
     expect(refreshed.songMeters[2]).toBe(6);

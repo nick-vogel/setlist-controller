@@ -135,6 +135,7 @@ export async function startServer(options: ServerOptions): Promise<Server> {
   // the Charts check again too, which reaches the target by late reference as publish does.
   const manifest = await startSetManifest({
     path: setManifestPath ?? null,
+    clock,
     onChange: () => {
       publish();
       charts?.changed();

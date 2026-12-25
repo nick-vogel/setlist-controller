@@ -84,11 +84,13 @@ type Natives = {
 // mains power that the test sets by hand, so no test runs pmset. Extra flags go after these.
 // `latenessLog: false` leaves the lateness log flag out, for the test of the path the server opens
 // when no flag names one; that test queues a stand-in log first, since the default is under ~/Library.
-async function start(natives: Natives = {}, flags: string[] = [], { latenessLog = true, cuePoints = [] }: { latenessLog?: boolean; cuePoints?: CuePoint[] } = {}) {
+// `setManifest` is a file to copy into the settings folder as its set manifest before the start.
+async function start(natives: Natives = {}, flags: string[] = [], { latenessLog = true, cuePoints = [], setManifest }: { latenessLog?: boolean; cuePoints?: CuePoint[]; setManifest?: string } = {}) {
   vi.spyOn(console, 'log').mockImplementation(() => {});
   vi.spyOn(console, 'error').mockImplementation(() => {});
   await mkdir(join(REPO_ROOT, 'dist'), { recursive: true });
   appSupport = await mkdtemp(join(REPO_ROOT, 'dist/start-up-'));
+  if (setManifest) await copyFile(setManifest, join(appSupport, SET_MANIFEST_FILE));
   live = await startFakeLive({ cuePoints });
   const adverts: Advert[] = [];
   const lateness = latenessLog ? ['--lateness-log', join(appSupport, 'cue-lateness.log')] : [];
@@ -282,17 +284,13 @@ describe('the start-up log', () => {
   });
 
   it('reads the set manifest from the settings folder, beside the leader secret, when no flag names it', async () => {
-    const { server, appSupport } = await start({}, ['--connections-config', NO_CONNECTIONS]);
+    const { server, appSupport } = await start({}, ['--connections-config', NO_CONNECTIONS], { setManifest: SET_MANIFEST });
     const lines = vi.mocked(console.log).mock.calls.map(([line]) => String(line));
     expect(lines).toContain(`Set manifest from ${join(appSupport, SET_MANIFEST_FILE)}`);
-    expect((await readSetup<SetCharts>(server.httpPort, CHARTS_API, 'the charts')).songs).toEqual([]);
 
-    // A manifest written there is the one the server serves, and the folder is the leader secret's.
+    // The folder is the leader secret's.
     await readFile(join(appSupport, 'leader-secret'), 'utf8');
-    await copyFile(SET_MANIFEST, join(appSupport, SET_MANIFEST_FILE));
-    await vi.waitFor(async () => {
-      expect((await readSetup<SetCharts>(server.httpPort, CHARTS_API, 'the charts')).songs.map(({ title }) => title)).toEqual(['Made Up Song', 'Short Song']);
-    });
+    expect((await readSetup<SetCharts>(server.httpPort, CHARTS_API, 'the charts')).songs.map(({ title }) => title)).toEqual(['Made Up Song', 'Short Song']);
   });
 
   it('adds the Charts row, whose check names the set manifest missing from the settings folder', async () => {

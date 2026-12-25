@@ -1,7 +1,10 @@
+import type { WatchListener } from 'node:fs';
 import { copyFile, mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { request } from 'node:http';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { manualClock } from '../src/server/clock.ts';
+import { SET_MANIFEST_CHECK_MS, startSetManifest } from '../src/server/set-manifest.ts';
 import { CHARTS_API, SETUP_PEDAL_API } from '../src/shared/routes.ts';
 import { beatsPerBar, chartForSong, meterForSong, parseBeatsPerBar, parseSetManifest, SET_MANIFEST_FILE, type ManifestSong, type SetCharts } from '../src/shared/set-manifest.ts';
 import type { Snapshot } from '../src/shared/snapshot.ts';
@@ -21,6 +24,44 @@ vi.mock('node:http', async (importOriginal) => {
     return server;
   }) as typeof http.createServer;
   return { ...http, createServer };
+});
+
+// The watch on a folder, whose events a test delivers by hand with reportChange. macOS reports a change
+// late on a busy machine, and never reports one made just after the watch starts. A folder that is not
+// there still fails as the real watch does.
+const watches = vi.hoisted(() => new Set<{ path: string; listener: WatchListener<string> }>());
+vi.mock('node:fs', async (importOriginal) => {
+  const fs = await importOriginal<typeof import('node:fs')>();
+  const watch = (path: string, listener: WatchListener<string>) => {
+    const watcher = fs.watch(path, () => {});
+    const watched = { path, listener };
+    watches.add(watched);
+    watcher.on('close', () => watches.delete(watched));
+    return watcher;
+  };
+  return { ...fs, watch };
+});
+
+// Tells each watch on the file's folder, and no other watch, that the file changed.
+function reportChange(path: string): void {
+  for (const watched of watches) if (watched.path === dirname(path)) watched.listener('rename', SET_MANIFEST_FILE);
+}
+
+// The server's reads of a set manifest: how many have started, and what the next one does first, when a
+// test holds it up or fails it.
+const reads = vi.hoisted(() => ({ started: 0, before: undefined as (() => Promise<void>) | undefined }));
+vi.mock('node:fs/promises', async (importOriginal) => {
+  const fs = await importOriginal<typeof import('node:fs/promises')>();
+  const readFile = (async (...args: Parameters<typeof fs.readFile>) => {
+    if (String(args[0]).endsWith('/set-manifest.json')) {
+      reads.started += 1;
+      const before = reads.before;
+      reads.before = undefined;
+      await before?.();
+    }
+    return fs.readFile(...args);
+  }) as typeof fs.readFile;
+  return { ...fs, readFile };
 });
 
 // The set manifest: one JSON file holding each song's title, stems key, meter, chart key and chart text, in
@@ -159,8 +200,6 @@ const SET = [
   { name: '1 - Verse', time: 8 },
   { name: '1 - End', time: 24 },
 ];
-// Longer than the server waits for a file's events to settle, so a change it would read has been read.
-const SETTLED_MS = 400;
 
 let rig: Rig | undefined;
 // The folder a test's manifest goes in, inside the worktree's dist, never the home folder.
@@ -172,6 +211,7 @@ afterEach(async () => {
   if (folder) await rm(folder, { recursive: true, force: true });
   folder = undefined;
   peer.address = undefined;
+  reads.before = undefined;
   vi.restoreAllMocks();
 });
 
@@ -225,24 +265,27 @@ describe('the server and the set manifest', () => {
     expect(await charts(rig)).toEqual({ revision: 1, songs: await fixtureSongs() });
   });
 
-  it('raises the revision when the file is rewritten, and serves the new songs', async () => {
+  it('raises the revision when the file is rewritten and the watch misses it, and serves the new songs', async () => {
     const { rig, path } = await rigWithFixture();
     const viewer = await rig.connectViewer();
     await viewer.snapshot(loaded);
 
     await writeFile(path, manifestOf(ONE_SONG));
+    await rig.advanceConnected(SET_MANIFEST_CHECK_MS);
 
     await viewer.snapshot(revision(2));
     expect(await charts(rig)).toEqual({ revision: 2, songs: ONE_SONG });
   });
 
-  it('raises the revision each time the file is replaced by a rename, as an atomic write does', async () => {
+  // The clock stands still, so only the watch can bring the change.
+  it('raises the revision each time the watch reports the file replaced by a rename, as an atomic write does', async () => {
     const { rig, path } = await rigWithFixture();
     const viewer = await rig.connectViewer();
     await viewer.snapshot(loaded);
 
     await writeFile(`${path}.new`, manifestOf(ONE_SONG));
     await rename(`${path}.new`, path);
+    reportChange(path);
 
     await viewer.snapshot(revision(2));
     expect(await charts(rig)).toEqual({ revision: 2, songs: ONE_SONG });
@@ -251,24 +294,10 @@ describe('the server and the set manifest', () => {
     const next: ManifestSong[] = [{ title: 'Made Up Song', stemsKey: 'G', chartKey: 'G', chartText: 'CHORUS\n[D]A made up line for the next build' }];
     await writeFile(`${path}.new`, manifestOf(next));
     await rename(`${path}.new`, path);
+    reportChange(path);
 
     await viewer.snapshot(revision(3));
     expect(await charts(rig)).toEqual({ revision: 3, songs: next });
-  });
-
-  it('raises nothing for a rewrite with the same text', async () => {
-    const { rig, path } = await rigWithFixture();
-    const viewer = await rig.connectViewer();
-    await viewer.snapshot(loaded);
-
-    await writeFile(path, await readFile(FIXTURE, 'utf8'));
-    await new Promise((resolve) => setTimeout(resolve, SETTLED_MS));
-
-    expect(viewer.received.map(({ chartRevision }) => chartRevision)).not.toContain(2);
-    expect((await charts(rig)).revision).toBe(1);
-    // The control: a changed text does raise it.
-    await writeFile(path, manifestOf(ONE_SONG));
-    await viewer.snapshot(revision(2));
   });
 
   it('serves no songs once the file is deleted', async () => {
@@ -277,6 +306,7 @@ describe('the server and the set manifest', () => {
     await viewer.snapshot(loaded);
 
     await rm(path);
+    await rig.advanceConnected(SET_MANIFEST_CHECK_MS);
 
     await viewer.snapshot(revision(2));
     expect(await charts(rig)).toEqual({ revision: 2, songs: [] });
@@ -289,6 +319,7 @@ describe('the server and the set manifest', () => {
     await viewer.snapshot(loaded);
 
     await writeFile(path, '{ "songs": [');
+    await rig.advanceConnected(SET_MANIFEST_CHECK_MS);
 
     await viewer.snapshot(revision(2));
     expect(await charts(rig)).toEqual({ revision: 2, songs: [] });
@@ -307,7 +338,6 @@ describe('the server and the set manifest', () => {
 
     await mkdir(join(folder, 'not-yet'));
     await copyFile(FIXTURE, path);
-    await new Promise((resolve) => setTimeout(resolve, SETTLED_MS));
     expect((await charts(rig)).revision).toBe(1);
 
     leader.send({ kind: 'refresh' });
@@ -330,5 +360,103 @@ describe('the server and the set manifest', () => {
 
     expect((await viewer.snapshot(loaded)).chartRevision).toBe(1);
     expect(await charts(rig)).toEqual({ revision: 1, songs: [] });
+  });
+});
+
+describe('the timed check of the set manifest', () => {
+  // The manifest as the server holds it, read from a copy of the fixture, on a clock the test moves. No
+  // watch event comes, so only the check and a reload read the file again.
+  async function checked() {
+    const path = await manifestFolder();
+    await copyFile(FIXTURE, path);
+    const clock = manualClock();
+    const onChange = vi.fn();
+    reads.started = 0;
+    const manifest = await startSetManifest({ path, clock, onChange });
+    return { path, clock, onChange, manifest };
+  }
+
+  it('raises nothing, reports nothing and logs nothing for a file whose text is the same', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { path, clock, onChange, manifest } = await checked();
+    await writeFile(path, '{ "songs": [');
+    await manifest.reload();
+    expect([manifest.revision(), onChange.mock.calls.length, error.mock.calls.length]).toEqual([2, 1, 1]);
+
+    reads.started = 0;
+    await writeFile(path, '{ "songs": [');
+    clock.advance(SET_MANIFEST_CHECK_MS);
+    // Reads run one after another, so the check is done once this one is.
+    await manifest.reload();
+
+    expect(reads.started).toBe(2);
+    expect([manifest.revision(), onChange.mock.calls.length, error.mock.calls.length]).toEqual([2, 1, 1]);
+    manifest.close();
+  });
+
+  it('keeps the songs when it cannot read the file, which the next Refresh reports', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { clock, onChange, manifest } = await checked();
+    const refused = async () => {
+      throw Object.assign(new Error('too many open files'), { code: 'EMFILE' });
+    };
+
+    reads.before = refused;
+    clock.advance(SET_MANIFEST_CHECK_MS);
+    await manifest.reload();
+
+    expect(reads.started).toBe(3);
+    expect(onChange).not.toHaveBeenCalled();
+    expect(error).not.toHaveBeenCalled();
+    expect(manifest.charts()).toEqual({ revision: 1, songs: await fixtureSongs() });
+
+    reads.before = refused;
+    await manifest.reload();
+    expect(manifest.problem()).toContain('too many open files');
+    manifest.close();
+  });
+
+  it('leaves one check waiting behind a slow read, however many fall due', async () => {
+    const { clock, manifest } = await checked();
+    let finish = () => {};
+    const begun = new Promise<void>((begin) => {
+      reads.before = () => {
+        begin();
+        return new Promise((done) => (finish = done));
+      };
+    });
+
+    clock.advance(SET_MANIFEST_CHECK_MS);
+    await begun;
+    clock.advance(5 * SET_MANIFEST_CHECK_MS);
+    finish();
+    await manifest.reload();
+
+    // The read at start, the slow check, the one that waited, and the reload.
+    expect(reads.started).toBe(4);
+    manifest.close();
+  });
+
+  it('stops when the manifest closes, and a check under way then reports nothing', async () => {
+    const { path, clock, onChange, manifest } = await checked();
+    let finish = () => {};
+    const begun = new Promise<void>((begin) => {
+      reads.before = () => {
+        begin();
+        return new Promise((done) => (finish = done));
+      };
+    });
+    await writeFile(path, manifestOf(ONE_SONG));
+    clock.advance(SET_MANIFEST_CHECK_MS);
+    await begun;
+
+    manifest.close();
+    clock.advance(5 * SET_MANIFEST_CHECK_MS);
+    finish();
+    await manifest.reload();
+
+    // The read at start, the check under way, and the reload.
+    expect(reads.started).toBe(3);
+    expect(onChange).not.toHaveBeenCalled();
   });
 });

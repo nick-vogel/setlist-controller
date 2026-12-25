@@ -4,6 +4,7 @@ import { chmod, cp, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/prom
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { afterEach, describe, expect, it } from 'vitest';
+import { SET_MANIFEST_CHECK_MS } from '../src/server/set-manifest.ts';
 import { parseSet } from '../src/server/set-parser.ts';
 import { keepReplacedSet } from '../src/set-builder/audio.ts';
 import { buildSet } from '../src/set-builder/build-set.ts';
@@ -1191,11 +1192,12 @@ describe('server manifest-watch rig integration with build-set edit', { timeout:
       { title: 'Trust In God', stemsKey: 'A' },
     ]);
 
-    // Swap Trust In God (A) -> Great Are You Lord (D): server watches set-manifest.json and bumps chartRevision -> 2!
+    // Swap Trust In God (A) -> Great Are You Lord (D): the server's next check of set-manifest.json bumps chartRevision -> 2!
     const swapped = await run(['edit', projectFolder(customWorkspace), '--swap', '2', 'great are']);
     expect(swapped.stderr).toBe('');
     expect(swapped.code).toBe(0);
 
+    await rig.advanceConnected(SET_MANIFEST_CHECK_MS);
     await viewer.snapshot(revision(2));
     expect((await charts(rig)).revision).toBe(2);
     expect((await charts(rig)).songs.map(({ title, stemsKey }) => ({ title, stemsKey }))).toEqual([
@@ -1208,6 +1210,7 @@ describe('server manifest-watch rig integration with build-set edit', { timeout:
     expect(dropped.stderr).toBe('');
     expect(dropped.code).toBe(0);
 
+    await rig.advanceConnected(SET_MANIFEST_CHECK_MS);
     await viewer.snapshot(revision(3));
     expect((await charts(rig)).revision).toBe(3);
     expect((await charts(rig)).songs.map(({ title, stemsKey }) => ({ title, stemsKey }))).toEqual([
