@@ -1276,6 +1276,20 @@ async function rawPeerRig(accepted: (socket: Socket) => void) {
   };
 }
 
+// Moves the lights' clock past the window of every command they sent before: Eos answers a ping sent
+// after them, then the window runs. A notify sent after that answer, whose read of the cue list the
+// fake sees, proves the lights took the answer before the clock moves on.
+async function windowPasses({ fake, clock }: Pick<Awaited<ReturnType<typeof lightsRig>>, 'fake' | 'clock'>) {
+  const sent = pings(fake).length;
+  clock.advance(PING_MS);
+  await vi.waitFor(() => expect(pings(fake).length).toBeGreaterThan(sent), { interval: 5 });
+  const counts = () => fake.received.filter((message) => message.address === '/eos/get/cue/1/count').length;
+  const read = counts();
+  fake.emit('/eos/out/notify/cue/1/list/0/2', [{ int: 1 }, { int: 1 }]);
+  await vi.waitFor(() => expect(counts()).toBeGreaterThan(read), { interval: 5 });
+  clock.advance(OWN_COMMAND_WINDOW_MS + 1);
+}
+
 describe('the lights online and offline', () => {
   it('show offline with a problem line when a connect gets no answer within a few seconds, and online with none once Eos answers', async () => {
     const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -1335,6 +1349,7 @@ describe('the lights online and offline', () => {
     const { fake, clock, read, comesOnline, latest } = await lightsRig();
     await read();
     const stopped = `Eos stopped answering the lights at 127.0.0.1:${fake.port}.`;
+    const back = `Setlist server: Eos answers the lights at 127.0.0.1:${fake.port}.`;
     const sent = pings(fake).length;
 
     // A pulled cable: the connection stays open, and nothing comes back.
@@ -1349,10 +1364,12 @@ describe('the lights online and offline', () => {
 
     await vi.waitFor(() => expect(latest()).toEqual(expect.objectContaining({ connection: 'offline', problems: [stopped] })), { interval: 5 });
     expect(logged).toHaveBeenCalledWith(`Setlist server: ${stopped}`);
+    expect(logged).not.toHaveBeenCalledWith(back);
 
     fake.speak();
     await comesOnline();
     await vi.waitFor(() => expect(latest()).toEqual(expect.objectContaining({ connection: 'online', problems: [] })), { interval: 5 });
+    expect(logged.mock.calls.filter(([line]) => line === back)).toHaveLength(1);
     logged.mockRestore();
   });
 
@@ -1573,7 +1590,7 @@ describe('a cue fired by hand at the console', () => {
     fake.setShow(SONG_SHOW);
 
     // The window has passed: cue 3 fired at the console is a fire by hand, not the lights' answer.
-    clock.advance(OWN_COMMAND_WINDOW_MS + 1);
+    await windowPasses({ fake, clock });
     const paused = next((snapshot) => lights(snapshot)?.arm === 'paused');
     fake.fireByHand('3');
     await paused;
@@ -2257,6 +2274,116 @@ async function reconnect({ fake, comesOnline }: LightsRig, how: Drop) {
   await comesOnline();
   fake.releaseFires();
 }
+
+// A link that loses packets and sends them again brings Eos's answers in order but seconds late,
+// inside the three pings the lights allow (setlist-controller#330).
+describe('a link that lags before it drops', () => {
+  // The lights online, armed and on cue 3, then the link lags, a ping goes, and the lights fire cue 6
+  // into song 2's Count Off at 64, with one more ping after it, past the window of that fire.
+  async function lagsOverAFire() {
+    const rig = await lightsRig({ show: SONG_SHOW, position: 28 });
+    const { press, fake, clock, read, arm, play, shows, producer } = rig;
+    const pinged = async () => {
+      const sent = pings(fake).length;
+      clock.advance(PING_MS);
+      await vi.waitFor(() => expect(pings(fake)).toHaveLength(sent + 1), { interval: 5 });
+    };
+    await read();
+    await arm();
+    await play(5, 33);
+    await press({ kind: 'fire-again', target: 'eos' });
+    await shows(['Live cue 3: Goodness of God', ...SONG_LIST]);
+    const since = producer.received.length;
+    fake.lag();
+    await pinged();
+    await play(32, 65);
+    await vi.waitFor(() => expect(fires(fake).at(-1)).toEqual(fire('6')), { interval: 5 });
+    await pinged();
+    clock.advance(OWN_COMMAND_WINDOW_MS - PING_MS + 1);
+    return { rig, since };
+  }
+
+  it("never pauses on the fire event of the lights' own fire that comes late, past the window", async () => {
+    const { rig, since } = await lagsOverAFire();
+
+    rig.fake.catchUp();
+
+    await rig.shows(['Live cue 6: Great Are You Lord', ...SONG_LIST]);
+    await neverPaused(rig, since);
+  });
+
+  it("never pauses once they have connected again on the cue they fired, when only the answer to a ping before that fire came, late, before the drop", async () => {
+    const { rig, since } = await lagsOverAFire();
+
+    rig.fake.catchUp(1);
+    // A packet on its way when the fake goes silent still arrives.
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    rig.fake.silence();
+    rig.fake.catchUp();
+    await drop(rig, 'silent');
+    await reconnect(rig, 'silent');
+
+    await rig.shows(['Live cue 6: Great Are You Lord', ...SONG_LIST]);
+    await neverPaused(rig, since);
+  });
+
+  it('pauses on another cue fired at the console during the lag, once its fire event comes', async () => {
+    const { rig } = await lagsOverAFire();
+    const paused = rig.next((snapshot) => rig.lights(snapshot)?.arm === 'paused');
+
+    rig.fake.fireByHand('4');
+    rig.fake.catchUp();
+
+    await paused;
+    expect(rig.latest()).toEqual(expect.objectContaining({ arm: 'paused', pause: 'by-hand' }));
+  });
+
+  // The log carries each line's time (log-stamps.ts), so the reason and the cues in it are what tells
+  // the next pause nobody made apart from one at the console.
+  it('logs why it paused on a cue fired at the console, with the cue before it and the last command of the lights', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { rig } = await lagsOverAFire();
+    const paused = rig.next((snapshot) => rig.lights(snapshot)?.arm === 'paused');
+    rig.fake.catchUp();
+    rig.fake.fireByHand('4');
+    await paused;
+
+    const reasons = logged.mock.calls.map(([line]) => String(line)).filter((line) => line.includes('Lights paused by hand'));
+    logged.mockRestore();
+    expect(reasons).toEqual([expect.stringMatching(/Eos fired cue 4\b.*The live cue before it: 6\..*last command: a fire of cue 6, sent \d+ ms before\./)]);
+  });
+
+  it('logs the cue Eos is on when it paused on connecting again, and nothing for a cue fired at the console while disarmed', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const rig = await lightsRig({ show: SONG_SHOW, position: 28 });
+    await rig.read();
+    rig.fake.fireByHand('3');
+    await rig.shows(['Live cue 3: Goodness of God', ...SONG_LIST]);
+    await rig.arm();
+    await rig.fake.refuse();
+    await vi.waitFor(() => expect(rig.latest()?.connection).toBe('offline'), { interval: 5 });
+    rig.fake.fireByHand('5');
+    const paused = rig.next((snapshot) => rig.lights(snapshot)?.arm === 'paused');
+    await rig.fake.accept();
+    await rig.comesOnline();
+    await paused;
+
+    const reasons = logged.mock.calls.map(([line]) => String(line)).filter((line) => line.includes('Lights paused by hand'));
+    logged.mockRestore();
+    expect(reasons).toEqual([expect.stringMatching(/Eos is on cue 5\b.*The live cue before it: 3\..*they have sent none/)]);
+  });
+
+  it("pauses on the lights' cue fired again at the console, once its own late fire event has come", async () => {
+    const { rig, since } = await lagsOverAFire();
+    rig.fake.catchUp();
+    await rig.shows(['Live cue 6: Great Are You Lord', ...SONG_LIST]);
+    await neverPaused(rig, since);
+
+    rig.fake.fireByHand('6');
+
+    await vi.waitFor(() => expect(rig.latest()).toEqual(expect.objectContaining({ arm: 'paused', pause: 'by-hand' })), { timeout: 2000 });
+  });
+});
 
 describe("the lights' own fire whose fire event a drop eats", () => {
   it.each(DROPS)('never pauses once they have connected again on the cue they fired: $how', async ({ how }) => {
@@ -3744,7 +3871,7 @@ describe('how late the lights get and fire a cue', () => {
 
     // The window after the lights' fire has passed: cue 6 fired at the console, which pauses the
     // lights, then the cue its follow fires, then Go and Back.
-    clock.advance(OWN_COMMAND_WINDOW_MS + 1);
+    await windowPasses({ fake, clock });
     fake.fireByHand('6');
     await shows(['Live cue 6: Great Are You Lord', ...list]);
     fake.follow('6.1');

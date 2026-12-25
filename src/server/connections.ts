@@ -93,7 +93,8 @@ const EPSILON = 1e-4;
 // straight to the next song's first slide, and the End cue the playhead plays into then sends no
 // clear and no End or Ending group: nothing after the crossing went early, and when it did not, as
 // after a Fade out or a pause at its send time, the crossing's slide at once, measured against its
-// beat less the lead, as a landing there shows it, counted as sent early. A jump that
+// beat less the lead, as a landing there shows it, counted as sent early. While a jump waits, the End
+// keeps its own clear or group, since the playhead may never reach the next song. A jump that
 // lands on that End, as Next on the song's last section does, sends no clear and no End either: after
 // the crossing went early it sends nothing, and since the jump's request dropped the change the
 // crossing scheduled, its End schedules the next change again; before, it shows the crossing at once.
@@ -909,9 +910,12 @@ export function startConnections({
   // A change by hand pauses an armed target, and one a Fade out or a move out paused, so the music coming back
   // does not take over behind the operator. A disarmed target has nothing to stop. Whatever the arm
   // state, the screen changed, so a change sent early is forgotten.
-  const changedByHand = (entry: Entry) => {
+  // The reason the target gives is logged when it pauses, with the log line's own time.
+  const changedByHand = (entry: Entry, why?: string) => {
     entry.early = null;
-    if (entry.arm === 'armed' || entry.pause === 'fade-out' || entry.pause === 'moved') set(entry, { arm: 'paused', pause: 'by-hand' });
+    if (entry.arm !== 'armed' && entry.pause !== 'fade-out' && entry.pause !== 'moved') return;
+    set(entry, { arm: 'paused', pause: 'by-hand' });
+    if (why !== undefined) console.error(`Setlist server: ${entry.target.label} paused by hand. ${why}`);
   };
   // A press that moved the target onto something that is no song of the set pauses an armed target,
   // and one a Fade out paused, until the producer arms it or the music comes back, as a Fade out's
@@ -961,7 +965,7 @@ export function startConnections({
           try {
             await entry.target.start({
               status: (connection) => report(entry, connection),
-              changedByHand: () => changedByHand(entry),
+              changedByHand: (why) => changedByHand(entry, why),
               movedOut: (item) => movedOut(entry, item),
               switched: (to) => switched(entry, to),
               state: (lines, list, current) => {
@@ -1134,7 +1138,9 @@ export function startConnections({
         // there sends no clear before the crossing. So too a song's End the playhead played into inside
         // the crossing's lead (endInsideLead) when the crossing did not go early, as after a Fade out or
         // a pause at its send time: the End sends the crossing's slide, measured against its beat less
-        // the lead, and no clear and no End or Ending group. So too a section that clears, played into,
+        // the lead, and no clear and no End or Ending group, but never while the prediction is unknown,
+        // as while a jump waits, since the playhead may never reach the next song: the End keeps its own
+        // clear or group. So too a section that clears, played into,
         // whose clear the next section's slide 1 on a pickup, or the crossing's, passes (coveredClear),
         // when that slide did not go early, as after a Fade out once the producer arms ProPresenter
         // again, or a pause at its send time: the section sends that slide, measured against its beat
@@ -1150,7 +1156,7 @@ export function startConnections({
           change !== null &&
           here !== null &&
           (intoEnd
-            ? song !== undefined && endInsideLead(entry, song, change)
+            ? song !== undefined && endInsideLead(entry, song, change) && predict(change.beat) !== null
             : clearing
               ? coveredClear(entry, cue, change) && here <= untilBeat(change) + EPSILON
               : here >= change.beat - leadOf(entry) - EPSILON && here <= untilBeat(change) + EPSILON);

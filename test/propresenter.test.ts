@@ -845,6 +845,121 @@ describe('a reconnect while armed', () => {
     expect(await latest()).toMatchObject({ connection: 'online', arm: 'armed', pause: null, state: [expect.stringContaining('Chorus / slide 2'), expect.any(String)] });
   });
 
+  // The stream dropped, `during` run while ProPresenter is offline, and the stream opened again.
+  async function reconnect({ next, clock }: Pick<Awaited<ReturnType<typeof armedRig>>, 'next' | 'clock'>, during = () => {}) {
+    const offline = next((snapshot) => proRow(snapshot)?.connection === 'offline');
+    pro!.dropStreams();
+    await offline;
+    during();
+    const online = next((snapshot) => proRow(snapshot)?.connection === 'online');
+    clock.advance(POLL_MS);
+    await online;
+    await pro!.streaming();
+  }
+
+  // Armed again after a pause by hand, by default over Verse 3's slide 1, index 11, the operator's own.
+  async function armedAgainOver(index = 11) {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const started = await armedRig({ position: 24, playlist: OCTOBER_25.id });
+    const { play, producer, next, clock, triggers } = started;
+    await pro!.streaming();
+    await play(8, 32);
+    expect(await triggers()).toEqual([trigger(THERE_IS_FREEDOM, 6)]);
+    await pro!.sendSlide(THERE_IS_FREEDOM, 6);
+    clock.advance(PAST_WINDOW_MS);
+    const paused = next((snapshot) => proRow(snapshot)?.arm === 'paused');
+    await pro!.sendSlide(THERE_IS_FREEDOM, index);
+    await paused;
+    const armed = next((snapshot) => proRow(snapshot)?.arm === 'armed');
+    producer.send({ kind: 'arm', target: 'propresenter' });
+    await armed;
+    return started;
+  }
+
+  // Arm hands the screen back with no slide expected, so only the slide showing before the drop tells
+  // the opening frame over it from a change by hand (setlist-controller#335).
+  it('stays armed on the opening frame of a reconnect over the slide the producer pressed Arm over', async () => {
+    const started = await armedAgainOver();
+
+    await reconnect(started);
+
+    expect(await started.latest()).toMatchObject({ connection: 'online', arm: 'armed', pause: null, state: [expect.stringContaining('Verse 3 / slide 1'), expect.any(String)] });
+  });
+
+  it('stays armed through a second drop over the slide the producer pressed Arm over', async () => {
+    const started = await armedAgainOver();
+
+    await reconnect(started);
+    await reconnect(started);
+
+    expect(await started.latest()).toMatchObject({ connection: 'online', arm: 'armed', pause: null });
+  });
+
+  it('pauses on the opening frame of a reconnect over another slide, changed while offline after the producer pressed Arm', async () => {
+    const started = await armedAgainOver();
+
+    await reconnect(started, () => pro!.showSlide(CHORUS));
+
+    expect(await started.latest()).toMatchObject({ connection: 'online', arm: 'paused', pause: 'by-hand' });
+  });
+
+  // The stream opens over a cleared screen with no status/slide, so the slide pressed after it is the
+  // operator's, though it is the one that showed before the drop.
+  it('pauses on the slide the producer pressed Arm over, pressed by hand after a reconnect over a screen cleared while offline', async () => {
+    const started = await armedAgainOver();
+
+    await reconnect(started, () => pro!.clearSlide());
+    await pro!.sendSlide(THERE_IS_FREEDOM, 11);
+
+    expect(await started.latest()).toMatchObject({ connection: 'online', arm: 'paused', pause: 'by-hand' });
+  });
+
+  // Armed on There Is Freedom's Chorus slide 1, index 6, then a press ProPresenter accepted and sent no
+  // frame for, long past that frame's time.
+  async function pressedWithNoFrame(button: 'next' | 'previous') {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const started = await armedRig({ position: 24, playlist: OCTOBER_25.id });
+    const { play, producer, clock, triggers } = started;
+    await pro!.streaming();
+    await play(8, 32);
+    expect(await triggers()).toEqual([trigger(THERE_IS_FREEDOM, 6)]);
+    await pro!.sendSlide(THERE_IS_FREEDOM, 6);
+    clock.advance(PAST_WINDOW_MS);
+    await press(producer, button);
+    await pro!.idle();
+    clock.advance(BUTTON_FRAME_MS + 1);
+    return started;
+  }
+
+  it.each([
+    ['next', 7, 'Chorus / slide 2'],
+    ['previous', 5, 'Pre Chorus'],
+  ] as const)('stays armed on the opening frame of a reconnect over the slide an accepted %s moved to with no frame', async (button, index, shown) => {
+    const started = await pressedWithNoFrame(button);
+    expect(pro!.showing()).toEqual({ uuid: THERE_IS_FREEDOM, index });
+
+    await reconnect(started);
+
+    expect(await started.latest()).toMatchObject({ connection: 'online', arm: 'armed', pause: null, state: [expect.stringMatching(new RegExp(shown, 'i')), expect.any(String)] });
+  });
+
+  it('pauses on the opening frame of a reconnect over another slide, changed while offline after a Next slide with no frame', async () => {
+    const started = await pressedWithNoFrame('next');
+
+    await reconnect(started, () => pro!.showSlide(VERSE_3));
+
+    expect(await started.latest()).toMatchObject({ connection: 'online', arm: 'paused', pause: 'by-hand' });
+  });
+
+  it('pauses on a slide pressed by hand after the opening frame of a reconnect over the slide a Next slide moved to with no frame', async () => {
+    const started = await pressedWithNoFrame('next');
+    await reconnect(started);
+
+    await pro!.sendSlide(THERE_IS_FREEDOM, 11);
+
+    expect(await started.latest()).toMatchObject({ connection: 'online', arm: 'paused', pause: 'by-hand' });
+  });
+
   // Armed, There Is Freedom's Turnaround, index 10, a slide with no words, triggered, then the stream
   // dropped and opened again over it, with no status/slide.
   const TURNAROUND_CUE_POINTS: CuePoint[] = [
@@ -5235,6 +5350,27 @@ describe('the lyric lead', () => {
     await play(1, 44.5);
 
     expect((await sent()).slice(before)).toEqual([trigger(HOLY_FOREVER, 0)]);
+  });
+
+  // The jump takes the playhead away before Holy Forever, so its first slide must not go up meanwhile
+  // (setlist-controller#313).
+  it("sends Ancient Gates' End clear, never Holy Forever's Count Off slide, when a jump tapped before the End still waits, and the jump's own slide on its landing", async () => {
+    const { leader, lead, next, play, sent } = await leadRig(36, { cuePoints: INSIDE_LEAD_CUE_POINTS });
+    await lead({ kind: 'set-end-toggle', song: 1, toggle: 'continue' }, (snapshot) => snapshot.endToggles[1] === 'continue');
+    await play(5, 41);
+    const before = (await sent()).length;
+
+    // The jump to Verse 1 waits for the bar line on 44, past the End on 43.
+    const waiting = next((snapshot) => snapshot.jump?.section === 2);
+    leader.send({ kind: 'jump', song: 1, section: 2 });
+    await waiting;
+    await play(2.5, 43.5);
+    expect((await sent()).slice(before)).toEqual([CLEAR]);
+    const landed = next((snapshot) => snapshot.jump === null && snapshot.position !== null && snapshot.position < 24);
+    rig!.live.advance(BEAT_MS);
+    await landed;
+
+    expect((await sent()).slice(before)).toEqual([CLEAR, trigger(ANCIENT_GATES, 1)]);
   });
 
   it("measures Holy Forever's Count Off slide, sent for Ancient Gates' End, against its beat less the lead, and logs no line for the End", async () => {
