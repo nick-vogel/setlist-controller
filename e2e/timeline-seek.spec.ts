@@ -2,8 +2,10 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 import type { CuePoint } from '../src/fake-live/fake-live.ts';
+import { LOOP_REPORT_MS } from '../src/server/playback-controller.ts';
 import { COUNT_IN_LANDING_MS } from '../src/shared/abletonosc.ts';
 import { SET_MANIFEST_FILE, type ManifestSong } from '../src/shared/set-manifest.ts';
+import type { Snapshot } from '../src/shared/snapshot.ts';
 import { loaded } from '../test/harness.ts';
 import { startE2eRig, type E2eRig } from './rig.ts';
 
@@ -145,6 +147,78 @@ test('a stopped tap on bar 3 of the Verse parks Live there, and Play starts Live
   await expect(transport.getByRole('button', { name: 'Pause Hold to pause' })).toBeVisible();
   await expect(transport.getByRole('button', { name: 'Play', exact: true })).toHaveCount(0);
 });
+
+// The server ignores a seek while a start it sent waits for Live's report, and while a count-in is held
+// before Live starts, so the page must not preview a bar that Live never goes to.
+for (const [name, command, waits, after] of [
+  ['a start waits for Live to report it', { kind: 'play' }, (snapshot: Snapshot) => snapshot.starting, 8],
+  ['a count-in is held before Live starts', { kind: 'count-in', song: 1, section: 2 }, (snapshot: Snapshot) => snapshot.countIn, 20],
+] as const) {
+  test(`a drag of the stopped strip, or a tap on a section, leaves the readout on Live's playhead while ${name}`, async ({ page }) => {
+    const { rig, watcher } = await stoppedAt(page, 8);
+    // Lost, as a UDP datagram may be, so the wait outlasts the drag.
+    rig.live.loseNext(CONTINUE);
+    const leader = await rig.connectLeader();
+    leader.send(command);
+    await watcher.snapshot((snapshot) => waits(snapshot) && !snapshot.playing);
+    await expect(page.getByRole('region', { name: 'Timeline transport' }).getByRole('button', { name: 'Play', exact: true })).toBeDisabled();
+    const jumps = rig.received(JUMP).length;
+    const readout = page.locator('.timeline-readout-primary');
+    const live = await readout.textContent();
+
+    const box = (await page.locator('.timeline-scroll').boundingBox())!;
+    const y = box.y + box.height / 2;
+    const startX = box.x + box.width * 0.8;
+    await page.mouse.move(startX, y);
+    await page.mouse.down();
+    await page.mouse.move(startX - 3 * BAR_PX, y, { steps: 8 });
+    await expect.poll(() => scrollLeft(page)).toBeCloseTo(5 * BAR_PX, 0);
+    // The strip's scroll event comes after the scroll, and the readout follows it.
+    await page.waitForTimeout(100);
+    const dragged = await readout.textContent();
+    await page.mouse.up();
+    // Longer than a stopped scroll takes to settle, and shorter than the readout holds a seek's bar.
+    await page.waitForTimeout(300);
+    const released = await readout.textContent();
+
+    expect(watcher.received.at(-1)).toMatchObject({ playing: false, position: 8 });
+    expect(rig.received(JUMP)).toHaveLength(jumps);
+    expect({ dragged, released }).toEqual({ dragged: live, released: live });
+
+    // A tap on the Verse asks Live for nothing either, and shows nothing waiting.
+    const verse = page.locator('.timeline-section[data-song="1"][data-section="2"]');
+    const waiting = await verse.getAttribute('aria-pressed');
+    await verse.click();
+    await page.waitForTimeout(100);
+    expect(rig.received(JUMP)).toHaveLength(jumps);
+    expect(await readout.textContent()).toBe(live);
+    expect(await verse.getAttribute('aria-pressed')).toBe(waiting);
+
+    // A swipe, a scroll with no drag behind it, never lets the strip go either: it settles back on Live's
+    // playhead, beat 8, with no Follow button, so nothing leaves it behind once Live plays.
+    const farthest = await page.locator('.timeline-scroll').evaluate(
+      (el, left) =>
+        new Promise<number>((resolve) => {
+          let far = 0;
+          el.addEventListener('scroll', () => {
+            if (el.scrollLeft < far) resolve(far);
+            far = Math.max(far, el.scrollLeft);
+          });
+          el.scrollTo({ left, behavior: 'smooth' });
+        }),
+      5 * BAR_PX,
+    );
+    expect(farthest).toBeCloseTo(5 * BAR_PX, 0);
+    await expect.poll(() => scrollLeft(page)).toBeCloseTo(2 * BAR_PX, 0);
+    await expect(page.getByRole('button', { name: 'Follow' })).toHaveCount(0);
+    expect(await readout.textContent()).toBe(live);
+
+    // Once the wait is over, the strip sits where Live stayed after a lost start, and on the count's first
+    // bar once the count-in plays.
+    await rig.advanceConnected(LOOP_REPORT_MS);
+    await expect.poll(() => scrollLeft(page)).toBeCloseTo((after / 4) * BAR_PX, 0);
+  });
+}
 
 test("a stopped song tab parks Live on the song's first locator and centres the strip there", async ({ page }) => {
   const { rig, watcher } = await stoppedAt(page, 8);
