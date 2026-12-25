@@ -82,8 +82,8 @@ const terms = (listExists ? readFileSync(termsFile, 'utf8') : '')
     return { number, breaks, pattern: new RegExp(word ? `(?<![\\p{L}\\p{N}_])${body}(?![\\p{L}\\p{N}_])` : body, 'giu') };
   });
 
-// A dotted quad is exactly four numbers in a row within a run of dotted labels, so a fifth number on either side makes it
-// a longer dotted number, and a label holding a letter is a name beside it, as in `node1.<ip>.nip.io` or `<ip>.3s`. A
+// A dotted quad is exactly four numbers in a row within a run of dotted labels, or five where the last can be a port, as
+// macOS prints an address in `netstat` and `tcpdump` (`192.0.2.1.443`). A longer row is no address, and a label holding a letter is a name beside it, as in `node1.<ip>.nip.io` or `<ip>.3s`. A
 // number at the end of a row that `-`, `_` or a letter joins to a name may be part of that name instead (`worker-2.<ip>`,
 // `<ip>.1-a.nip.io`), so the row is read both with and without it. A run's first label `v1` is a version mark whose
 // number counts as one of the row's (`v1.10.0.0.1`), unless something that joins a host name or a path comes before it.
@@ -108,8 +108,10 @@ const dottedQuads = function* (text) {
       const tails = at === labels.length && JOINS_NAME.test(text[index + run.length] ?? '') ? [at, at - 1] : [at];
       for (const head of heads) {
         for (const tail of tails) {
-          const quad = labels.slice(head, tail);
-          if (quad.length !== 4 || (head === 0 && marked) || quad.some((label) => label.length > 3)) continue;
+          const quad = labels.slice(head, Math.min(tail, head + 4));
+          const port = tail - head === 5 ? Number(labels[tail - 1]) : 0;
+          if (quad.length !== 4 || tail - head > 5 || port > 65535) continue;
+          if ((head === 0 && marked) || quad.some((label) => label.length > 3)) continue;
           if (head === 0 && BROWSER.test(text.slice(Math.max(0, index - 20), index))) continue;
           yield quad.map(Number);
         }

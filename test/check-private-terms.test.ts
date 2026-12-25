@@ -365,8 +365,9 @@ describe('pnpm check:private on IP addresses', () => {
       'Hosts 192.0.2.10, 198.51.100.7 and 203.0.113.255, in 192.0.2.0/24.',
       'The stage network is 10.255.255.255, 172.16.0.1, 172.31.255.255 and http://192.168.10.50:8080/leader.',
       'The app on 127.0.0.1:3000 listens on 0.0.0.0, with the subnet mask 255.255.255.0 or 255.0.0.0.',
+      'tcp4  0  0  192.168.1.20.52311  192.0.2.10.443  ESTABLISHED',
       'A log says "up\\n192.168.1.20\\t10.0.0.5\\n".',
-      'Versions 1.2.3, 3.12, 1.2.3.4.5, v10.0.0.1, V3.3.11.2, v1.10.0.0.1-beta and 300.1.1.1.',
+      'Versions 1.2.3, 3.12, 1.2.3.4.5.6, v10.0.0.1, v11.2.3.4.5, V3.3.11.2, v1.10.0.0.1-beta and 300.1.1.1.',
       'Mozilla/5.0 Chrome/141.0.0.0 Safari/537.36',
       'Eos 3.3.10.28 refuses 8.8.8.8, 8.8.4.4, 1.2.3.4, 8.0.0.1, 172.15.0.1 and 172.32.0.1, and 169.254.12.34 is self-assigned.',
       'Hosts 2001:db8::7, [2001:DB8:0:1::2]:443 and 2001:db8:1:2:3:4:5:6, in 2001:db8::/32.',
@@ -436,6 +437,10 @@ describe('pnpm check:private on IP addresses', () => {
       `${tailnet}.3s`,
       `nodé1.${tailnet}`,
       `\\\\v2.${tailnet}\\share`,
+      `tcp4  0  0  192.168.1.20.52311  ${tailnet}.443  ESTABLISHED`,
+      `IP ${tailnet}.51234 > 192.168.1.20.8000: UDP, length 24`,
+      `worker-2.${tailnet}.443`,
+      `up\\n${tailnet}.22`,
     ];
     expect((await named(texts, IPV4)).texts).toEqual(texts);
   });
@@ -465,6 +470,7 @@ describe('pnpm check:private on IP addresses', () => {
       ['2001', '', 'db8'].join(':'),
       ['fe80', '', '1c2d'].join(':'),
       ['', '', 'ffff', tailnet].join(':'),
+      `tcp6  0  0  ${tailnetIPv6}.52311  2001:db8::7.443  ESTABLISHED`,
     ];
     expect((await named(texts, IPV6)).texts).toEqual(texts);
   });
