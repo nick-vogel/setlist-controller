@@ -58,7 +58,10 @@ export function TimelineView({
   const editAvailable = liveReady && !playing;
   if (editMode && !editAvailable) setEditMode(false);
   const editing = editMode && editAvailable;
-  const seeking = liveReady && !playing && !editing;
+  // Live still stopped with a start on its way to it, or a count-in held: the server ignores a seek then, so
+  // the strip peeks and previews nothing, and a tap on a section does nothing (setlist-controller#80).
+  const startWaits = !playing && (starting || countIn);
+  const seeking = liveReady && !playing && !startWaits && !editing;
   const guardedSong = activeSong(countIn, jump, now);
   const playheadSong = set.songs.find((song) => song.number === now?.song);
   const playheadSection = now && playheadSong?.sections[now.section];
@@ -97,6 +100,13 @@ export function TimelineView({
     setPrevPlaying(playing);
     setFollowing(true);
   }
+  // And whenever such a wait begins or ends: a start Live never makes leaves it stopped, where the strip
+  // sits on the playhead.
+  const [prevStartWaits, setPrevStartWaits] = useState(startWaits);
+  if (prevStartWaits !== startWaits) {
+    setPrevStartWaits(startWaits);
+    setFollowing(true);
+  }
 
   // The bar under the playhead while the leader drags or scrolls the stopped strip, and the bar a
   // seek just went to, which the readout shows in place of Live's playhead. A seek's bar stays until
@@ -107,6 +117,8 @@ export function TimelineView({
     setPrevPosition(position);
     setPreview(null);
   }
+  // A drag that a start's wait cuts into goes nowhere, so its bar leaves the readout.
+  if (startWaits && preview) setPreview(null);
 
   const playingRef = useRef(playing);
   useEffect(() => {
@@ -167,7 +179,7 @@ export function TimelineView({
   useLayoutEffect(() => {
     if (!following || position === null || dragging || settleTimerRef.current !== null) return;
     scrollToX(layout.beatToX(position));
-  }, [following, position, layout, viewportWidth, dragging, scrollToX]);
+  }, [following, position, layout, viewportWidth, dragging, startWaits, scrollToX]);
 
   // The values the pointer and scroll handlers read when they fire, which may be after a render.
   const latest = useRef({ seeking, set, songMeters, layout, send });
@@ -554,6 +566,7 @@ export function TimelineView({
                           seekTo(line ?? { beat: block.time, address, bar: 1 });
                           return;
                         }
+                        if (startWaits) return;
                         if (!safeGuarded) send({ kind: 'jump', ...address });
                       }}
                     >
