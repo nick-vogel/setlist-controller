@@ -24,7 +24,7 @@ import { readPcm } from './wav.ts';
 import { cuesTrack, sharedTargetNames, templateTargets, type Target } from './template.ts';
 import type { SongDurations } from '../shared/set-manifest.ts';
 import { setDurations } from './set-durations.ts';
-import { isEndMarker, placeSongs, type PlacedSong } from './timeline.ts';
+import { findEnding, isEndMarker, placeSongs, type PlacedSong } from './timeline.ts';
 import { writeSet, writtenLocators } from './write-set.ts';
 
 // The set builder's one entry point, buildSet, and its checks alone, checkSet, which --plan --list runs. The command
@@ -165,11 +165,13 @@ export async function buildSet(options: BuildOptions): Promise<BuildResult> {
   const transitions = options.transitions ?? {};
   const { pads: padsRead } = padReading;
   const padFiles = Object.fromEntries(Object.entries(padsRead).map(([position, pad]) => [position, pad.file]));
-  const { placed, orderWarnings } = withPlannedFlags(placeSongs(songs, transitions), options.orders ?? {});
+  const { placed: flagged, orderWarnings } = withPlannedFlags(placeSongs(songs, transitions), options.orders ?? {});
+  const { liveEdits } = options;
+  const placed = liveEdits === undefined ? flagged : flagged.map((song) => (liveEdits.untouched.has(song.number) ? withUncutFlags(song, liveEdits.uncut) : song));
   writeSet(set, targets, placed, options.stemMap, { projectFolder: folder }, padFiles, options.unpitched ?? []);
-  if (options.liveEdits !== undefined) {
-    const { edits, untouched, boundary, oldStarts } = options.liveEdits;
-    applyLiveEdits(set, edits, { untouched, boundary, oldStarts, placed });
+  if (liveEdits !== undefined) {
+    const { edits, ...carry } = liveEdits;
+    applyLiveEdits(set, edits, { ...carry, placed });
   }
   const liveSet = child(set.root, 'LiveSet');
   const spoken = await renderCues(liveSet, placed, options);
@@ -259,6 +261,16 @@ function withPlannedFlags(placed: PlacedSong[], orders: SongOrders): { placed: P
     return { ...song, flags: byLocator };
   });
   return { placed: flagged, orderWarnings };
+}
+
+// An edit's untouched song, whose locators Live saved: of its planned flags, only those of the sections from its Ending on,
+// when the edit takes away the overlap that had cut them (LocatorCarry's uncut), and otherwise none. So a locator that was
+// moved or deleted in Live, whose place the new build fills again, brings no planned loop, skip or jump back.
+function withUncutFlags(placed: PlacedSong, uncut: ReadonlySet<number>): PlacedSong {
+  const { flags, ...rest } = placed;
+  const ending = findEnding(placed.song);
+  if (flags === undefined || ending === undefined || !uncut.has(placed.number)) return rest;
+  return { ...rest, flags: new Map([...flags].filter(([locator]) => Number(valueOf(locator, 'Time')) >= ending)) };
 }
 
 // The order part of a song's summary, for a song the build had an order for: the order, the loops, skips and jumps the

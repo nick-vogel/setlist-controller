@@ -29,6 +29,9 @@ export type LocatorCarry = {
   // The NEW song numbers whose End region the new build decides: a song before the edited position whose placed
   // transition (timeline.ts) is a pad or changed by the edit.
   boundary: Set<number>;
+  // The untouched songs' NEW numbers whose overlap the edit takes away: the sections from the song's Ending on, which the
+  // old set never held, come back.
+  uncut: Set<number>;
   // Each OLD song number's start beat in the old set.
   oldStarts: Map<number, number>;
   placed: PlacedSong[];

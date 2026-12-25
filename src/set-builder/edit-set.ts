@@ -143,8 +143,8 @@ export async function editSet(options: EditOptions): Promise<EditResult> {
     song.chartText === undefined ? undefined : { ...(song.chartKey === undefined ? {} : { chartKey: song.chartKey }), chartText: song.chartText },
   );
 
-  // Each song's order as the plan build read it. An untouched song's locators come from the old set all the same; its order
-  // gives the flags of a section an overlap had cut, which the edit brings back.
+  // Each song's order as the plan build read it. The new recipe records every one, but an untouched song keeps the flags
+  // Live saved: its order flags only a section the old set never held, one an overlap this edit takes away had cut.
   const orders: SongOrders = Object.fromEntries(planned.songs.flatMap(({ order }, index) => (order === undefined ? [] : [[index + 1, order]])));
 
   const built = await buildSet({
@@ -174,6 +174,7 @@ export async function editSet(options: EditOptions): Promise<EditResult> {
       edits: liveEdits,
       untouched: planned.untouched,
       boundary: planned.boundary,
+      uncut: new Set([...planned.untouched].flatMap(([next, old]) => (cutsEnding(recipe, old) && !cutsEnding(planned, next) ? [next] : []))),
       oldStarts: new Map(recipe.songs.map((song, index) => [index + 1, song.start])),
     },
   });
@@ -465,6 +466,11 @@ function boundaryBefore(position: number, old: PlacedSet, next: PlacedSet): Set<
 
 function placedType({ transitions, count }: PlacedSet, position: number): Transition['type'] {
   return (position === count ? padAfterLast(transitions[position]) : transitions[position])?.type ?? 'gap';
+}
+
+// Whether song `position` of the set hands off by an overlap, which cuts its sections from its Ending on.
+function cutsEnding({ songs, transitions }: { songs: readonly unknown[]; transitions: Partial<Record<number, Transition>> }, position: number): boolean {
+  return placedType({ transitions, count: songs.length }, position) === 'overlap';
 }
 
 function listedSongs(songs: RecipeSong[]): string {
