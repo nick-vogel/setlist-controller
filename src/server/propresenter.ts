@@ -50,7 +50,11 @@ import type { FileCheck, SlidePlan, Target, TargetButton, TargetReport } from '.
 // presentation, or a Clear slide press that ProPresenter answers with a 2xx, at once, since some
 // clears brought no status/slide. A stream that opens over a slide with words sends that slide at
 // once, its presentation/current and then its status/slide, within 166 ms at home on 2026-11-10, and
-// that frame is decided like any other. On each open, at the server's start and after a reconnect,
+// that frame is decided like any other, except that the slide the screen was left on is no change by
+// hand (setlist-controller#335): the slide showing before the drop, as after the producer's Arm, which
+// expects none, or the slide an accepted Next slide or Previous slide moved to with no frame. Only the
+// stream's first slide counts so, and a live slide read that finds none ends it, so the same slide
+// pressed by hand onto a screen cleared during the drop still pauses. On each open, at the server's start and after a reconnect,
 // the adapter also reads the live slide once, GET /v1/status/slide, whose answer has a status/slide
 // frame's shape, and shows its text as a frame would, unless a status/slide frame or a clear came while
 // the read was out, which is at least as new. The read answers 204 when no slide with words shows, so
@@ -350,6 +354,8 @@ type Presentation = { uuid: string; name: string; item: string; authorized: bool
 // Where ProPresenter is, as far as the adapter knows: the texts of the slides it may show, and the
 // text of the next slide, null for none, when a status/slide frame named it.
 type Place = { slides: Set<string>; next?: string | null };
+// A slide a status/slide frame showed, by its UUID, null when the frame gave none, and its text.
+type SlideShown = { uuid: string | null; text: string };
 // The slides a Next slide or Previous slide press may bring (buttonBrings): its button, the earlier
 // press it moved from, or null for the slide showing or a cue's, and until when its frame may come.
 type Brings = Place & { id: string; after: Brings | null; until: number; chained: boolean };
@@ -472,7 +478,16 @@ function proPresenterTarget({
   // press and going offline leave it not known. A frame showing this slide again is a repeat, as the
   // stream repeats a slide, and decides nothing about a change by hand. Each frame marks the triggers out
   // whose slide it shows (triggersOut), so a trigger's answer knows whether its own frame came.
-  let onScreen: { uuid: string | null; text: string } | null = null;
+  let onScreen: SlideShown | null = null;
+  // The slide an accepted button press moved to, by its text, until a frame shows it, a change by hand
+  // or none, or the next command is accepted, and null for none or a slide with no words, which many
+  // groups hold.
+  let pressedTo: string | null = null;
+  // The slide the screen was left on when the stream was lost, going offline or reopened while quiet:
+  // the one it showed and the one a press moved it to with no frame. The first status/slide frame after
+  // is judged against it (decide), and that frame ends it, as do an accepted command and word that no
+  // slide shows.
+  let leftOn: { screen: SlideShown | null; pressed: string | null } | null = null;
   // The last slide shown, the presentation and the index of its slide, or null before any, and whether
   // the last command ProPresenter accepted blanked the screen: a cue's clear or Clear slide, after
   // which it has no presentation active. Each command's answer changes them inside its turn on
@@ -536,7 +551,9 @@ function proPresenterTarget({
   // to MAX_SILENCE_MS, and silenceMs again at a heartbeat or going offline. One probe at a time.
   let silence = silenceMs;
   let probing = false;
+  // Going offline forgets the slide showing, so a second drop before any frame keeps the one left.
   const closeStream = () => {
+    if (stream?.open) leftOn ??= { screen: onScreen, pressed: pressedTo };
     streams += 1;
     stream?.abort.abort();
     stream = null;
@@ -572,6 +589,7 @@ function proPresenterTarget({
     buttonBrings = [];
     triggersOut = [];
     onScreen = null;
+    pressedTo = null;
     clearedBehind = null;
     active = null;
     report.problem(reason);
@@ -769,11 +787,14 @@ function proPresenterTarget({
   // shows a slide with words itself, and the read answers 204 over none with words, so the read only
   // shows a slide whose opening frame is later than its answer. A read that gets no 200 shows
   // nothing; one that gets no answer puts ProPresenter offline, as every request does. It goes as a
-  // request, not a command, so it opens no window and a press by hand just after still pauses.
+  // request, not a command, so it opens no window and a press by hand just after still pauses. A 204
+  // says no slide with words shows, so the slide the screen was left on is gone.
   const readSlide = async (run: number) => {
     const changes = slideChanges;
     const answer = await request(LIVE_SLIDE_PATH);
-    if (run !== streams || changes !== slideChanges || answer?.status !== 200) return;
+    if (run !== streams || changes !== slideChanges) return;
+    if (answer?.status === 204) leftOn = null;
+    if (answer?.status !== 200) return;
     slide = slideLines(answer.body);
     reportState();
   };
@@ -821,6 +842,8 @@ function proPresenterTarget({
       }
       if (((data ?? {}) as { presentation?: unknown }).presentation != null) return;
       active = null;
+      leftOn = null;
+      pressedTo = null;
       slideChanges += 1;
       slide = null;
       reportState();
@@ -853,7 +876,9 @@ function proPresenterTarget({
   // change by hand, but not while the last cue's trigger is still out, unless a button press brought
   // the frame. A frame showing a slide a button press may bring is the button's own, and uses up that
   // press and every press before it, whose frames come first; a frame that shows none leaves them, and
-  // a later press moves from it.
+  // a later press moves from it. The stream's first frame after it was lost is a repeat when it shows the
+  // slide showing before, and the adapter's own when it shows the slide an accepted press moved to with
+  // no frame (leftOn).
   const decide = (data: unknown) => {
     const { current: shown, next } = (data ?? {}) as { current?: unknown; next?: unknown };
     const current = slideText(shown);
@@ -865,13 +890,18 @@ function proPresenterTarget({
     if (brought >= 0) buttonBrings = buttonBrings.slice(brought + 1);
     else for (const brings of buttonBrings) brings.chained = false;
     showing = { slides: new Set(current === null ? [] : [current]), next: slideText(next) };
-    const repeat = current !== null && onScreen !== null && (uuid !== null && onScreen.uuid !== null ? uuid === onScreen.uuid : current === onScreen.text);
+    const left = leftOn;
+    leftOn = null;
+    const shows = (screen: SlideShown | null) => current !== null && screen !== null && (uuid !== null && screen.uuid !== null ? uuid === screen.uuid : current === screen.text);
+    const repeat = shows(onScreen) || shows(left?.screen ?? null);
     onScreen = current === null ? null : { uuid, text: current };
     for (const held of triggersOut) if (current !== null && held.slides.has(current)) held.shown = true;
+    if (current === null || current === pressedTo) pressedTo = null;
     if (current === null || repeat) return;
-    const own = now <= windowEnd || brought >= 0 || triggersOut.some(({ slides }) => slides.has(current)) || (current === NO_WORDS && !cueAccepted);
+    const own = now <= windowEnd || brought >= 0 || current === left?.pressed || triggersOut.some(({ slides }) => slides.has(current)) || (current === NO_WORDS && !cueAccepted);
     if (expected?.has(current)) return;
     if (!own) {
+      pressedTo = null;
       report?.changedByHand();
       movedByHand(current);
     }
@@ -899,6 +929,13 @@ function proPresenterTarget({
     if (found < 0) return;
     lastShown = { presentation, index: found };
     blanked = false;
+  };
+
+  // An accepted press moved the screen to that slide, or to none.
+  const movedTo = (shown: Shown | null) => {
+    const text = shown && slideAt(shown.presentation, shown.index);
+    leftOn = null;
+    pressedTo = text === NO_WORDS ? null : text;
   };
 
   // The presentations a Next slide or Previous slide may move in: the one last triggered, or before any
@@ -1068,6 +1105,8 @@ function proPresenterTarget({
         done(accepted);
         if (accepted) {
           cueAccepted = true;
+          leftOn = null;
+          pressedTo = null;
           if (shown) lastShown = shown;
           active = shown ? shown.presentation : null;
           blanked = shown === null;
@@ -1196,6 +1235,7 @@ function proPresenterTarget({
             lastShown = across;
             triggeredIn = across.presentation;
             active = across.presentation;
+            movedTo(across);
             // Leaving the set: an item that is the presentation of no song of the set, by the rule a
             // cue finds a song's presentation by, pauses ProPresenter, so no cue from Live lands on
             // it. The read is held in a const so the check below sees it as read, not null.
@@ -1210,6 +1250,7 @@ function proPresenterTarget({
           if (button.id === 'clear') {
             blanked = true;
             active = null;
+            movedTo(null);
           } else {
             blanked = false;
             if (to) {
@@ -1217,6 +1258,7 @@ function proPresenterTarget({
               active = to.presentation;
             }
             else if (lastShown) lastShown = { ...lastShown, index: Math.min(Math.max(lastShown.index + (button.id === 'next' ? 1 : -1), 0), slideCount(lastShown.presentation) - 1) };
+            movedTo(lastShown);
           }
         }
         return answer;

@@ -187,6 +187,9 @@ export type FakeProPresenter = {
   // Makes the recorded status/slide chunk at that time the live slide and writes nothing on any
   // stream, as a slide changed while no stream was open, at the server's start or during a drop.
   showSlide(t: number): void;
+  // Leaves no presentation active and no slide showing, and writes nothing on any stream, as a screen
+  // cleared in ProPresenter itself while no stream was open.
+  clearSlide(): void;
   // Sends a status/slide frame of the presentation's slide at that index on each open stream, with the
   // slide after it as next, puts the fake on it and makes it the live slide, and resolves a little after, so the adapter has
   // read it: the frame of an index trigger, or of a slide pressed by hand. When the presentation is not
@@ -778,6 +781,11 @@ export async function startFakeProPresenter(): Promise<FakeProPresenter> {
     showSlide(t) {
       live = slideAt(t);
       liveCurrent = THERE_IS_FREEDOM_CURRENT;
+    },
+    clearSlide() {
+      at = null;
+      live = null;
+      liveCurrent = null;
     },
     async sendSlide(uuid, index, { currentLast = false } = {}) {
       const before = at?.uuid ?? null;
