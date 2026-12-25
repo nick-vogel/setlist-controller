@@ -4,6 +4,7 @@ import { PROBE_INTERVAL_MS, SILENT_BEFORE_LOST_MS } from '../src/server/live-bri
 import { LOOP_REPORT_MS } from '../src/server/playback-controller.ts';
 import { PROBE } from '../src/shared/abletonosc.ts';
 import type { Snapshot } from '../src/shared/snapshot.ts';
+import { startController } from './controller-rig.ts';
 import { loaded, removeManifestFiles, startRig, writeManifestFile, type Rig } from './harness.ts';
 
 // The leader's bar seek while Live is stopped (setlist-controller#60): the server snaps the beat to a
@@ -283,5 +284,41 @@ describe('Play from a parked bar', () => {
 
     await viewer.snapshot((snapshot) => at(26)(snapshot) && playing(snapshot) && viewer.received.indexOf(snapshot) >= from);
     expect(transport()).toEqual([[JUMP, CUE.alphaVerse], [START], [SET_SONG_TIME, 24], [STOP], [CONTINUE]]);
+  });
+});
+
+// Live may report the playhead once more after it reports the stop, with the last of the playback before
+// it (setlist-controller#79). The order is not measured on real Live, and the fake Live never sends it.
+describe('a playhead report that trails a Stop', () => {
+  function soughtAfterStop() {
+    const { controller, sent } = startController(SET);
+    controller.fromLive({ kind: 'position', beats: 20 });
+    controller.fromLive({ kind: 'playing', playing: true });
+    controller.command({ kind: 'stop' });
+    controller.fromLive({ kind: 'playing', playing: false });
+    controller.command({ kind: 'seek', beat: 28 });
+    controller.fromLive({ kind: 'position', beats: 20.25 });
+    expect(controller.snapshot()).toMatchObject({ playing: false, position: 28, now: { song: 1, section: 1, bar: 4 } });
+    controller.fromLive({ kind: 'position', beats: 16 });
+    expect(controller.snapshot().position).toBe(28);
+    return { controller, sent };
+  }
+
+  it('keeps a bar sought straight after the stop parked, and Play starts from it', () => {
+    const { controller, sent } = soughtAfterStop();
+
+    controller.command({ kind: 'play' });
+
+    expect(sent).toEqual(['stop', `jump ${CUE.alphaVerse}`, 'start', 'set time 28']);
+  });
+
+  it('forgets the sought bar for the same report once the landing is in, which is a move by hand', () => {
+    const { controller, sent } = soughtAfterStop();
+
+    controller.fromLive({ kind: 'position', beats: 20.25 });
+
+    expect(controller.snapshot().position).toBe(20.25);
+    controller.command({ kind: 'play' });
+    expect(sent).toEqual(['stop', `jump ${CUE.alphaVerse}`, 'continue']);
   });
 });

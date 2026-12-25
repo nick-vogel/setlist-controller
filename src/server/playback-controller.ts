@@ -351,13 +351,19 @@ export function startPlaybackController(
   let askedSkip: { name: string; time: number; skip: boolean } | null = null;
 
   // The bar a seek, or a step from Timeline view, parked the playhead on while Live is stopped, and the
-  // start of the section that holds it, where the jump moved Live's start marker. Live never plays from
-  // a beat set while stopped, so the server holds the bar itself, shows it as the playhead on every
-  // page, and Play starts Live from it (setlist-controller-archive#619). Live's report of a landing
+  // start of the section that holds it, or a step's End itself, where the jump moved Live's start marker.
+  // Live never plays from a beat set while stopped, so the server holds the bar itself, shows it as the
+  // playhead on every page, and Play starts Live from it (setlist-controller-archive#619). Live's report of a landing
   // keeps it: the start of any section a seek or step since the bar was first parked jumped to, since
   // Live may report an earlier landing after a later one, and the bar itself. Any other report while
   // stopped is a move by hand at the laptop, which forgets it. Null while nothing is parked.
   let parked: { beat: number; start: number; landings: number[] } | null = null;
+  // How far on a report after Live's stop may still be the end of the playback before it, whether Live
+  // sends that report before its stop's or after, an order not yet measured: the playhead as last reported
+  // before the stop, and on from it by the late window, which holds more than one listener interval. Such a
+  // report keeps a bar parked since the stop (setlist-controller#79). Null while Live plays, and from the
+  // first report anywhere else, which is a move made since the stop.
+  let stopTail: number | null = null;
   // The playhead the pages see: the parked bar while there is one, and Live's position otherwise.
   const shown = () => parked?.beat ?? position;
 
@@ -479,11 +485,11 @@ export function startPlaybackController(
   // the guard for it.
   const refuses = (command: Command): boolean => {
     if (!safeMode || !playing) return false;
-    const song = activeSong(countIn !== null, waitingJump, now(position));
+    const song = activeSong(countIn !== null, waitingJump, now(shown()));
     if (command.kind === 'jump') return command.song !== song;
     if (command.kind === 'play-from-start') return stopWait === null && command.song !== song;
     if ((command.kind === 'next' || command.kind === 'previous') && command.across && !heldCountIn()) {
-      const target = set ? stepTarget(set, now(position), position, command.kind, true) : null;
+      const target = set ? stepTarget(set, now(shown()), shown(), command.kind, true) : null;
       return target !== null && target.song !== song;
     }
     return false;
@@ -492,17 +498,21 @@ export function startPlaybackController(
   // Whether a count-in holds its target, which Previous and Next move inside its song.
   const heldCountIn = () => countIn !== null && waitingJump !== null && waitingJump.section !== 'end';
 
-  // Jumps where Previous or Next goes from the section playing (section-step.ts): Next inside the song
+  // Jumps where Previous or Next goes from the section the pages show (section-step.ts), the parked bar's
+  // before Live reports its landing (setlist-controller#93, setlist-controller#206): Next inside the song
   // to the planned next, which the snapshot shows as Next. Next to a planned jump's target makes that
   // jump, so it is spent once it lands, which jumpTo and cueJump carry as spendOnLanding. A step to a
   // section gets its spoken cue as a tap does (cueJump). A step that goes nowhere is ignored, and so
   // is one to a section or End the set does not have. A step from Timeline view, `across`, made while
-  // Live is stopped with nothing on its way, parks at the start of its target section, as a seek does,
-  // so Play starts there; a bare step leaves Play to resume from the stop point (setlist-controller#13).
+  // Live is stopped with nothing on its way, parks at the start of its target section, or on the End, as
+  // a seek does, so Play starts there; a bare step leaves Play to resume from the stop point
+  // (setlist-controller#13).
   const step = (direction: 'next' | 'previous', across: boolean) => {
-    const current = now(position);
-    const target = set ? stepTarget(set, current, position, direction, across) : null;
+    const current = now(shown());
+    const target = set ? stepTarget(set, current, shown(), direction, across) : null;
     if (!target) return false;
+    const parks = across && !playing && !stopWait && !startSent && !countIn;
+    const landings = parked?.landings ?? [];
     if (target.section !== 'end') {
       const section = sectionAt(set, target);
       if (!section) return false;
@@ -513,8 +523,6 @@ export function startPlaybackController(
       }
       const address = { song: target.song, section: target.section };
       if (cueJump(address, section, null, spendOnLanding)) return true;
-      const parks = across && !playing && !stopWait && !startSent && !countIn;
-      const landings = parked?.landings ?? [];
       jumpTo(address, section, waitingJump, leavesFileOrder(address), spendOnLanding);
       if (parks) parked = { beat: section.time, start: section.time, landings: [...landings, section.time] };
       return true;
@@ -524,6 +532,7 @@ export function startPlaybackController(
     const song = set?.songs.find((candidate) => candidate.number === target.song);
     if (!song || song.endCue === null || song.end === null) return false;
     jumpTo(target, { cue: song.endCue, time: song.end });
+    if (parks) parked = { beat: song.end, start: song.end, landings: [...landings, song.end] };
     return true;
   };
 
@@ -1369,9 +1378,11 @@ export function startPlaybackController(
           break;
         }
         case 'position': {
-          // While stopped, a report of the seek's landing, or of the parked bar, keeps it parked, and
-          // any other is a move by hand that forgets it.
-          if (parked && (playing || ![parked.beat, ...parked.landings].some((beat) => near(event.beats, beat)))) parked = null;
+          // While stopped, a report of the seek's landing, or of the parked bar, keeps it parked, and so
+          // does the end of the playback before the stop. Any other is a move by hand that forgets it.
+          const trailsStop = stopTail !== null && position !== null && event.beats >= position - EPSILON && event.beats < stopTail;
+          if (!trailsStop) stopTail = null;
+          if (parked && !trailsStop && (playing || ![parked.beat, ...parked.landings].some((beat) => near(event.beats, beat)))) parked = null;
           // Judged on the jump still waiting, before this report lands it.
           const wrapping = onBraceEnd(event.beats);
           // A jump the report shows lost clears first, so the stop at End sees no jump waiting.
@@ -1423,6 +1434,8 @@ export function startPlaybackController(
           if (event.playing && startWaits(countIn)) clearJump();
           const stops = playing && !event.playing;
           playing = event.playing;
+          if (playing) stopTail = null;
+          else if (stops && position !== null) stopTail = position + lateWindow();
           // A stop ends a wrap, so the report after it is judged from where the playhead is.
           if (!playing) {
             forgetStop();

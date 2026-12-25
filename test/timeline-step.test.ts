@@ -5,6 +5,7 @@ import type { CuePoint } from '../src/fake-live/fake-live.ts';
 import { parseCommand } from '../src/shared/command.ts';
 import type { NowPlaying, ProducerSnapshot, Section, SetList, Snapshot, Song } from '../src/shared/snapshot.ts';
 import { Page } from '../web/src/App.tsx';
+import { startController } from './controller-rig.ts';
 import { fakeTarget, type FakeTarget } from './fake-target.ts';
 import { loaded, startRig, type Client, type Rig } from './harness.ts';
 
@@ -248,6 +249,38 @@ describe('across, with Safe Mode on', () => {
   });
 });
 
+// A seek parks the playhead on every page at once, and Live reports the jump's landing a tick later. The
+// page counts Previous and Next from the parked bar, so the server does too.
+describe('across, after a bar seek Live has not reported yet', () => {
+  it("Next from a bar sought in the next song's last section goes to the song after it, not back to that song's Intro", async () => {
+    const { rig, leader } = await stoppedAt(64);
+
+    rig.live.holdReplies();
+    leader.send({ kind: 'seek', beat: 100 });
+    const parked = await leader.snapshot(at(100));
+    expect(parked.now).toMatchObject({ song: 2, section: 2 });
+    leader.send(across('next'));
+    await liveHasJumps(2);
+    rig.live.releaseReplies();
+
+    expect(jumps()).toEqual([CUES.songTwoChorus, CUES.songThreeIntro]);
+  });
+
+  // Live started at the laptop, and its start is reported before the seek's landing: the page still shows
+  // the parked bar, so Safe Mode judges the step from there too, or the step would cross past it.
+  it("Next into the song after it is refused with Safe Mode on when Live starts at the laptop before the landing's report", () => {
+    const { controller, sent } = startController(SET);
+    controller.fromLive({ kind: 'position', beats: 30 });
+    controller.command({ kind: 'seek', beat: 100 });
+    controller.fromLive({ kind: 'playing', playing: true });
+    expect(controller.snapshot()).toMatchObject({ safeMode: true, playing: true, now: { song: 2, section: 2 } });
+
+    controller.command({ kind: 'next', across: true });
+
+    expect(sent).toEqual([`jump ${CUES.songTwoChorus}`]);
+  });
+});
+
 describe('across, during a held count-in', () => {
   it('moves the target inside the held song and never out of it, and crosses once the count-in has landed', async () => {
     const { rig, leader } = await stoppedAt(40);
@@ -346,6 +379,36 @@ describe('a stopped step, then Play', () => {
     expect(rig.received(CONTINUE)).toEqual([]);
     rig.live.advance(BEAT_MS);
     expect((await leader.snapshot(at(81))).now).toMatchObject({ song: 2, section: 1 });
+  });
+
+  // The page shows the first step's target at once, before Live reports the landing, so the second step
+  // counts from there (setlist-controller#206).
+  it('from Timeline view, Previous before Next has landed goes back from the section the page shows', async () => {
+    const { rig, leader } = await stoppedFrom(98);
+    rig.live.holdReplies();
+
+    leader.send(across('next'));
+    expect((await leader.snapshot(at(120))).now).toMatchObject({ song: 3, section: 1 });
+    leader.send(across('previous'));
+    await liveHasJumps(2);
+
+    expect(jumps()).toEqual([CUES.songThreeIntro, CUES.songTwoChorus]);
+  });
+
+  it("from Timeline view, Next from a song's last section parks on its End, and Play starts Live there", async () => {
+    const { rig, leader } = await stoppedFrom(58);
+
+    leader.send(across('next'));
+    await liveHasJumps(1);
+    expect(jumps()).toEqual([CUES.songOneEnd]);
+    await leader.snapshot((snapshot) => at(64)(snapshot) && snapshot.jump === null);
+
+    const started = await playFrom(leader);
+    expect(started.position).toBe(64);
+    expect(rig.received(START)).toHaveLength(1);
+    expect(rig.received(CONTINUE)).toEqual([]);
+    rig.live.advance(BEAT_MS);
+    await leader.snapshot(at(65));
   });
 
   it('from Setlist view, the bare Previous jumps, and Play still resumes from the stop point', async () => {
