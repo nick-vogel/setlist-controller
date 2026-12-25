@@ -22,8 +22,10 @@ export type RemadeCues = {
   ok: true;
   // How many spoken cues it made.
   count: number;
-  // For the set manifest: the time signature the set holds on a beat, and, by song number, how long each song plays now.
+  // For the set manifest: the time signature the set holds on a beat, and, by song number, the beat of each song's first
+  // locator as Live holds it and how long the song plays now.
   meterAt: (beat: number) => string;
+  starts: Map<number, number>;
   durations: Map<number, SongDurations>;
 };
 
@@ -78,6 +80,7 @@ export async function remakeCues(
     ok: true,
     count: cues.length,
     meterAt: (beat) => timeSignature(meterCodeAt(meter, beat)),
+    starts: new Map(songs.map((song) => [song.number, startOf(song)])),
     durations: new Map(songs.flatMap((song, index) => (durations[index] === undefined ? [] : [[song.number, durations[index]] as const]))),
   };
 }

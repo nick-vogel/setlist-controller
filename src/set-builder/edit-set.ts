@@ -237,7 +237,8 @@ async function writeManifest(recipe: SetRecipe, manifest: SetManifest): Promise<
 async function editCues(set: AlsDocument, recipe: SetRecipe, place: { folder: string; setPath: string; name: string; voice: Voice | undefined }): Promise<EditResult> {
   const made = await remakeCues(set, { ...place, library: recipe.library });
   if (!made.ok) return { ok: false, problems: [made.problem] };
-  const songs = recipe.songs.map((song) => ({ ...song, meter: made.meterAt(song.start) }));
+  // A song starts where Live holds it now; where the build put it, only for a song with no locator left.
+  const songs = recipe.songs.map((song, index) => ({ ...song, meter: made.meterAt(made.starts.get(index + 1) ?? song.start) }));
   const manifestProblem = await writeManifest(recipe, buildManifest(songs, recipe.songs, songs.map((_, index) => made.durations.get(index + 1))));
   return {
     ok: true,

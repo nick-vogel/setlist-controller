@@ -190,6 +190,28 @@ describe('build-set edit --cues', { timeout: 30_000 }, () => {
     expect(songs.map((song) => song.durations?.sections.length)).toEqual(sections);
   });
 
+  it('writes the set manifest with the meter each song starts in where Live holds it now, after bars were inserted before it', async () => {
+    const workspace = await createWorkspace();
+    await addCuesTrack(workspace);
+    // Trust In God is in 6/8, Goodness of God in 4/4.
+    await build(workspace, [TRUST, GOODNESS], { recipe: { setManifest: workspace.setManifest } });
+    // Eight bars of 6/8 inserted from beat 117 of song 1: every later locator, tempo event and meter event moves by 24.
+    const moved = (time: string) => (Number(time) >= 117 ? String(Number(time) + 24) : time);
+    await saveInLive(workspace, (xml) =>
+      xml
+        .replaceAll(LOCATOR, (block) => block.replace(/<Time Value="([^"]*)"/, (_, time: string) => `<Time Value="${moved(time)}"`))
+        .replaceAll(/<(FloatEvent|EnumEvent) Id="(\d+)" Time="([^"]*)"/g, (_, kind: string, id: string, time: string) => `<${kind} Id="${id}" Time="${moved(time)}"`),
+    );
+
+    expect(await remake(workspace)).toMatchObject({ ok: true });
+
+    const { songs } = JSON.parse(await readFile(workspace.setManifest, 'utf8')) as SetManifest;
+    expect(songs.map(({ title, meter }) => [title, meter])).toEqual([
+      ['Trust In God', '6/8'],
+      ['Goodness of God', '4/4'],
+    ]);
+  });
+
   it('changes nothing, and says to build the set again in the new order, when the song numbers no longer run in order', async () => {
     const workspace = await createWorkspace();
     await addCuesTrack(workspace);
