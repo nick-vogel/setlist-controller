@@ -281,7 +281,15 @@ describe('the launcher start', () => {
   it.concurrent('exits non-zero within the wait with the last lines of the error log when the page never answers', async ({ onTestFinished }) => {
     const r = await fakeRig(onTestFinished, 'launcher');
     await writeConnections(r.home, 'production');
-    const address = await page(onTestFinished, () => false, 'hang');
+    let asked = 0;
+    const address = await page(
+      onTestFinished,
+      () => {
+        asked += 1;
+        return false;
+      },
+      'hang',
+    );
     const log = serverErrorLogPath(r.home);
     await mkdir(dirname(log), { recursive: true });
     const lines = Array.from({ length: 30 }, (_, i) => `error line ${i + 1}`);
@@ -291,7 +299,10 @@ describe('the launcher start', () => {
 
     expect(result.code).not.toBe(0);
     expect(result.seconds).toBeGreaterThanOrEqual(0.5);
-    expect(result.seconds).toBeLessThan(1.0);
+    // Each check holds for 80 ms and the launcher pauses 20 ms before the next, so at most five fit in the wait. One
+    // comes before the job loads, and one more may fit when timers fire a millisecond early. A slow machine fits fewer,
+    // so this holds however long the run takes, and a launcher that went on past its wait would ask more often.
+    expect(asked).toBeLessThanOrEqual(7);
     expect(result.stderr).toContain(address);
     expect(result.stderr).toContain(`The last lines of ${log}:\n${lines.slice(-10).join('\n')}\n`);
     expect((await r.recorded()).some((line) => line.startsWith('open'))).toBe(false);
