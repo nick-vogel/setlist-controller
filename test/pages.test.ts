@@ -503,13 +503,13 @@ describe('the setup screen', () => {
     };
 
     expect(items({ ...SNAPSHOT, cuesTrack: 'found', cueClips: { missing: ['1 - Verse 2', '2 - Tag'], unused: ['1 - Bridge'] } })).toEqual([
-      'The cue clips on the CUES track do not match the locators. No cue clip for 1 - Verse 2 and 2 - Tag, so they play no spoken cue. No locator for the cue clip 1 - Bridge. Run a build or an edit to make the spoken cues again.',
+      'The cue clips on the CUES track do not match the locators. No cue clip for 1 - Verse 2 and 2 - Tag, so they play no spoken cue. No locator for the cue clip 1 - Bridge. Save and close the set in Live, then run pnpm build-set edit --cues to make the spoken cues again.',
     ]);
     expect(items({ ...SNAPSHOT, cuesTrack: 'found', cueClips: { missing: ['1 - Verse 2'], unused: [] } })).toEqual([
-      'The cue clips on the CUES track do not match the locators. No cue clip for 1 - Verse 2, so it plays no spoken cue. Run a build or an edit to make the spoken cues again.',
+      'The cue clips on the CUES track do not match the locators. No cue clip for 1 - Verse 2, so it plays no spoken cue. Save and close the set in Live, then run pnpm build-set edit --cues to make the spoken cues again.',
     ]);
     expect(items({ ...SNAPSHOT, cuesTrack: 'found', cueClips: { missing: [], unused: ['1 - Chorus', '2 - Bridge'] } })).toEqual([
-      'The cue clips on the CUES track do not match the locators. No locator for the cue clips 1 - Chorus and 2 - Bridge. Run a build or an edit to make the spoken cues again.',
+      'The cue clips on the CUES track do not match the locators. No locator for the cue clips 1 - Chorus and 2 - Bridge. Save and close the set in Live, then run pnpm build-set edit --cues to make the spoken cues again.',
     ]);
     expect(items({ ...SNAPSHOT, cuesTrack: 'found', cueClips: { missing: [], unused: [] } })).toEqual([]);
     expect(setup({ ...SNAPSHOT, cuesTrack: 'found', cueClips: { missing: [], unused: [] } })).toContain('No warnings.');

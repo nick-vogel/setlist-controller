@@ -12,7 +12,11 @@ export type TempoPoint = { time: number; bpm: number };
 // The tempo, in BPM, the song plays at on beat `beat` of its own, going forward from it: on a ramp, the ramp's tempo
 // there; on an instant step, the tempo after it. Undefined for a song with no tempo event.
 export function tempoAt(song: Song, beat: number): number | undefined {
-  const points = tempoPoints(song.tempo);
+  return bpmAt(tempoPoints(song.tempo), beat);
+}
+
+// The tempo, in BPM, these points hold on beat `beat`, as tempoAt reads it. Undefined with no point.
+export function bpmAt(points: readonly TempoPoint[], beat: number): number | undefined {
   const index = points.findLastIndex((point) => point.time <= beat);
   const point = points[index] ?? points[0];
   if (!point) return undefined;

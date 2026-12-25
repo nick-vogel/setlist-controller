@@ -613,6 +613,60 @@ describe('the song before the edited position', { timeout: 30_000 }, () => {
     expect(parseSet(locatorList(root)).warnings).toEqual([]);
   }, 20_000);
 
+  it('a locator moved or deleted in Live brings no second loop or jump back into a song next to an edited one', async () => {
+    const workspace = await createWorkspace();
+    await addPadTrack(workspace);
+    await addPad(workspace, 'A', 120);
+    await addPad(workspace, 'D', 120);
+    const order = ['Intro', 'Verse 1', 'Chorus', 'Verse 2', 'Chorus', 'Bridge', 'Bridge', 'Interlude', 'Chorus', 'Bridge', 'Interlude', 'Chorus', 'Vamp', 'Chorus', 'Tag', 'Ending'];
+    const built = await buildSet({
+      library: workspace.library,
+      template: workspace.template,
+      stemMap: await readStemMap(),
+      songs: [GOODNESS, GRACE],
+      transitions: { 1: { type: 'pad' } },
+      orders: { 1: { order, notes: ['loop Vamp'] } },
+      date: DATE,
+      outputRoot: workspace.outputRoot,
+    });
+    expect(built.ok).toBe(true);
+    // The Vamp's loop dragged a bar later, and the planned jump deleted.
+    await mutateAlsXml(setPath(workspace), (xml) => {
+      const vamp = /<Locator Id="\d+">(?:(?!<\/Locator>)[\s\S])*?<Name Value="1 - Vamp \+LOOP" \/>[\s\S]*?<\/Locator>/;
+      const jump = /\n\t*<Locator Id="\d+">(?:(?!<\/Locator>)[\s\S])*?<Name Value="1 - Chorus (?:&gt;|>){3} Bridge@2" \/>[\s\S]*?<\/Locator>/;
+      expect([vamp.test(xml), jump.test(xml)]).toEqual([true, true]);
+      return xml.replace(vamp, (block) => block.replace(/<Time Value="([^"]*)" \/>/, (_, time: string) => `<Time Value="${Number(time) + 4}" />`)).replace(jump, '');
+    });
+
+    const swapped = await editSet({ folder: projectFolder(workspace), action: { kind: 'swap', song: '2', replacement: 'trust' } });
+
+    expect(swapped.ok).toBe(true);
+    const names = locatorList(await readSet(setPath(workspace))).map(({ name }) => name);
+    expect(names.filter((name) => /^1 - .*(\+|>>>)/.test(name))).toEqual(['1 - Vamp +LOOP']);
+  });
+
+  it('a section an overlap had cut comes back with the flag its Planning Center order gives it', async () => {
+    const workspace = await createWorkspace();
+    const order = ['Intro', 'Verse 1', 'Chorus', 'Verse 2', 'Chorus', 'Bridge', 'Bridge', 'Interlude', 'Chorus', 'Vamp', 'Chorus', 'Tag'];
+    const built = await buildSet({
+      library: workspace.library,
+      template: workspace.template,
+      stemMap: await readStemMap(),
+      songs: [GOODNESS, GRACE],
+      transitions: { 1: { type: 'overlap' } },
+      orders: { 1: { order, notes: [] } },
+      date: DATE,
+      outputRoot: workspace.outputRoot,
+    });
+    expect(built.ok).toBe(true);
+    expect(locatorList(await readSet(setPath(workspace))).map(({ name }) => name)).not.toContain('1 - Ending');
+
+    const dropped = await editSet({ folder: projectFolder(workspace), action: { kind: 'drop', song: '2' } });
+
+    expect(dropped.ok).toBe(true);
+    expect(locatorList(await readSet(setPath(workspace))).map(({ name }) => name)).toContain('1 - Ending +SKIP');
+  });
+
   it('a song a hand-edited recipe gives an overlap after the last song takes its End from the new build once a song is added after it', async () => {
     const workspace = await createWorkspace();
     const built = await run(['trust', 'grace', '--date', DATE, ...buildPaths(workspace)]);

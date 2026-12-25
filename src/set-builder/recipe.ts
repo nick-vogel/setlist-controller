@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
-import { setName, type StemMap, type Transition, type Transposition } from './build-set.ts';
+import { setName, type SongOrder, type StemMap, type Transition, type Transposition } from './build-set.ts';
 import { isKey } from './pads.ts';
 import { writeJsonAtomic } from './set-manifest.ts';
 
@@ -23,6 +23,9 @@ export type RecipeSong = {
   // The key `build-set edit --key` moved the song to by a pitch shift of its pitched stems, when the library has no
   // folder of the song in that key. A song in its folder's own key, or in a native folder, has none.
   shift?: Transposition;
+  // A plan build's arrangement order and item notes of the song, so an edit that rebuilds it writes its planned loops,
+  // skips and jumps again. A song of a build by song names, or one an edit brought in, has none.
+  order?: SongOrder;
 };
 
 export type RecipePlan = {
@@ -99,7 +102,7 @@ export function buildRecipe({
   stemMap: StemMap;
   unpitched?: string[];
   pads?: string;
-  songs: { folder: string; title: string; start: number; shift?: Transposition }[];
+  songs: { folder: string; title: string; start: number; shift?: Transposition; order?: SongOrder }[];
   transitions?: Partial<Record<number, Transition>>;
   extras?: RecipeExtras;
 }): SetRecipe {
@@ -108,7 +111,7 @@ export function buildRecipe({
     if (transition === undefined || transition.type === 'gap') continue;
     normalizedTransitions[Number(key)] = transition.type === 'pad' && transition.key !== undefined ? { type: 'pad', key: transition.key } : { type: transition.type };
   }
-  const recipeSongs: RecipeSong[] = songs.map(({ folder, title, start, shift }, index) => {
+  const recipeSongs: RecipeSong[] = songs.map(({ folder, title, start, shift, order }, index) => {
     const chart = extras?.charts?.[index];
     return {
       folder,
@@ -116,6 +119,7 @@ export function buildRecipe({
       start,
       ...(chart?.chartText === undefined ? {} : { ...(chart.chartKey === undefined ? {} : { chartKey: chart.chartKey }), chartText: chart.chartText }),
       ...(shift === undefined ? {} : { shift }),
+      ...(order === undefined ? {} : { order: { order: order.order, notes: order.notes } }),
     };
   });
   return {
@@ -225,6 +229,10 @@ export function parseRecipe(text: string, path: string): { ok: true; recipe: Set
     ) {
       return { ok: false, problem: `${path} has an invalid "shift" in "songs".` };
     }
+    const { order } = entry;
+    if (order !== undefined && !(isObject(order) && isStrings(order.order) && isStrings(order.notes))) {
+      return { ok: false, problem: `${path} has an invalid "order" in "songs".` };
+    }
     songs.push({
       folder: entry.folder,
       title: entry.title,
@@ -232,6 +240,7 @@ export function parseRecipe(text: string, path: string): { ok: true; recipe: Set
       ...(entry.chartKey === undefined ? {} : { chartKey: entry.chartKey }),
       ...(entry.chartText === undefined ? {} : { chartText: entry.chartText }),
       ...(shift === undefined ? {} : { shift: { key: shift.key as string, semitones: shift.semitones as number } }),
+      ...(order === undefined ? {} : { order: { order: order.order as string[], notes: order.notes as string[] } }),
     });
   }
   if (!isObject(raw.transitions)) {
@@ -401,6 +410,10 @@ function jsonKind(value: unknown): string {
 
 function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function isStrings(value: unknown): value is string[] {
+  return Array.isArray(value) && value.every((entry) => typeof entry === 'string');
 }
 
 function isNonEmptyString(value: unknown): value is string {

@@ -47,7 +47,7 @@ test('the setup screen warns, after the locators, when the cue clips in Live do 
   const warnings = page.locator('section[aria-labelledby="warnings"] ul.warnings li');
   await expect(warnings).toHaveText([
     ...BAD_SET_WARNINGS,
-    'The cue clips on the CUES track do not match the locators. No cue clip for 3 - Opening, so it plays no spoken cue. Run a build or an edit to make the spoken cues again.',
+    'The cue clips on the CUES track do not match the locators. No cue clip for 3 - Opening, so it plays no spoken cue. Save and close the set in Live, then run pnpm build-set edit --cues to make the spoken cues again.',
   ]);
 });
 

@@ -44,7 +44,7 @@ const USAGE = `Usage:
   pnpm build-set --skeleton <song> [<song> ...] [--library <folder>] [--pads <folder>]
   pnpm build-set --plan --skeleton [--service-type <name or id>] [--plan-id <id>] [--skip <n> ...] [--date YYYY-MM-DD] [--library <folder>] [--pads <folder>]
   pnpm build-set --lights [--date YYYY-MM-DD] [--output-root <folder>] [--show-folder <folder>] [--connections-config <path> | --dev] [--playlist <name>]
-  pnpm build-set edit [<set folder>] [--date YYYY-MM-DD] [--output-root <folder>] (--swap <song> <replacement> | --add <song> [--at <pos>] | --drop <song> | --key <song> <new key> [--up | --down])
+  pnpm build-set edit [<set folder>] [--date YYYY-MM-DD] [--output-root <folder>] (--swap <song> <replacement> | --add <song> [--at <pos>] | --drop <song> | --key <song> <new key> [--up | --down] | --cues)
 
 Name the songs in service order. A song is any part of its folder name in the library, in any letter case, that
 names that one folder: "grace" for "This Is Amazing Grace-The Ascension-D-98.00bpm". A song's whole folder name, in
@@ -396,7 +396,7 @@ async function parseEditArgs(args: string[]): Promise<{ folder: string; action: 
   let directions = 0;
 
   const setAction = (next: EditAction) => {
-    if (action !== undefined) editUsage('Give one edit action per command: --swap, --add, --drop, or --key.');
+    if (action !== undefined) editUsage('Give one edit action per command: --swap, --add, --drop, --key, or --cues.');
     action = next;
   };
 
@@ -425,6 +425,8 @@ async function parseEditArgs(args: string[]): Promise<{ folder: string; action: 
       if (!isKey(key)) editUsage(`--key ${song} ${key}: "${key}" is not a key. ${KEY_GRAMMAR}`);
       setAction({ kind: 'key', song, key });
       i += 2;
+    } else if (token === '--cues') {
+      setAction({ kind: 'cues' });
     } else if (token === '--up' || token === '--down') {
       direction = token === '--up' ? 'up' : 'down';
       directions += 1;
@@ -452,7 +454,7 @@ async function parseEditArgs(args: string[]): Promise<{ folder: string; action: 
     }
   }
 
-  if (action === undefined) editUsage('Give one edit action: --swap <song> <replacement>, --add <song> [--at <pos>], --drop <song>, or --key <song> <new key>.');
+  if (action === undefined) editUsage('Give one edit action: --swap <song> <replacement>, --add <song> [--at <pos>], --drop <song>, --key <song> <new key>, or --cues.');
   if (directions > 1) editUsage('Give --up or --down, not both.');
   if (direction !== undefined) {
     if (action.kind !== 'key') editUsage('--up and --down can only be used with --key.');
