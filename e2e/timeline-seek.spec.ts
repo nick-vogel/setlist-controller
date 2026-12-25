@@ -2,6 +2,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 import type { CuePoint } from '../src/fake-live/fake-live.ts';
+import { COUNT_IN_LANDING_MS } from '../src/shared/abletonosc.ts';
 import { SET_MANIFEST_FILE, type ManifestSong } from '../src/shared/set-manifest.ts';
 import { loaded } from '../test/harness.ts';
 import { startE2eRig, type E2eRig } from './rig.ts';
@@ -130,6 +131,9 @@ test('a stopped tap on bar 3 of the Verse parks Live there, and Play starts Live
   await expect(page.locator('.timeline-readout-bar')).toHaveText('bar 3 of 4');
   await expect.poll(() => scrollLeft(page)).toBeCloseTo(8 * BAR_PX, 0);
 
+  // Live already sat on the Verse's locator, so it reports no landing, and a Play in the first moment after
+  // the tap would wait this long for one (setlist-controller#77).
+  rig.clock.advance(COUNT_IN_LANDING_MS);
   const transport = page.getByRole('region', { name: 'Timeline transport' });
   await transport.getByRole('button', { name: 'Play', exact: true }).click();
 
