@@ -358,6 +358,12 @@ export function startPlaybackController(
   // Live may report an earlier landing after a later one, and the bar itself. Any other report while
   // stopped is a move by hand at the laptop, which forgets it. Null while nothing is parked.
   let parked: { beat: number; start: number; landings: number[] } | null = null;
+  // How far on a report after Live's stop may still be the end of the playback before it, whether Live
+  // sends that report before its stop's or after, an order not yet measured: the playhead as last reported
+  // before the stop, and on from it by the late window, which holds more than one listener interval. Such a
+  // report keeps a bar parked since the stop (setlist-controller#79). Null while Live plays, and from the
+  // first report anywhere else, which is a move made since the stop.
+  let stopTail: number | null = null;
   // The playhead the pages see: the parked bar while there is one, and Live's position otherwise.
   const shown = () => parked?.beat ?? position;
 
@@ -1372,9 +1378,11 @@ export function startPlaybackController(
           break;
         }
         case 'position': {
-          // While stopped, a report of the seek's landing, or of the parked bar, keeps it parked, and
-          // any other is a move by hand that forgets it.
-          if (parked && (playing || ![parked.beat, ...parked.landings].some((beat) => near(event.beats, beat)))) parked = null;
+          // While stopped, a report of the seek's landing, or of the parked bar, keeps it parked, and so
+          // does the end of the playback before the stop. Any other is a move by hand that forgets it.
+          const trailsStop = stopTail !== null && position !== null && event.beats >= position - EPSILON && event.beats < stopTail;
+          if (!trailsStop) stopTail = null;
+          if (parked && !trailsStop && (playing || ![parked.beat, ...parked.landings].some((beat) => near(event.beats, beat)))) parked = null;
           // Judged on the jump still waiting, before this report lands it.
           const wrapping = onBraceEnd(event.beats);
           // A jump the report shows lost clears first, so the stop at End sees no jump waiting.
@@ -1426,6 +1434,8 @@ export function startPlaybackController(
           if (event.playing && startWaits(countIn)) clearJump();
           const stops = playing && !event.playing;
           playing = event.playing;
+          if (playing) stopTail = null;
+          else if (stops && position !== null) stopTail = position + lateWindow();
           // A stop ends a wrap, so the report after it is judged from where the playhead is.
           if (!playing) {
             forgetStop();
