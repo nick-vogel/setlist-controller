@@ -910,9 +910,12 @@ export function startConnections({
   // A change by hand pauses an armed target, and one a Fade out or a move out paused, so the music coming back
   // does not take over behind the operator. A disarmed target has nothing to stop. Whatever the arm
   // state, the screen changed, so a change sent early is forgotten.
-  const changedByHand = (entry: Entry) => {
+  // The reason the target gives is logged when it pauses, with the log line's own time.
+  const changedByHand = (entry: Entry, why?: string) => {
     entry.early = null;
-    if (entry.arm === 'armed' || entry.pause === 'fade-out' || entry.pause === 'moved') set(entry, { arm: 'paused', pause: 'by-hand' });
+    if (entry.arm !== 'armed' && entry.pause !== 'fade-out' && entry.pause !== 'moved') return;
+    set(entry, { arm: 'paused', pause: 'by-hand' });
+    if (why !== undefined) console.error(`Setlist server: ${entry.target.label} paused by hand. ${why}`);
   };
   // A press that moved the target onto something that is no song of the set pauses an armed target,
   // and one a Fade out paused, until the producer arms it or the music comes back, as a Fade out's
@@ -962,7 +965,7 @@ export function startConnections({
           try {
             await entry.target.start({
               status: (connection) => report(entry, connection),
-              changedByHand: () => changedByHand(entry),
+              changedByHand: (why) => changedByHand(entry, why),
               movedOut: (item) => movedOut(entry, item),
               switched: (to) => switched(entry, to),
               state: (lines, list, current) => {

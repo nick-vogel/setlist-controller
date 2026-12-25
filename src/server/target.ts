@@ -12,8 +12,9 @@ export type TargetReport = {
   // Whether the target can be reached now. A target is offline until it first reports.
   status(status: TargetStatus): void;
   // The target was changed at the target itself, by an operator; the adapter decides what counts.
-  // The server pauses it until the producer arms it, so it never takes over behind the operator.
-  changedByHand(): void;
+  // The server pauses it until the producer arms it, so it never takes over behind the operator, and
+  // logs why, when the target gives it, once it does.
+  changedByHand(why?: string): void;
   // The producer's press moved the target onto that item, which is no song of the set, such as
   // ProPresenter's Next slide crossing into Facetime. The server pauses it, as a Fade out does, until
   // the producer arms it or the next song's Count Off cue, so no cue lands on that item.

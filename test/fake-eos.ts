@@ -222,6 +222,12 @@ export type FakeEos = {
   silence(): void;
   // Sends again from now on. Nothing held back while silent is sent.
   speak(): void;
+  // Holds back everything it sends from now on, in order, as a link that loses packets and sends them
+  // again does: what it receives it still answers, late.
+  lag(): void;
+  // Sends the first `count` packets held back by lag(), on each connection still open, and holds the
+  // rest; left out, sends every one and each later one at once again.
+  catchUp(count?: number): void;
   // Closes the listener and drops every open connection, so a connect is refused.
   refuse(): Promise<void>;
   // Listens again on the same port.
@@ -427,6 +433,8 @@ export async function startFakeEos({ refusing = false }: { refusing?: boolean } 
   const sockets = new Set<Socket>();
   let accepted = 0;
   let silent = false;
+  // What it would have sent, with its connection, in order, while the link lags.
+  let lagging: { socket: Socket; packet: Buffer }[] | null = null;
   // The next notify sequence number of each subscribed connection.
   const subscribed = new Map<Socket, number>();
   // The notifies held back, by connection, in order, while notifies are held.
@@ -456,6 +464,10 @@ export async function startFakeEos({ refusing = false }: { refusing?: boolean } 
 
   const send = (socket: Socket, packet: Buffer) => {
     if (silent) return;
+    if (lagging) {
+      lagging.push({ socket, packet });
+      return;
+    }
     const length = Buffer.alloc(4);
     length.writeInt32BE(packet.length);
     socket.write(Buffer.concat([length, packet]));
@@ -961,6 +973,15 @@ export async function startFakeEos({ refusing = false }: { refusing?: boolean } 
     },
     speak() {
       silent = false;
+    },
+    lag() {
+      lagging ??= [];
+    },
+    catchUp(count) {
+      const held = lagging ?? [];
+      lagging = null;
+      for (const { socket, packet } of held.splice(0, count ?? held.length)) if (sockets.has(socket)) send(socket, packet);
+      if (count !== undefined) lagging = held;
     },
     refuse,
     async accept() {

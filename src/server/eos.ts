@@ -192,6 +192,7 @@ const CONNECT_TIMEOUT_MS = 3000;
 const PING_MS = 1000;
 const LOST_AFTER_PINGS = 3;
 const PING = '/eos/ping';
+const PONG = '/eos/out/ping';
 // Subscribes a connection to Eos's notifies of a change to the show, with the int 1, sent on every
 // connect, since nothing recorded shows whether a subscribe outlives a drop.
 const SUBSCRIBE = '/eos/subscribe';
@@ -204,7 +205,10 @@ const READ_TIMEOUT_MS = 10000;
 // How long after one of the lights' own commands a fire event may come and still be its answer.
 // Eos answered every recorded command in 33 to 47 ms (test/fixtures/eos/), on loopback; the window
 // leaves the stage network and a busy Eos twenty times that, and bounds a command whose answer never
-// comes, such as a fire of a cue deleted at the console.
+// comes, such as a fire of a cue deleted at the console. It runs from Eos's answer to the first ping
+// sent after the command, not from the command: Eos answers in command order over one connection, so
+// until that answer comes the command or its fire event may still be on its way, as over a Wi-Fi that
+// loses packets and sends them again seconds late (setlist-controller#330).
 const OWN_COMMAND_WINDOW_MS = 1000;
 
 // A cue in the cue list: its number as Eos gives it, such as "3.5", and its label as Eos gives it,
@@ -355,15 +359,20 @@ function eosTarget(clock: Pick<Clock, 'every' | 'now'>, { macs, cueList }: EosSe
   // producer's Arm and when the connection closes; null, unknown, counts as another song.
   let lastSong: number | null = null;
   // The lights' own commands that fire a cue and whose answer has not come yet, oldest first, each
-  // with the time it was sent: a fire of a cue by its number, or a Go or a Back, which fire
-  // whatever cue Eos picks. A Go also records the link outside the list of the cue it was sent from
+  // with the pings sent on its connection before it and the time Eos first answered a later one, null
+  // until then: a fire of a cue by its number, or a Go or a Back, which fire whatever cue Eos picks. A Go also records the link outside the list of the cue it was sent from
   // (the cue goFrom names), or null for none, by the cue list as read when it was sent, since that
   // is the list Eos's Go was pressed against, and a read before its answer comes can renumber the
   // live cue or drop its link; any other command records null.
   // A close forgets them, keeping in beforeOwn the cues each may fire: the number of a fire by
   // number, and every cue Eos may be on after a Go or Back by the cue list. A fire event judged
   // again after a fresh read takes its Go or Back at once, so no later event can.
-  let own: { command: Own; at: number; outside: Outside | null }[] = [];
+  let own: { command: Own; pings: number; heard: number | null; outside: Outside | null }[] = [];
+  // The pings sent on the connection and the ones Eos answered, which it does in order.
+  let pinged = 0;
+  let ponged = 0;
+  // The last command of the lights' own that fires a cue, for the reason a pause logs.
+  let lastOwn: { command: Own; at: number } | null = null;
 
   const send = (address: string, args: OscOutArgument[] = []) => online?.write(frame(encode(address, args)));
   // Sends a command that fires a cue, and remembers it, only when it reaches an open connection,
@@ -371,16 +380,23 @@ function eosTarget(clock: Pick<Clock, 'every' | 'now'>, { macs, cueList }: EosSe
   const sendOwn = (address: string, command: Own) => {
     if (!online) return;
     send(address);
-    own.push({ command, at: clock.now(), outside: command === 'go' ? outsideLink(goFrom()) : null });
+    own.push({ command, pings: pinged, heard: null, outside: command === 'go' ? outsideLink(goFrom()) : null });
+    lastOwn = { command, at: clock.now() };
     before = null;
     beforeOwn = new Set();
   };
-  // Forgets the lights' own commands sent longer ago than the window, once Eos sends anything, a ping
-  // reply included: Eos is answering, so a command with no answer by now never gets one, such as a
+  // Reports a change by hand, with what the server logs when it pauses the lights for it: what Eos
+  // did, the cue before it, and the lights' own last command with its age.
+  const byHand = (what: string, cueBefore: string | null) => {
+    const last = lastOwn === null ? 'they have sent none' : `${typeof lastOwn.command === 'object' ? `a fire of cue ${lastOwn.command.cue}` : lastOwn.command === 'go' ? 'a Go' : 'a Back'}, sent ${Math.round(clock.now() - lastOwn.at)} ms before`;
+    reporter?.changedByHand(`${what}. The live cue before it: ${cueBefore ?? 'none known'}. The lights' own last command: ${last}.`);
+  };
+  // Forgets the lights' own commands whose window has passed since Eos answered a ping sent after
+  // them, once Eos sends anything: a command with no answer by then never gets one, such as a
   // Go whose fire event was the live cue's follow cue and so answered nothing.
   const forgetUnanswered = () => {
     const now = clock.now();
-    own = own.filter(({ at }) => now - at <= OWN_COMMAND_WINDOW_MS);
+    own = own.filter(({ heard }) => heard === null || now - heard <= OWN_COMMAND_WINDOW_MS);
   };
   // The one of the lights' own commands sent within the window that an event answers, the first
   // that accounts for it, or a later one that accounts for it too when `rather` prefers it to that
@@ -499,7 +515,7 @@ function eosTarget(clock: Pick<Clock, 'every' | 'now'>, { macs, cueList }: EosSe
   // nothing in it. The cue list notify that follows it, and every other notify, is ignored.
   const NOTIFIED = new RegExp(`^/eos/out/notify/cue/${cueList}/`);
   // Every packet Eos sends goes through here, and first forgets every command of the lights' own
-  // sent longer ago than the window. Everything but a fire event, a stop or resume event, a cue
+  // whose window has passed. Everything but a fire event, a stop or resume event, a cue
   // notify, the active cue Eos is on at connect and the replies to a read in flight is ignored, such
   // as the rest of what Eos sends on connect, the pending cue and the active cue during a fade. A
   // cue notify starts a fresh read of the cue list and, once it finishes in full, the check again.
@@ -556,6 +572,11 @@ function eosTarget(clock: Pick<Clock, 'every' | 'now'>, { macs, cueList }: EosSe
   // or Back with no live cue to predict it from, it is not judged.
   const receive = (message: OscMessage) => {
     forgetUnanswered();
+    if (message.address === PONG) {
+      ponged += 1;
+      for (const sent of own) if (sent.pings < ponged) sent.heard ??= clock.now();
+      return;
+    }
     const fired = FIRED.exec(message.address);
     if (fired) {
       const [label] = message.args;
@@ -590,15 +611,16 @@ function eosTarget(clock: Pick<Clock, 'every' | 'now'>, { macs, cueList }: EosSe
       else if (!command || echo?.number !== number) echo = null;
       if (command || followed || repeat) return;
       const at = own.findIndex(({ command }) => typeof command !== 'object');
+      const what = `Eos fired cue ${number}, which answers none of the lights' own commands`;
       if (at < 0) {
-        reporter?.changedByHand();
+        byHand(what, from);
         return;
       }
       const taken = own[at]!.command as 'go' | 'back';
       own = own.slice(at + 1);
       void readCues(true).then((full) => {
         if (full && (!placed(from) || !placed(number) || firesFrom(taken, from).includes(number) || activeBefore.some((cue) => placed(cue) && firesFrom(taken, cue).includes(number)))) return;
-        reporter?.changedByHand();
+        byHand(what, from);
       });
       return;
     }
@@ -639,7 +661,7 @@ function eosTarget(clock: Pick<Clock, 'every' | 'now'>, { macs, cueList }: EosSe
       showLines();
       const liveBefore = kept !== null && (number === kept || firedAfter(kept).has(number));
       const ownBefore = [...keptOwn].some((cue) => cue === number || firedAfter(cue).has(number));
-      if ((kept !== null || keptOwn.size > 0) && !liveBefore && !ownBefore) reporter?.changedByHand();
+      if ((kept !== null || keptOwn.size > 0) && !liveBefore && !ownBefore) byHand(`Eos is on cue ${number} once the lights connected again, with no fire event for it`, kept);
       return;
     }
     if (!read) return;
@@ -820,10 +842,14 @@ function eosTarget(clock: Pick<Clock, 'every' | 'now'>, { macs, cueList }: EosSe
     const ping = () => {
       if (unanswered >= LOST_AFTER_PINGS) return drop(`${eos()} stopped answering the lights at ${address()}.`);
       send(PING);
+      pinged += 1;
       unanswered += 1;
     };
     connection.on('connect', () => {
-      if (!stopped && !left) connection.write(frame(encode(PING, [])));
+      if (stopped || left) return;
+      connection.write(frame(encode(PING, [])));
+      pinged = 1;
+      ponged = 0;
     });
     connection.on('data', (chunk: Buffer) => {
       if (stopped || failure || left) return;
@@ -833,6 +859,9 @@ function eosTarget(clock: Pick<Clock, 'every' | 'now'>, { macs, cueList }: EosSe
           stopTimers?.();
           stopTimers = clock.every(PING_MS, ping);
           online = connection;
+          // The end of an outage, whose start fail logged, so a drop and a pause after it line up with
+          // the lateness log by the log's own times.
+          if (shown !== null) console.error(`Setlist server: ${eos()} answers the lights at ${address()}.`);
           shown = null;
           report.problem(null);
           report.status('online');
@@ -927,6 +956,7 @@ function eosTarget(clock: Pick<Clock, 'every' | 'now'>, { macs, cueList }: EosSe
     named = [];
     echo = null;
     own = [];
+    lastOwn = null;
     lastSong = null;
     shown = null;
     report.problem(null);
