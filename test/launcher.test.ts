@@ -4,11 +4,13 @@ import { mkdir, readFile, symlink, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { dirname, join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { describe, expect, it, type TestContext } from 'vitest';
 import { SERVER_JOB_LABEL, serverErrorLogPath } from '../src/install/server-job.ts';
 import { fakeRig, REPO_ROOT } from './fake-launchctl.ts';
 
 const LAUNCHER = join(REPO_ROOT, 'src/launcher/main.ts');
+const WAITED_CLOCK = pathToFileURL(join(REPO_ROOT, 'test/waited-clock.ts')).href;
 const UID = process.getuid?.() ?? 0;
 const SERVICE = `gui/${UID}/${SERVER_JOB_LABEL}`;
 
@@ -281,28 +283,18 @@ describe('the launcher start', () => {
   it.concurrent('exits non-zero within the wait with the last lines of the error log when the page never answers', async ({ onTestFinished }) => {
     const r = await fakeRig(onTestFinished, 'launcher');
     await writeConnections(r.home, 'production');
-    let asked = 0;
-    const address = await page(
-      onTestFinished,
-      () => {
-        asked += 1;
-        return false;
-      },
-      'hang',
-    );
+    const address = await page(onTestFinished, () => false, 'hang');
     const log = serverErrorLogPath(r.home);
     await mkdir(dirname(log), { recursive: true });
+    const waited = join(r.home, 'waited');
     const lines = Array.from({ length: 30 }, (_, i) => `error line ${i + 1}`);
     await writeFile(log, `${lines.join('\n')}\n`);
 
-    const result = await launcher(['start', '--connections', 'production', '--address', address], { ...r.env, ...SHORT_WAITS, LAUNCHER_WAIT_MS: '500' });
+    const result = await launcher(['start', '--connections', 'production', '--address', address], { ...r.env, ...SHORT_WAITS, LAUNCHER_WAIT_MS: '500', NODE_OPTIONS: `--import=${WAITED_CLOCK}`, WAITED_FILE: waited });
 
     expect(result.code).not.toBe(0);
-    expect(result.seconds).toBeGreaterThanOrEqual(0.5);
-    // Each check holds for 80 ms and the launcher pauses 20 ms before the next, so at most five fit in the wait. One
-    // comes before the job loads, and one more may fit when timers fire a millisecond early. A slow machine fits fewer,
-    // so this holds however long the run takes, and a launcher that went on past its wait would ask more often.
-    expect(asked).toBeLessThanOrEqual(7);
+    // The whole wait and no more, the check before the job loads and the last check, cut short, among it.
+    expect(await readFile(waited, 'utf8')).toBe('500');
     expect(result.stderr).toContain(address);
     expect(result.stderr).toContain(`The last lines of ${log}:\n${lines.slice(-10).join('\n')}\n`);
     expect((await r.recorded()).some((line) => line.startsWith('open'))).toBe(false);
