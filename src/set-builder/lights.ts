@@ -23,7 +23,8 @@ import { makeWeeklyShow, newestWeeklyShow, noTemplateLine, weeklyShowLines } fro
 // every cue its song cue runs on into by a follow or a hang: each cue of the chain takes the song's colour too, and
 // keeps its label. Each cue no song owns that stands straight after a cue a song owns gets the colour it had back,
 // since a colour tracks into the cues after it, so a cue no chain reaches keeps the template's colour wherever it
-// stands. A chain that runs on into another song's cue or chain, or by a link out of the cue list, stops the run
+// stands. A chain that runs on into another song's cue or chain, a cue for a song this set does not have among them,
+// or by a link out of the cue list, stops the run
 // before anything is written (setlist-controller#508, song-cues.ts). A song it can get no colour for, one with no
 // picture or no presentation or playlist item of its name in the playlist, keeps the template's colour, the colour
 // each of its cues had, recorded into the cue, and its line says why (setlist-controller#502). A playlist it cannot

@@ -5523,7 +5523,7 @@ Reason: a fix line for a lights problem, which no trace runs into; test/build-se
 Sentence: Nick labels that cue in the open show, and in the template show file for the weeks after, or corrects `cueList` in the `eos` section of the connections config.
 Reason: fix advice for a lights problem: what Nick changes in ETCnomad, ProPresenter, the connections config, the show folder or the lights config, and no listing, command or question depends on it
 
-Sentence: `the chain of <song cue> runs on into cue <list>/<cue>, ...`: a song cue runs on by a follow or a hang, cue after cue, into another song's cue or into a cue of another song's chain, and a cue is one song's.
+Sentence: `the chain of <song cue> runs on into cue <list>/<cue>, ...`: a song cue runs on by a follow or a hang, cue after cue, into another song's cue, one for a song this set does not have included, or into a cue of another song's chain, and a cue is one song's.
 Reason: a fix line for a lights problem, which no trace runs into; test/build-set-skill-quotes.test.ts checks the line it quotes
 
 Sentence: Nick takes the follow or the hang off the last cue of the song's own chain in the open show, or corrects its link, and does the same in the template show file for the weeks after.
