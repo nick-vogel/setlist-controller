@@ -81,9 +81,10 @@ import type { FileCheck, SlidePlan, Target, TargetButton, TargetReport } from '.
 // restart, and a set the server has not seen asks for a pick again. The picked playlist is read, with
 // each presentation it links, on a pick, on Refresh, when the set read from Live changes, and when
 // ProPresenter comes online, since ProPresenter links a Planning Center song to its presentation
-// only some time after it pulls the playlist. A presentation read that answers 5xx, as a cold read of
-// There Is Freedom answered 500 at home on 2026-11-02, is asked again up to twice, a second apart, and
-// one that still fails is a problem in the check naming the song and the status, not "no
+// only some time after it pulls the playlist. A read of the playlists, the picked playlist, a
+// presentation or the libraries that answers 5xx, as a cold read of There Is Freedom answered 500 at
+// home on 2026-11-02, is asked again up to twice, a second apart (setlist-controller#333), and a
+// presentation's that still fails is a problem in the check naming the song and the status, not "no
 // presentation", so the producer presses Refresh rather than fixing the playlist (checkLines).
 //
 // A cue for section S of song T triggers GET /v1/presentation/{uuid}/{index}/trigger, a slide of a
@@ -316,8 +317,9 @@ const NOTES_MS = 5 * 60_000;
 // on 2026-11-10, which shows the slide of that moment and not that later ones will come.
 const OPENING_MS = 1000;
 // A cold read of There Is Freedom answered 500 at home on 2026-11-02 and the same read a minute later
-// 200, so a presentation read that answers 5xx is asked again, twice at most, a second apart. Reads of
-// a playlist run in parallel, so a read that keeps failing adds about 2 s to a check.
+// 200, so a read that answers 5xx is asked again, twice at most, a second apart (readAgain). A
+// playlist's presentations are read in parallel, and so are the libraries, so each step of a check
+// that keeps failing adds about 2 s to it.
 const READ_RETRIES = 2;
 const READ_RETRY_MS = 1000;
 // A command's own status/slide came 0.1 s to 0.4 s after its answer in the recordings, warm, so 1 s
@@ -692,12 +694,29 @@ function proPresenterTarget({
     return sent;
   };
 
+  // A read of the playlists, a playlist, the libraries or a presentation. One that answers 5xx is asked
+  // again, up to READ_RETRIES more times, readRetryMs apart, as a cold ProPresenter's 500 passes; a 4xx
+  // is not, nor a read cut off, which put ProPresenter offline, and no wait outlives the connection or
+  // the target. It resolves with the last answer, or with null for a read cut off.
+  const readAgain = async (path: string): Promise<Answer | null> => {
+    const given = connection.signal;
+    let answer = await request(path);
+    for (let retry = 0; retry < READ_RETRIES && answer !== null && answer.status >= 500 && answer.status < 600; retry += 1) {
+      try {
+        await wait(readRetryMs, undefined, { signal: AbortSignal.any([stopping.signal, given]) });
+      } catch {
+        return null;
+      }
+      answer = await request(path);
+    }
+    return answer;
+  };
   // Lists the playlists, and reports them as the pick's options. A list that gets no list keeps the
   // last one.
   const list = async () => {
     lists += 1;
     const run = lists;
-    const answer = await request('/v1/playlists');
+    const answer = await readAgain('/v1/playlists');
     if (run !== lists || answer?.status !== 200 || !Array.isArray(answer.body)) return;
     playlists = playlistsIn(answer.body);
     reportPick();
@@ -716,7 +735,7 @@ function proPresenterTarget({
       return;
     }
     if (read?.id !== playlist.id) read = null;
-    const answer = await request(`/v1/playlist/${encodeURIComponent(playlist.id)}`);
+    const answer = await readAgain(`/v1/playlist/${encodeURIComponent(playlist.id)}`);
     if (run !== reads) return;
     if (answer?.status !== 200) {
       if (answer) read = null;
@@ -753,29 +772,16 @@ function proPresenterTarget({
   // The name keys of every presentation in ProPresenter's libraries, or null when the list or any
   // library in it gets no 200. A library is asked for by its name, as the API asks.
   const libraryNames = async (): Promise<Set<string> | null> => {
-    const listed = await request('/v1/libraries');
+    const listed = await readAgain('/v1/libraries');
     if (listed?.status !== 200 || !Array.isArray(listed.body)) return null;
-    const libraries = await Promise.all(librariesIn(listed.body).map((name) => request(`/v1/library/${encodeURIComponent(name)}`)));
+    const libraries = await Promise.all(librariesIn(listed.body).map((name) => readAgain(`/v1/library/${encodeURIComponent(name)}`)));
     if (libraries.some((answer) => answer?.status !== 200)) return null;
     return new Set(libraries.flatMap((answer) => itemNamesIn(answer?.body)).map(nameKey));
   };
-  // Reads one presentation. A read that answers 5xx is asked again, up to READ_RETRIES more times,
-  // readRetryMs apart, as a cold ProPresenter's 500 passes; a 4xx is not, nor a read cut off, which
-  // put ProPresenter offline, and no wait outlives the connection or the target. It resolves with the
-  // presentation, or with the status of a read that kept failing with a 5xx, or null for a read cut
-  // off, a 4xx, or a 200 with no presentation in it.
+  // Reads one presentation (readAgain). It resolves with the presentation, or with the status of a read
+  // that kept failing with a 5xx, or null for a read cut off, a 4xx, or a 200 with no presentation in it.
   const readPresentation = async (uuid: string, arrangement: string | null, item: string): Promise<{ presentation: Presentation } | { status: number } | null> => {
-    const given = connection.signal;
-    const path = `/v1/presentation/${encodeURIComponent(uuid)}`;
-    let answer = await request(path);
-    for (let retry = 0; retry < READ_RETRIES && answer !== null && answer.status >= 500 && answer.status < 600; retry += 1) {
-      try {
-        await wait(readRetryMs, undefined, { signal: AbortSignal.any([stopping.signal, given]) });
-      } catch {
-        return null;
-      }
-      answer = await request(path);
-    }
+    const answer = await readAgain(`/v1/presentation/${encodeURIComponent(uuid)}`);
     if (answer === null) return null;
     if (answer.status >= 500 && answer.status < 600) return { status: answer.status };
     if (answer.status !== 200) return null;
