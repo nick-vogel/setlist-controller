@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { CuePoint } from '../src/fake-live/fake-live.ts';
 import { manualClock } from '../src/server/clock.ts';
 import { LOOP_REPORT_MS, METER_SETTLE_MS } from '../src/server/playback-controller.ts';
@@ -404,6 +404,16 @@ async function streamRig() {
   return started;
 }
 
+// The heartbeat back to every second for the 10 s the server waits before it takes the stream as
+// recovered.
+async function steadyHeartbeat(clock: { advance(ms: number): void }) {
+  await pro!.heartbeat();
+  for (let second = 0; second < 10; second += 1) {
+    clock.advance(1000);
+    await pro!.heartbeat();
+  }
+}
+
 describe('the status stream', () => {
   it('opens once ProPresenter is online, asking for the slide and the current presentation alone', async () => {
     await streamRig();
@@ -532,7 +542,7 @@ describe('the status stream', () => {
     await pro!.streaming();
   };
 
-  it('opens a quiet stream again after 10 s, then 20 s, 40 s, 60 s and 60 s of silence, and after 10 s again once a heartbeat comes', async () => {
+  it('opens a quiet stream again after 10 s, then 20 s, 40 s, 60 s and 60 s of silence, and after 10 s again once its heartbeat is steady', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     const { clock, latest } = await streamRig();
     pro!.loseHeartbeat();
@@ -542,13 +552,13 @@ describe('the status stream', () => {
     await reopenAfter(clock, 40_000, 4);
     await reopenAfter(clock, 60_000, 5);
     await reopenAfter(clock, 60_000, 6);
-    await pro!.heartbeat();
+    await steadyHeartbeat(clock);
     await reopenAfter(clock, 10_000, 7);
 
     expect(await latest()).toMatchObject({ connection: 'online', problems: [] });
   });
 
-  it('keeps the slide text while the stream is quiet and says it is not live, until a heartbeat comes', async () => {
+  it('keeps the slide text while the stream is quiet and says it is not live, until its heartbeat is steady', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     const { clock, row } = await streamRig();
     pro!.loseHeartbeat();
@@ -560,8 +570,128 @@ describe('the status stream', () => {
     expect(quiet).toMatchObject({ connection: 'online', problems: [], state: [...CHORUS_TEXT, QUIET_LINE] });
 
     await pro!.streaming();
-    await pro!.heartbeat();
+    await steadyHeartbeat(clock);
     expect(await row((row) => sameLines(row.state, CHORUS_TEXT))).toMatchObject({ connection: 'online', state: CHORUS_TEXT });
+  });
+
+  // A rig whose ProPresenter has no heartbeat but still sent the Chorus after the quiet began, so the
+  // row shows it with no quiet line. The clock stands at the frame.
+  async function slidesButNoHeartbeat() {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const started = await streamRig();
+    pro!.loseHeartbeat();
+    await pro!.send(VERSE_3);
+    started.clock.advance(10_000);
+    await started.row((row) => sameLines(row.state, [...VERSE_3_TEXT, QUIET_LINE]));
+    // The reopened stream sends the slide it opens over, which says nothing about the ones after it.
+    await pro!.streaming();
+    expect((await started.latest()).state).toEqual([...VERSE_3_TEXT, QUIET_LINE]);
+    started.clock.advance(2000);
+    await pro!.send(CHORUS);
+    expect((await started.latest()).state).toEqual(CHORUS_TEXT);
+    return started;
+  }
+
+  it('does not call the slide text not live, or blink, with no heartbeat and a slide every 12 s, nor while one slide stays up', async () => {
+    const { clock, producer, latest } = await slidesButNoHeartbeat();
+    const start = producer.received.length;
+    let streams = streamRequests().length;
+
+    for (const [shown, text] of [[VERSE_3, VERSE_3_TEXT], [CHORUS, CHORUS_TEXT], [VERSE_3, VERSE_3_TEXT], [CHORUS, CHORUS_TEXT]] as const) {
+      await reopenAfter(clock, 10_000, (streams += 1));
+      clock.advance(2000);
+      await pro!.send(shown);
+      expect((await latest()).state).toEqual(text);
+    }
+    // The Chorus stays up, and each check, still 10 s apart, finds it showing.
+    for (let check = 0; check < 4; check += 1) await reopenAfter(clock, 10_000, (streams += 1));
+    await pro!.idle();
+
+    expect((await latest()).state).toEqual(CHORUS_TEXT);
+    expect(producer.received.slice(start).map((snapshot) => proRow(snapshot)!.state)).not.toContainEqual(expect.arrayContaining([QUIET_LINE]));
+  });
+
+  // The slide moves on with no frame, or cannot be read, after a check that found the Chorus showing.
+  it.each([
+    { found: "the reopened stream's own slide", change: () => pro!.showSlide(VERSE_3), text: VERSE_3_TEXT },
+    {
+      found: 'the live slide read',
+      change: () => {
+        pro!.lateOpeningSlide();
+        pro!.showSlide(VERSE_3);
+      },
+      text: VERSE_3_TEXT,
+    },
+    { found: 'a screen cleared', change: () => pro!.clearSlide(), text: [] },
+    {
+      found: 'a read that fails',
+      change: () => {
+        pro!.lateOpeningSlide();
+        pro!.answerSlideReads(500);
+      },
+      text: CHORUS_TEXT,
+    },
+    { found: 'a stream that does not open again', change: () => pro!.answerStreams(500), text: CHORUS_TEXT },
+  ])('says the slide text is not live within 10 s once the stream stops sending slides, by $found', async ({ change, text }) => {
+    const { clock, row, latest } = await slidesButNoHeartbeat();
+    await reopenAfter(clock, 10_000, streamRequests().length + 1);
+    await pro!.idle();
+    expect((await latest()).state).toEqual(CHORUS_TEXT);
+
+    change();
+    clock.advance(10_000);
+
+    await row((row) => sameLines(row.state, [...text, QUIET_LINE]));
+  });
+
+  it('goes offline 10 s after the last frame when ProPresenter stops answering, after longer waits before', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { clock, next } = await streamRig();
+    pro!.loseHeartbeat();
+    await reopenAfter(clock, 10_000, 2);
+    await reopenAfter(clock, 20_000, 3);
+    await reopenAfter(clock, 40_000, 4);
+    clock.advance(6000);
+    await pro!.heartbeat();
+    pro!.hang();
+    const offline = next((snapshot) => proRow(snapshot)?.connection === 'offline');
+    clock.advance(10_000);
+    expect(proRow(await offline)!.state).toEqual([]);
+    pro!.answer();
+  });
+
+  // The degraded ProPresenter of setlist-controller#331: a heartbeat every 10 to 23 s, for hours.
+  it('holds the quiet warning through a heartbeat every 10 to 23 s, with one more check and one log line in all, then clears it once the heartbeat is steady', async () => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { clock, producer, latest } = await streamRig();
+    await pro!.send(CHORUS);
+    await pro!.idle();
+    const lists = () => pro!.requests.filter(({ path }) => path === '/v1/playlists').length;
+    const quietLines = () => errors.mock.calls.filter(([line]) => /sent nothing for|sends its heartbeat/.test(String(line))).length;
+    const before = lists();
+    const start = producer.received.length;
+
+    for (const gap of [14, 23, 10, 18, 23, 12]) {
+      // A stop 12 s in, so a probe is answered inside the gap it falls in.
+      for (const seconds of [Math.min(gap, 12), gap - 12]) {
+        if (seconds <= 0) continue;
+        clock.advance(seconds * 1000);
+        await pro!.idle();
+      }
+      await pro!.heartbeat();
+    }
+
+    expect((await latest()).state).toEqual([...CHORUS_TEXT, QUIET_LINE]);
+    const states = producer.received.slice(start).map((snapshot) => proRow(snapshot)!.state.includes(QUIET_LINE));
+    expect(states.slice(states.indexOf(true))).not.toContain(false);
+    expect(lists() - before).toBe(1);
+    expect(quietLines()).toBe(1);
+
+    await steadyHeartbeat(clock);
+    await pro!.idle();
+    expect((await latest()).state).toEqual(CHORUS_TEXT);
+    expect(lists() - before).toBe(2);
+    expect(quietLines()).toBe(2);
   });
 
   it('logs one line when the stream goes quiet and one when its heartbeat comes back, with none for each reopen', async () => {
@@ -573,13 +703,85 @@ describe('the status stream', () => {
     await reopenAfter(clock, 10_000, 2);
     await reopenAfter(clock, 20_000, 3);
     await reopenAfter(clock, 40_000, 4);
-    await pro!.heartbeat();
+    await steadyHeartbeat(clock);
     await latest();
 
-    expect(errors.mock.calls.map(([line]) => line)).toEqual([
-      `Setlist server: ProPresenter's status stream at ${where} sent nothing for 10 s while its API still answers: ProPresenter stays online, its slide text is not live, and the server reopens the stream until its heartbeat comes back.`,
-      `Setlist server: ProPresenter's status stream at ${where} sends its heartbeat again.`,
+    expect(errors.mock.calls.map(([line]) => String(line)).filter((line) => !/ (opened|no heartbeat) /.test(line))).toEqual([
+      expect.stringContaining(
+        `Setlist server: ProPresenter's status stream at ${where} sent nothing for 10 s while its API still answers: ProPresenter stays online, its slide text is not live, and the server reopens the stream until its heartbeat is steady again. No heartbeat since 20`,
+      ),
+      `Setlist server: ProPresenter's status stream at ${where} sends its heartbeat steadily again.`,
     ]);
+  });
+
+  // The evidence of setlist-controller#336: when the stream opened and when its heartbeat stopped, each
+  // by the wall clock, which moves here with the rig's clock from 09:00:00 local time.
+  async function loggedRig() {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date(2026, 11, 6, 9, 0, 0) });
+    onTestFinished(() => void vi.useRealTimers());
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const started = await streamRig();
+    const advance = (ms: number) => {
+      vi.setSystemTime(Date.now() + ms);
+      started.clock.advance(ms);
+    };
+    // The openings and the gaps in the log, as local times, whichever line holds them, and those lines.
+    const lines = () => errors.mock.calls.map(([line]) => String(line)).filter((line) => / (opened at|no heartbeat for) /.test(line));
+    const events = () => lines().flatMap((line) => [...line.matchAll(/(opened at|no heartbeat for [\d.]+ s from) \d{4}-\d\d-\d\dT([\d:.]+)/g)].map(([, what, time]) => `${what} ${time}`));
+    return { ...started, advance, lines, events };
+  }
+
+  it('logs when the stream opens, at once, and nothing for a steady heartbeat', async () => {
+    const { advance, events, lines } = await loggedRig();
+    expect(events()).toEqual(['opened at 09:00:00.000']);
+
+    await steadyHeartbeat({ advance });
+    await pro!.idle();
+
+    expect(lines()).toHaveLength(1);
+  });
+
+  it('logs a later opening and a heartbeat gap with its start and length, and the gap still open when ProPresenter goes offline', async () => {
+    const { advance, events, next, row } = await loggedRig();
+    await steadyHeartbeat({ advance });
+    advance(4500);
+    await steadyHeartbeat({ advance });
+    advance(6000);
+    const offline = next((snapshot) => proRow(snapshot)?.connection === 'offline');
+    await pro!.stop();
+    await offline;
+    const before = ['opened at 09:00:00.000', 'no heartbeat for 4.5 s from 09:00:10.000', 'no heartbeat for 6 s from 09:00:24.500'];
+    expect(events()).toEqual(before);
+
+    await pro!.start();
+    advance(POLL_MS);
+    await row((row) => row.connection === 'online');
+    await pro!.streaming();
+    const down = next((snapshot) => proRow(snapshot)?.connection === 'offline');
+    await pro!.stop();
+    await down;
+
+    expect(events()).toEqual([...before, `opened at 09:00:${(30.5 + POLL_MS / 1000).toFixed(3)}`]);
+  });
+
+  it('logs every gap of a slow heartbeat in at most one line per 5 minutes', async () => {
+    const { advance, events, lines, next } = await loggedRig();
+    await steadyHeartbeat({ advance });
+    // 6 minutes of a heartbeat every 9 s.
+    for (let beat = 0; beat < 40; beat += 1) {
+      advance(9000);
+      await pro!.heartbeat();
+    }
+    await pro!.idle();
+    expect(lines()).toHaveLength(2);
+
+    const offline = next((snapshot) => proRow(snapshot)?.connection === 'offline');
+    await pro!.stop();
+    await offline;
+
+    expect(lines()).toHaveLength(3);
+    const starts = Array.from({ length: 40 }, (_, beat) => 10 + beat * 9).map((second) => `09:${String(Math.floor(second / 60)).padStart(2, '0')}:${String(second % 60).padStart(2, '0')}.000`);
+    expect(events()).toEqual(['opened at 09:00:00.000', ...starts.map((start) => `no heartbeat for 9 s from ${start}`)]);
   });
 
   it("sends a cue's trigger while the stream is quiet", async () => {
@@ -1606,7 +1808,7 @@ describe('the cue', () => {
     await play(16, 32);
     expect(await triggers()).toEqual([trigger(THERE_IS_FREEDOM, 5), trigger(THERE_IS_FREEDOM, 6)]);
     expect(await latest()).toMatchObject({ connection: 'online', problems: [], state: [] });
-    expect(error).toHaveBeenCalledTimes(1);
+    expect(error.mock.calls.filter(([line]) => String(line).includes('refused the trigger'))).toHaveLength(1);
   });
 });
 
@@ -3396,7 +3598,7 @@ describe('the pre-service check', () => {
     expect(status.connections.find((row) => row.name === 'propresenter')?.check).toEqual(OCTOBER_25_LINES);
   });
 
-  it("names the quiet status stream first among the problems while it is quiet, ahead of the playlist's own, until a heartbeat comes", async () => {
+  it("names the quiet status stream first among the problems while it is quiet, ahead of the playlist's own, until its heartbeat is steady", async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     const { clock, row } = await pickedRig(OCTOBER_11.id);
     await row(sameCheck(OCTOBER_11_LINES));
@@ -3411,7 +3613,7 @@ describe('the pre-service check', () => {
     expect((await row(sameCheck(quiet))).check).toEqual(quiet);
 
     await pro!.streaming();
-    await pro!.heartbeat();
+    await steadyHeartbeat(clock);
     expect((await row(sameCheck(OCTOBER_11_LINES))).check).toEqual(OCTOBER_11_LINES);
   });
 
