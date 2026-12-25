@@ -6,6 +6,7 @@ import { songTitle, type ConnectionChoice, type SetList, type Song } from '../sh
 import { realClock, type Clock } from './clock.ts';
 import type { TargetKind } from './connections-config.ts';
 import type { Cue } from './cues.ts';
+import { logTime } from './log-stamps.ts';
 import { picksStore, type StoredPlaylist } from './propresenter-picks.ts';
 import { NO_SLIDE_TIMING, NOT_A_LIST, readSlideTiming, type SlideTiming } from './slide-timing.ts';
 import type { FileCheck, SlidePlan, Target, TargetButton, TargetReport } from './target.ts';
@@ -38,16 +39,22 @@ import type { FileCheck, SlidePlan, Target, TargetButton, TargetReport } from '.
 // or timed-out /version puts ProPresenter offline. From the first answered probe until the heartbeat is
 // steady again, coming for 10 s with no gap over 3 s, the stream is quiet, so one heartbeat every 10 to
 // 23 s, as that ProPresenter sent for hours, holds the quiet and never runs the check again for each
-// (setlist-controller#331). While it is quiet, the row keeps the last slide text and shows "slide text not live, status
-// stream quiet" after it, but not while slide frames still come: a status/slide frame takes that line
-// off, other than the ones a stream sends as it opens, and the next answered probe, after a silence with
-// no frame at all, puts it back (setlist-controller#332). The check names "ProPresenter's status stream is quiet: quit and reopen
-// ProPresenter before the service." first among its problems, and the log gets one line when the quiet
-// starts and one when the heartbeat is steady again, none for each reopen. Going offline ends the quiet
-// with no line. A cue or a slide change that came due while ProPresenter was offline and armed, or
-// whose trigger got no answer before it went offline, as when that trigger is what finds it gone, is
-// sent once it comes back, as the slide for the playhead, when it is still armed and Live is still in
-// that section (connections.ts).
+// (setlist-controller#331). While it is quiet, the row keeps the last slide text and shows "slide text
+// not live, status stream quiet" after it, but not while slide frames still come: a status/slide frame
+// takes that line off, other than the ones a stream sends as it opens, and the next answered probe,
+// after a silence with no frame at all, puts it back (setlist-controller#332). The check names
+// "ProPresenter's status stream is quiet: quit and reopen ProPresenter before the service." first among
+// its problems, and the log gets one line when the quiet starts and one when the heartbeat is steady
+// again. Going offline ends the quiet with no line. A cue or a slide change that came due while
+// ProPresenter was offline and armed, or whose trigger got no answer before it went offline, as when
+// that trigger is what finds it gone, is sent once it comes back, as the slide for the playhead, when
+// it is still armed and Live is still in that section (connections.ts).
+//
+// The log also gets the time of each opening of the stream, and the start and length of each gap
+// between heartbeats over 3 s, to show whether the heartbeat stops by itself as ProPresenter runs or
+// when the server connects (setlist-controller#336). The first is written at once, and those of the
+// next 5 minutes share one line, so a slow heartbeat does not flood the log; going offline and stopping
+// write what is left. A steady heartbeat writes nothing.
 //
 // The row's read-only state is the current slide's text and the next slide's, at each status/slide
 // frame, and none after a clear: a status/slide with neither, a presentation/current with no
@@ -300,6 +307,9 @@ const SILENCE_MS = 10_000;
 const MAX_SILENCE_MS = 60_000;
 // Two heartbeats further apart than this are a gap: three times the normal beat, so a late frame is none.
 const HEARTBEAT_GAP_MS = 3000;
+// The log gets the stream's openings and heartbeat gaps in at most one line per this long, or a slow
+// heartbeat would write a line for each beat.
+const NOTES_MS = 5 * 60_000;
 // How long after a stream opens a slide frame may be the one it opens over, sent within 166 ms at home
 // on 2026-11-10, which shows the slide of that moment and not that later ones will come.
 const OPENING_MS = 1000;
@@ -540,11 +550,30 @@ function proPresenterTarget({
   // stream is quiet, and when the open stream opened, by the clock.
   let slidesLive = false;
   let openedAt = 0;
-  // The heartbeats with no gap between them so far, by the clock: when the first came, and the last.
-  let beats: { since: number; last: number } | null = null;
+  // The heartbeats with no gap between them so far, by the clock: when the first came, and the last, and
+  // the last by the wall clock, for the log. A stream that opens with none before it counts as one.
+  let beats: { since: number; last: number; lastAt: Date } | null = null;
+  // The stream's openings and heartbeat gaps the log does not have yet, each with its own time, since a
+  // line holds all of the last NOTES_MS, and when the last such line was written, by the clock.
+  let notes: string[] = [];
+  let notedAt: number | null = null;
+  const writeNotes = () => {
+    if (notes.length === 0) return;
+    console.error(`Setlist server: ProPresenter's status stream at ${where}: ${notes.join('; ')}.`);
+    notes = [];
+    notedAt = clock.now();
+  };
+  const writeDueNotes = () => {
+    if (notedAt === null || clock.now() - notedAt >= NOTES_MS) writeNotes();
+  };
+  // Notes the heartbeat gap up to now, if there is one.
+  const noteGap = () => {
+    const gap = beats === null ? 0 : clock.now() - beats.last;
+    if (beats !== null && gap > HEARTBEAT_GAP_MS) notes.push(`no heartbeat for ${Math.round(gap / 100) / 10} s from ${logTime(beats.lastAt)}`);
+  };
   // The row's state lines, all reported from here: the slide text, then the quiet line while the
-  // stream is quiet and no slide frame comes, which qualifies the text above it, then the line about the last command, so a
-  // command does not hide the slide text and a slide change does not hide its line.
+  // stream is quiet and no slide frame comes, which qualifies the text above it, then the line about
+  // the last command, so a command does not hide the slide text and a slide change does not hide its line.
   const reportState = () => {
     const lines = [...(slide ?? []), ...(quiet && !slidesLive ? [QUIET_LINE] : []), ...(commandLine === null ? [] : [commandLine])];
     report?.state(lines.length > 0 ? lines : null);
@@ -591,6 +620,8 @@ function proPresenterTarget({
     connection.abort();
     connection = new AbortController();
     const reason = `ProPresenter could not be reached at ${where}: ${describe(error, requestTimeoutMs)}`;
+    noteGap();
+    writeNotes();
     if (!logged) console.error(`Setlist server: ${reason}`);
     logged = true;
     online = false;
@@ -779,6 +810,10 @@ function proPresenterTarget({
     current.open = true;
     lastFrame = clock.now();
     openedAt = lastFrame;
+    const opened = new Date();
+    beats ??= { since: lastFrame, last: lastFrame, lastAt: opened };
+    notes.push(`opened at ${logTime(opened)}`);
+    writeDueNotes();
     void readSlide(run);
     const reader = response.body.getReader();
     const decoder = new TextDecoder();
@@ -828,7 +863,9 @@ function proPresenterTarget({
     }
     const { url, data } = (parsed ?? {}) as { url?: unknown; data?: unknown };
     if (url === HEARTBEAT) {
-      beats = { since: beats !== null && lastFrame - beats.last <= HEARTBEAT_GAP_MS ? beats.since : lastFrame, last: lastFrame };
+      noteGap();
+      writeDueNotes();
+      beats = { since: beats !== null && lastFrame - beats.last <= HEARTBEAT_GAP_MS ? beats.since : lastFrame, last: lastFrame, lastAt: new Date() };
       if (quiet && lastFrame - beats.since >= silenceMs) {
         quiet = false;
         silence = silenceMs;
@@ -982,6 +1019,7 @@ function proPresenterTarget({
   // asked. With a status stream open that has sent nothing for the silence, /version is asked too
   // (probe).
   const tick = () => {
+    writeDueNotes();
     if (!stream) {
       void poll();
       return;
@@ -1007,7 +1045,7 @@ function proPresenterTarget({
       else {
         quiet = true;
         console.error(
-          `Setlist server: ProPresenter's status stream at ${where} sent nothing for ${Math.round(silenceMs / 1000)} s while its API still answers: ProPresenter stays online, its slide text is not live, and the server reopens the stream until its heartbeat is steady again.`,
+          `Setlist server: ProPresenter's status stream at ${where} sent nothing for ${Math.round(silenceMs / 1000)} s while its API still answers: ProPresenter stays online, its slide text is not live, and the server reopens the stream until its heartbeat is steady again.${beats === null ? '' : ` No heartbeat since ${logTime(beats.lastAt)}.`}`,
         );
         reportState();
         report?.fileChanged();
@@ -1047,6 +1085,8 @@ function proPresenterTarget({
       void poll();
     },
     async stop() {
+      noteGap();
+      writeNotes();
       stopping.abort();
       closeStream();
       stopPoll?.();
