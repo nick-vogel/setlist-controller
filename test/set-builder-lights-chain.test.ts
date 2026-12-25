@@ -19,6 +19,7 @@ import {
   stateOf,
   TEMPLATE_LEVELS,
   templateLines,
+  twoPictures,
   useLightsWorkspace,
   writes,
 } from './set-builder-lights-harness.ts';
@@ -230,6 +231,22 @@ describe('pnpm build-set --lights, a song cue that runs on into a chain', { time
     expect(eos.levels()).toEqual(before);
     expect(eos.saves()).toBe(0);
     expect(pro.requests).toEqual([]);
+  });
+
+  it('writes nothing and says so in one line, exit 1, when a set of two songs has a chain that runs on into the third song cue, which no song of the set uses', async () => {
+    const show = chained(CHURCH_SHOW, { '11': { follow: 3000 } });
+    const { eos, before, lights } = await onShow(twoPictures, show);
+
+    const result = await lights();
+
+    expect(problemLine(result)).toBe(
+      "The lights step is not done: the chain of cue 1/11 (song 2, Yes and Amen) runs on into cue 1/22, the cue for song 3, which this set does not have. A song's chain has to end before another song's cue.",
+    );
+    expect(result.code).toBe(1);
+    expect(writes(eos)).toEqual([]);
+    expect(eos.cues()).toEqual(show);
+    expect(eos.levels()).toEqual(before);
+    expect(eos.saves()).toBe(0);
   });
 
   // An extra song's copy stands past the chain of the song it copies, so no follow of that song fires it, and Eos gives

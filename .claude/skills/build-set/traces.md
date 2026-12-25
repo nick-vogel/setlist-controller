@@ -862,7 +862,7 @@ pnpm build-set --plan --list
 Plan: the recorded Phase 0 plan, on 2027-01-03
 Set folders: none
 Exit: 0
-Last line: `Warning: song 2, "Yes And Amen", is planned in 4/4, and its song starts in 6/8.`
+Last line: `Warning: song 3, "Fall Like Rain", has "Outro" in its Planning Center order, and no section of its song is named so, so it plays in file order with no planned loop, skip or jump.`
 
 Command: no command
 Date line: none
@@ -877,7 +877,7 @@ When the plan gave a transition, a pad from a `Prayer` item or an overlap from a
 A transition the plan gave, a pad from a `Prayer` item or an overlap from an `overlap` note, is none Nick named, so it does not cross.
 | "the set from the plan", "from Planning Center" | `--plan`, by The plan path |
 Ask, one line per open point, and show no command until Nick has answered each, when the request holds:
-Then a line for each item that is no song, from the first song on, such as `Prayer: a pad after song 2` or `Message: no effect`, then a `Warning:` line for each song whose plan BPM or meter differs from its folder's, then one for each song whose arrangement has no chart text in Planning Center, one for each whose chart text has no chords in square brackets, and one for each whose chart has no heading for one of its locators, naming those locators, which the chart view shows with no chords.
+Then a line for each item that is no song, from the first song on, such as `Prayer: a pad after song 2` or `Message: no effect`, then a `Warning:` line for each song whose plan BPM or meter differs from its folder's, then one for each thing a song's order or `loop` notes say that the build cannot follow, then one for each song whose arrangement has no chart text in Planning Center, one for each whose chart text has no chords in square brackets, and one for each whose chart has no heading for one of its locators, naming those locators, which the chart view shows with no chords.
 Then each item line that sits between two songs, as printed, so Nick sees an item that does or does not make a pad, then each warning as printed.
 A warning never stops the build.
 ```
@@ -3934,7 +3934,7 @@ pnpm build-set --plan --list
 Plan: the recorded Phase 0 plan, on 2027-01-03
 Set folders: none
 Exit: 0
-Last line: `Warning: song 2, "Yes And Amen", is planned in 4/4, and its song starts in 6/8.`
+Last line: `Warning: song 3, "Fall Like Rain", has "Outro" in its Planning Center order, and no section of its song is named so, so it plays in file order with no planned loop, skip or jump.`
 
 Listing:
 
@@ -3945,7 +3945,7 @@ pnpm build-set --plan --list --gap 2
 Plan: the recorded Phase 0 plan, on 2027-01-03
 Set folders: none
 Exit: 0
-Last line: `Warning: song 2, "Yes And Amen", is planned in 4/4, and its song starts in 6/8.`
+Last line: `Warning: song 3, "Fall Like Rain", has "Outro" in its Planning Center order, and no section of its song is named so, so it plays in file order with no planned loop, skip or jump.`
 
 Listing:
 
@@ -4001,7 +4001,8 @@ Pins:
 ```
 When Nick asks for the set from the plan ("Sunday's set from the plan", "build it from Planning Center"), the songs, their keys and the plan's transitions come from the week's plan in Planning Center, not from his words.
 Run `pnpm build-set --plan --list` from this repo's root, without asking.
-Then a line for each item that is no song, from the first song on, such as `Prayer: a pad after song 2` or `Message: no effect`, then a `Warning:` line for each song whose plan BPM or meter differs from its folder's, then one for each song whose arrangement has no chart text in Planning Center, one for each whose chart text has no chords in square brackets, and one for each whose chart has no heading for one of its locators, naming those locators, which the chart view shows with no chords.
+Then a line for each item that is no song, from the first song on, such as `Prayer: a pad after song 2` or `Message: no effect`, then a `Warning:` line for each song whose plan BPM or meter differs from its folder's, then one for each thing a song's order or `loop` notes say that the build cannot follow, then one for each song whose arrangement has no chart text in Planning Center, one for each whose chart text has no chords in square brackets, and one for each whose chart has no heading for one of its locators, naming those locators, which the chart view shows with no chords.
+These lines and the warnings about them print only when neither the listing nor the build's own checks find a problem.
 When no song line and no song change has a problem, it then runs the build's own checks on the songs' folders, with the template, stem map, transitions and pads folder the build would use, and prints each problem the build would stop on, on stderr after the listing.
 Exit 1 with song lines that are all clean (each holds a folder name, and a `<transition>, <source>` field where one is due), and one or more problem lines on stderr after the listing: these are the build's own checks, run because no song line and no song change has a problem.
 The lines are on stderr, after the listing, word for word as the build prints them.
@@ -4521,7 +4522,7 @@ Command: `pnpm build-set --lights --date 2026-11-08`
 Date line: none
 Question: none: the lights mode runs at once on his word, with the date the plan build named and nothing else of it
 
-Note: The build command was `pnpm build-set --plan --pad 3 --date 2026-11-08`. After its summary the skill showed the weekly show file line and the three steps, and waited, as on the Steps.
+Note: The build command was `pnpm build-set --plan --pad 3 --date 2026-11-08`. Its summary's lines under each song, Great Are You Lord's Skips line among them, were shown as printed, and the skill named the pco-charts skill. After the summary the skill showed the weekly show file line and the three steps, and waited, as on the Steps.
 
 Pins:
 
@@ -4531,6 +4532,9 @@ Pins:
 | "a pad after the last song", "a pad for ministry time" after it | `--pad <last>` |
 A change Nick names to a transition becomes its transition flag, by the mapping below, on the listing and the command alike: `--overlap <n>`, `--pad <n>` or `--pad <n>=<key>`, or `--gap <n>` to take back a pad or an overlap the plan gives.
 **Run it on a yes, and show the outcome,** by steps 5 and 6 of the Steps, with the command step 2 showed.
+A plan build prints lines under each song and warnings after the songs too, which plan step 4 says how to show.
+A plan build's summary prints the same Order, Loops, Skips and Jumps lines under each song, and its warnings after the songs, before the set's path. Beside the BPM and meter ones, they name an order entry that matches no section, an order the song's locators cannot follow, a song with no Count Off whose order leaves out its first section, and a `loop` note that names no section the song plays. Show the lines and the warnings as printed.
+With a Skips line under a song, which names the sections its Planning Center order leaves out, or a warning that a song plays in file order, name the pco-charts skill, which checks each order against the song's chart PDF and writes one only on Nick's yes; a section Nick chose to leave out stays skipped.
 After the set's path the build prints its lines for the lights step: show them as printed, and go on by The lights step.
 When the build exits 0, it prints two lines for the lights after the set's path: a line that starts `Weekly show file:` with the path of the weekly show file, then `Open it in ETCnomad: File, Open; <file>; OK.`
 Show both as printed, under the summary, and wait for Nick's word that the file is open in ETCnomad.
@@ -4680,7 +4684,7 @@ Pins:
 ```
 1: the lights step is not done, and one line on stderr says why.
 Show the line and what fixes it, by Another show open, The playlist question or Every other problem.
-Every other exit 1 prints one line on stderr, and nothing on stdout but where a line below says so.
+Every other exit 1 prints one line on stderr, and nothing on stdout but the warning of A pick that cannot be read, or where a line below says so.
 The line starts `The lights step is not done:`, or `config/lights.json` for a lights config problem.
 After a fix, run the same lights command again on Nick's word, with no new yes.
 Show the line, and after it what fixes it, by the rest of the line:
@@ -5001,7 +5005,7 @@ pnpm build-set --plan --list --skip 2
 Plan: the recorded Phase 0 plan, on 2027-01-03
 Set folders: none
 Exit: 0
-Last line: `Warning: song 1, "WELCOME HOME", is planned at 134 BPM, and its folder WELCOME HOME-Elevation Rhythm-F-98.00bpm is at 98 BPM.`
+Last line: `Warning: song 3, "Fall Like Rain", has "Outro" in its Planning Center order, and no section of its song is named so, so it plays in file order with no planned loop, skip or jump.`
 
 Command: `pnpm build-set --plan --skip 2`
 Date line: `Date: Sunday 2027-01-03, the coming Sunday, since no date is named`
@@ -5011,17 +5015,22 @@ Song lines:
 
 ```
 1. WELCOME HOME (F), then an overlap
+   Order: Intro, Verse 1, Verse 2, Pre Chorus, Chorus, Chorus, Verse 3, Pre Chorus, Chorus, Chorus, Interlude, Bridge 1, Bridge 2, Bridge 1, Bridge 2, Refrain, Chorus, Chorus, Interlude, Interlude, Bridge 2, Bridge 2, Bridge 2, Bridge 2, Refrain, Refrain, Ending
 2. Yes And Amen (G), skipped
 3. Fall Like Rain (E), the last song
+   Order: Intro, Verse 1, Chorus, Verse 2, Pre Chorus, Chorus, Chorus, Interlude, Bridge, Bridge, Chorus, Chorus, Bridge, Bridge, Chorus, Chorus, Outro, Ending
 ```
 
-Note: Yes And Amen is song 2 of the plan, so leaving it out is `--skip 2`, on the listing before it runs. Its listing line reads `2. Yes And Amen  G  skipped, from --skip 2`, the plan's `Prayer` after it reads `Prayer: no effect`, and WELCOME HOME's overlap from the plan goes into Fall Like Rain. Yes And Amen's meter warning is gone, so the BPM warning on song 1 is the last line.
+Note: Yes And Amen is song 2 of the plan, so leaving it out is `--skip 2`, on the listing before it runs. Its listing line reads `2. Yes And Amen  G  skipped, from --skip 2`, the plan's `Prayer` after it reads `Prayer: no effect`, and WELCOME HOME's overlap from the plan goes into Fall Like Rain. Yes And Amen's warnings are gone. The warnings shown are the BPM one on song 1, then one for each order entry that songs 1 and 3 have no section for, and the last of those is the last line. Those two songs play in file order, so the skill names the pco-charts skill before it asks.
 
 Pins:
 
 ```
 A plan song Nick leaves out up front adds its `--skip <n>`, by plan step 3, to the listing and the build command alike.
 A song `--skip` leaves out prints as `<n>. <title>  <plan key>  skipped, from --skip <n>`, with no folder and no transition, and the last song is the last one not skipped.
+Under each song's line come the lines a build prints under that song, word for word: an Order line, with its section order in Planning Center, or that it has none and plays in file order, then a Loops, a Skips and a Jumps line, each only when the set would hold any.
+Under each song go its Order, Loops, Skips and Jumps lines as the listing prints them, so Nick sees what each song's order does before the set is built.
+With a Skips line under a song, or a warning that a song plays in file order, name the pco-charts skill too, as plan step 4 does.
 Each `--skip` goes right after `pnpm build-set --plan`, before the transition flags, and a song it leaves out reads `<n>. <title> (<key>), skipped`, so every song keeps its plan number.
 A plan song Nick leaves out ("skip song 3", "leave out the tag", "treat it as if it does not exist") becomes `--skip <n>`, n being its number in the listing, and goes on the listing and the command the same way.
 | "leave out song n", "skip the tag", "treat it as if it does not exist", on the plan path | `--skip <n>`, n being the song's number in the plan listing |
@@ -5047,7 +5056,7 @@ pnpm build-set --plan --list --skip 2
 Plan: the recorded Phase 0 plan, on 2027-01-03
 Set folders: none
 Exit: 0
-Last line: `Warning: song 1, "WELCOME HOME", is planned at 134 BPM, and its folder WELCOME HOME-Elevation Rhythm-F-98.00bpm is at 98 BPM.`
+Last line: `Warning: song 3, "Fall Like Rain", has "Outro" in its Planning Center order, and no section of its song is named so, so it plays in file order with no planned loop, skip or jump.`
 
 Listing:
 
@@ -5439,12 +5448,6 @@ Reason: a step's end condition: it says when the step is done, and no listing, c
 Sentence: Done when Nick answers with a yes or calls the build off.
 Reason: a step's end condition: it says when the step is done, and no listing, command or question depends on it
 
-Sentence: A plan build's summary prints the warnings after its song lines, before the set's path; show them as printed.
-Reason: how a plan build's summary is shown: the traces whose plan build runs end at the run or name only its exit 1, and the recorded plans' builds are run by no trace
-
-Sentence: With a Skips line under a song, which names the sections its Planning Center order leaves out, or a warning that a song plays in file order, name the pco-charts skill, which checks each order against the song's chart PDF and writes one only on Nick's yes; a section Nick chose to leave out stays skipped.
-Reason: a hand-off from a plan build's summary to the pco-charts skill: the recorded plans' builds are run by no trace, so no trace reaches a `Skips:` line or a file-order warning
-
 Sentence: This is the one rule for it, on the Steps and The plan path alike; every other place points here.
 Reason: says where the rule lives; no listing, command or question depends on it
 
@@ -5502,6 +5505,15 @@ Reason: fix advice for a lights problem: what Nick changes in ETCnomad, ProPrese
 Sentence: When it repeats, the status and the path name the request ProPresenter refuses, and nothing in the set or the lights command fixes that.
 Reason: fix advice for a lights problem: what Nick changes in ETCnomad, ProPresenter, the connections config, the show folder or the lights config, and no listing, command or question depends on it
 
+Sentence: With any exit code, the first line on stdout can read `Warning: the Mac picked for the lights cannot be read from <path>, so the lights step uses the first Mac, <name>.`
+Reason: a warning no trace runs into; test/build-set-skill-quotes.test.ts checks the line it quotes
+
+Sentence: Show it first: the lights step used the first Mac of the `hosts` list, which may not be the one the producer picked.
+Reason: what Nick does about a pick that cannot be read, which no trace runs into
+
+Sentence: The producer picks another Mac on the Lights row and then the right one, since a pick of the Mac the row already shows writes nothing and a change of Mac writes the file anew, and the same lights command runs again on Nick's word, with no new yes.
+Reason: what Nick does about a pick that cannot be read, which no trace runs into
+
 Sentence: `the command line in <Eos> does not read LIVE, it reads "<line>". Put Eos in Live, then run the lights step again.`: Eos is in Blind, in Patch or on another display, where the lights mode writes nothing.
 Reason: a fix line for a lights problem, which no trace runs into; test/build-set-skill-quotes.test.ts checks the line it quotes
 
@@ -5514,7 +5526,7 @@ Reason: a fix line for a lights problem, which no trace runs into; test/build-se
 Sentence: Nick labels that cue in the open show, and in the template show file for the weeks after, or corrects `cueList` in the `eos` section of the connections config.
 Reason: fix advice for a lights problem: what Nick changes in ETCnomad, ProPresenter, the connections config, the show folder or the lights config, and no listing, command or question depends on it
 
-Sentence: `the chain of <song cue> runs on into cue <list>/<cue>, ...`: a song cue runs on by a follow or a hang, cue after cue, into another song's cue or into a cue of another song's chain, and a cue is one song's.
+Sentence: `the chain of <song cue> runs on into cue <list>/<cue>, ...`: a song cue runs on by a follow or a hang, cue after cue, into another song's cue, one for a song this set does not have included, or into a cue of another song's chain, and a cue is one song's.
 Reason: a fix line for a lights problem, which no trace runs into; test/build-set-skill-quotes.test.ts checks the line it quotes
 
 Sentence: Nick takes the follow or the hang off the last cue of the song's own chain in the open show, or corrects its link, and does the same in the template show file for the weeks after.

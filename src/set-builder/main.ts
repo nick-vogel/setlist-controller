@@ -8,7 +8,7 @@ import { LIGHTS_PICKS_FILE } from '../server/lights-picks.ts';
 import { SET_MANIFEST_FILE } from '../shared/set-manifest.ts';
 import { DEV_CONNECTIONS_FILE, PRODUCTION_CONNECTIONS_FILE } from '../shared/setup.ts';
 import { valueOf } from './als.ts';
-import { buildSet, setFolder, setName, setProblems, type SongOrder, type SongSummary, type StemMap, type SummaryTransition, type Transition } from './build-set.ts';
+import { buildSet, checkSet, setFolder, setName, type OrderSummary, type SongOrders, type SongSummary, type StemMap, type SummaryTransition, type Transition } from './build-set.ts';
 import { editSet, EDIT_USAGE, LIGHTS_UNRECORDED, type EditAction, type ShiftDirection } from './edit-set.ts';
 import { matchSongs, TEMPLATE_FOLDER } from './library.ts';
 import { EOS_LIMITS, type EosLimits } from './eos.ts';
@@ -19,7 +19,7 @@ import { isKey, KEY_GRAMMAR } from './pads.ts';
 import { pickFolders, planFolders, type FolderPick } from './plan-folders.ts';
 import { existingSetLine, listingHasProblems, planListing } from './plan-list.ts';
 import { connect, readPlan, type Plan, type PlanSong } from './plan-reader.ts';
-import type { OrderWarning } from './plan-order.ts';
+import { orderLines, orderWarnings } from './order-lines.ts';
 import { chartWarnings, headingWarnings, locatorNames, planWarnings, startingMeter } from './plan-warnings.ts';
 import { keptPositions, lastKept, NO_SKIPS, transitionsWithFlags, type FlagTransition, type Skipped, type TransitionSource } from './plan-transitions.ts';
 import { DEFAULT_STEM_MAP_PATH, readRecipe, readStemMapFile, updateRecipe } from './recipe.ts';
@@ -44,7 +44,7 @@ const USAGE = `Usage:
   pnpm build-set --skeleton <song> [<song> ...] [--library <folder>] [--pads <folder>]
   pnpm build-set --plan --skeleton [--service-type <name or id>] [--plan-id <id>] [--skip <n> ...] [--date YYYY-MM-DD] [--library <folder>] [--pads <folder>]
   pnpm build-set --lights [--date YYYY-MM-DD] [--output-root <folder>] [--show-folder <folder>] [--connections-config <path> | --dev] [--playlist <name>]
-  pnpm build-set edit [<set folder>] [--date YYYY-MM-DD] [--output-root <folder>] (--swap <song> <replacement> | --add <song> [--at <pos>] | --drop <song> | --key <song> <new key> [--up | --down])
+  pnpm build-set edit [<set folder>] [--date YYYY-MM-DD] [--output-root <folder>] (--swap <song> <replacement> | --add <song> [--at <pos>] | --drop <song> | --key <song> <new key> [--up | --down] | --cues)
 
 Name the songs in service order. A song is any part of its folder name in the library, in any letter case, that
 names that one folder: "grace" for "This Is Amazing Grace-The Ascension-D-98.00bpm". A song's whole folder name, in
@@ -73,8 +73,9 @@ with @n for the nth section of a name, as in Chorus >>> Bridge@2. The library's 
 song the summary prints Order: and Loops: lines, the order as Planning Center holds it and the loops the build wrote,
 and Skips: and Jumps: lines for the skips and jumps it wrote, and after the songs it warns of an order entry no section
 of the song is named, when the song plays in file order with no planned loop, skip or jump, of an order its locators
-cannot follow, when the song keeps its loops and plays in file order with no skip or jump, and of a loop note that
-names no section the song plays. A song with no order in Planning Center plays in file order.
+cannot follow, when the song keeps its loops and plays in file order with no skip or jump, of a loop note that
+names no section the song plays, and of an order that leaves out the first section of a song with no Count Off, when it
+plays in file order with no skip or jump. A song with no order in Planning Center plays in file order.
 --service-type names the plan's service type by its name or its id, and defaults to Service. --plan-id names the plan
 by its id when the service type has more than one plan on the date. --skip n leaves plan song n out of the set, as a
 song the band plays with no track: it gets no folder, no warning, no chart and no transition, and the song before it
@@ -214,7 +215,9 @@ and --output-root.
 line with its key in the plan, or "no key", its folder or the problem that leaves it none, and the transition after
 it with where it comes from (the default, the plan, or the flag that gives it) or its problem, or, for a song --skip
 leaves out, "skipped, from --skip <n>" in place of its folder and transition, then each item that is
-no song, from the first song on, with what it does to the set, then the warnings. When the set folder for the date
+no song, from the first song on, with what it does to the set, then the warnings. When no song, song change or check
+of the build has a problem, the Order:, Loops:, Skips: and Jumps: lines a build prints under each song print here too,
+and the order warnings with the others. When the set folder for the date
 already exists under the output root, a last line says so: "<folder> already exists. The build stops on it unless
 --replace "<folder>" replaces it.", or with --replace, "<folder> already exists, and --replace replaces it." That line
 never sets exit 1. It exits 1 when a song or a song change has a problem. When none has, it runs the build's own
@@ -393,7 +396,7 @@ async function parseEditArgs(args: string[]): Promise<{ folder: string; action: 
   let directions = 0;
 
   const setAction = (next: EditAction) => {
-    if (action !== undefined) editUsage('Give one edit action per command: --swap, --add, --drop, or --key.');
+    if (action !== undefined) editUsage('Give one edit action per command: --swap, --add, --drop, --key, or --cues.');
     action = next;
   };
 
@@ -422,6 +425,8 @@ async function parseEditArgs(args: string[]): Promise<{ folder: string; action: 
       if (!isKey(key)) editUsage(`--key ${song} ${key}: "${key}" is not a key. ${KEY_GRAMMAR}`);
       setAction({ kind: 'key', song, key });
       i += 2;
+    } else if (token === '--cues') {
+      setAction({ kind: 'cues' });
     } else if (token === '--up' || token === '--down') {
       direction = token === '--up' ? 'up' : 'down';
       directions += 1;
@@ -449,7 +454,7 @@ async function parseEditArgs(args: string[]): Promise<{ folder: string; action: 
     }
   }
 
-  if (action === undefined) editUsage('Give one edit action: --swap <song> <replacement>, --add <song> [--at <pos>], --drop <song>, or --key <song> <new key>.');
+  if (action === undefined) editUsage('Give one edit action: --swap <song> <replacement>, --add <song> [--at <pos>], --drop <song>, --key <song> <new key>, or --cues.');
   if (directions > 1) editUsage('Give --up or --down, not both.');
   if (direction !== undefined) {
     if (action.kind !== 'key') editUsage('--up and --down can only be used with --key.');
@@ -550,11 +555,12 @@ async function list(): Promise<void> {
   }
 }
 
-// What the plan resolves to, listed (planListing) with its warnings, the BPM and meter ones then the chart ones, and
-// nothing written, exit 1 when a song has a folder problem or a song
-// change a transition problem. With neither, the build's own checks (setProblems) run on the songs' folders with the
-// template, stem map, transitions and pads folder the build would use, and each problem they find, or the one line a
-// stem map or template that cannot be read gives, is printed on stderr after the listing, exit 1. The listing looks for
+// What the plan resolves to, listed (planListing) with its warnings, the BPM and meter ones, the order ones, then the
+// chart ones, and nothing written, exit 1 when a song has a folder problem or a song change a transition problem. With
+// neither, the build's own checks (checkSet) run on the songs' folders with the template, stem map, transitions and pads
+// folder the build would use, and each problem they find, or the one line a stem map or template that cannot be read
+// gives, is printed on stderr after the listing, exit 1; with none, the listing holds each song's order lines and the
+// order warnings, as the build would print them. The listing looks for
 // the set folder for the date under the build's output root (outputRoot), and when it exists, its last line says so and
 // whether --replace replaces it. That line never sets exit 1, and it prints with a listing that has problems too. A song
 // name, a flag --plan --list does not take (the first in parseArgs option order), an empty --plan-id, then a date that is
@@ -578,20 +584,31 @@ async function planList(): Promise<void> {
   const folders = picks.map((pick) => (pick?.ok === true ? pick.folder : undefined));
   const meters = await Promise.all(folders.map((folder) => (folder === undefined ? undefined : startingMeter(library, folder))));
   const locators = await Promise.all(folders.map((folder) => (folder === undefined ? undefined : locatorNames(library, folder))));
-  const warnings = [...planWarnings(plan.songs, folders, meters), ...chartWarnings(plan.songs, skipped), ...headingWarnings(plan.songs, locators, skipped)];
-  for (const line of planListing({ date, plan, picks, skipped, transitions, problems, sources, warnings, existingSet: existingSet(date, replace) })) out(line);
-  if (listingHasProblems({ picks, problems })) {
-    code = 1;
-    return;
-  }
+  // The songs the set would hold, and their plan numbers. The checks run before the listing prints, since the lines of
+  // each song's order come from them, and their problems print after it.
+  const numbers = keptPositions(plan.songs.length, skipped);
+  const kept = numbers.map((number) => plan.songs[number - 1]).filter((song) => song !== undefined);
+  const listed = !listingHasProblems({ picks, problems });
+  const checked = listed ? await planChecks(folders.filter((folder) => folder !== undefined), setTransitions(transitions, numbers), numbers, songOrders(kept)) : { problems: [], orders: [] };
+  const warnings = [
+    ...planWarnings(plan.songs, folders, meters),
+    ...orderWarnings(kept, checked.orders, numbers),
+    ...chartWarnings(plan.songs, skipped),
+    ...headingWarnings(plan.songs, locators, skipped),
+  ];
+  const orders = new Map(checked.orders.map((order, index) => [numbers[index] ?? index + 1, order]));
+  for (const line of planListing({ date, plan, picks, skipped, transitions, problems, sources, orders, warnings, existingSet: existingSet(date, replace) })) out(line);
+  if (!listed) code = 1;
+  if (checked.problems.length > 0) fail(checked.problems);
+}
+
+// The build's own checks (checkSet) on the listing's songs, or the one line a stem map or template that cannot be read
+// gives, as a problem.
+async function planChecks(songs: string[], transitions: Partial<Record<number, Transition>>, numbers: number[], orders: SongOrders): Promise<{ problems: string[]; orders: OrderSummary[] }> {
   try {
-    const stemMap = await stemMapFile();
-    const songs = folders.filter((folder) => folder !== undefined);
-    const numbers = keptPositions(plan.songs.length, skipped);
-    const found = await setProblems({ library, template: templatePath(), stemMap, songs, transitions: setTransitions(transitions, numbers), pads: padsPath, numbers });
-    if (found.length > 0) fail(found);
+    return await checkSet({ library, template: templatePath(), stemMap: await stemMapFile(), songs, transitions, pads: padsPath, numbers, orders });
   } catch (error) {
-    fail([error instanceof Error ? error.message : String(error)]);
+    return { problems: [error instanceof Error ? error.message : String(error)], orders: [] };
   }
 }
 
@@ -696,7 +713,7 @@ async function build(): Promise<void> {
   const { songs, transitions, plan } = set;
   const planSongs = plan?.numbers.map((number) => plan.songs[number - 1]).filter((song) => song !== undefined);
   // Each song's arrangement order and item notes, by its position in the set, which give the planned loops the build writes.
-  const orders: Partial<Record<number, SongOrder>> | undefined = planSongs && Object.fromEntries(planSongs.map(({ order, notes }, index) => [index + 1, { order, notes }]));
+  const orders = planSongs && songOrders(planSongs);
   try {
     const stemMap = await stemMapFile();
     // Read before anything is written, so a lights config that is missing or broken is the build's one problem line.
@@ -831,6 +848,11 @@ function flagTransitions(songs: number, skipped: Skipped): Map<number, FlagTrans
     ]),
     ...gaps.map(({ value, position }): [number, FlagTransition] => [position, { flag: `--gap ${value}` }]),
   ]);
+}
+
+// Each plan song's arrangement order and item notes, by its position in the set, for the build and the listing alike.
+function songOrders(planSongs: PlanSong[]): SongOrders {
+  return Object.fromEntries(planSongs.map(({ order, notes }, index) => [index + 1, { order, notes }]));
 }
 
 // The set the plan for `date` gives: its songs, as the library's folder names, so the build matches each by its whole
@@ -1014,38 +1036,18 @@ function stemMapFile(): Promise<StemMap> {
 // build's warnings, and last the set's path, to check before opening the set in Live. A song's number is its plan
 // number on a plan build (numbers), and its position in the set otherwise.
 function summary(date: string, songs: SongSummary[], warnings: string[], setPath: string, numbers?: number[]): string {
-  const lines = songs.flatMap(({ title, startBar, tempo, meter, transition, shift, order, loops, skips, jumps }, index) => [
+  const lines = songs.flatMap((song, index) => [
     [
-      `${numbers?.[index] ?? index + 1}. ${title}`,
-      `bar ${startBar}`,
-      `${tempo} BPM`,
-      meter,
-      ...(transition ? [transitionName(transition)] : []),
-      ...(shift ? [`in ${shift.key} (${shift.semitones > 0 ? 'up' : 'down'} ${Math.abs(shift.semitones)})`] : []),
+      `${numbers?.[index] ?? index + 1}. ${song.title}`,
+      `bar ${song.startBar}`,
+      `${song.tempo} BPM`,
+      song.meter,
+      ...(song.transition ? [transitionName(song.transition)] : []),
+      ...(song.shift ? [`in ${song.shift.key} (${song.shift.semitones > 0 ? 'up' : 'down'} ${Math.abs(song.shift.semitones)})`] : []),
     ].join('  '),
-    ...(order === undefined ? [] : [`   Order: ${order.length === 0 ? 'none in Planning Center, so the song plays in file order' : order.join(', ')}`]),
-    ...(loops === undefined || loops.length === 0 ? [] : [`   Loops: ${loops.join(', ')}`]),
-    ...(skips === undefined || skips.length === 0 ? [] : [`   Skips: ${skips.join(', ')}`]),
-    ...(jumps === undefined || jumps.length === 0 ? [] : [`   Jumps: ${jumps.join(', ')}`]),
+    ...orderLines(song),
   ]);
   return [setName(date), ...lines, ...warnings, setPath].join('\n');
-}
-
-// A plan build's warnings for what each song's arrangement order and notes say that the build cannot follow, in song
-// order, each song by its plan number (numbers), as the summary numbers it. A warning never stops the build.
-function orderWarnings(planSongs: PlanSong[], songs: SongSummary[], numbers: number[]): string[] {
-  return songs.flatMap(({ orderWarnings: warnings = [] }, index) => {
-    const song = `song ${numbers[index] ?? index + 1}, "${planSongs[index]?.title ?? ''}"`;
-    return warnings.map((warning: OrderWarning) => {
-      if (warning.kind === 'unmatched') {
-        return `Warning: ${song}, has "${warning.entry}" in its Planning Center order, and no section of its song is named so, so it plays in file order with no planned loop, skip or jump.`;
-      }
-      if (warning.kind === 'path') {
-        return `Warning: ${song}, has "${warning.entry}" in its Planning Center order where its locators cannot follow it, so it plays in file order with no skip or jump.`;
-      }
-      return `Warning: ${song}, has the note "loop ${warning.name}", and no section it plays is named so, so nothing loops open.`;
-    });
-  });
 }
 
 // The transition as the summary names it: `gap`, `overlap`, or `pad in <key>`.

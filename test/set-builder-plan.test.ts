@@ -18,6 +18,7 @@ import {
   projectFolder,
   readSet,
   readSetXml,
+  removeLocator,
   removeWorkspaces,
   setPath,
   snapshotFolder,
@@ -336,6 +337,7 @@ const novemberSummary = (workspace: Workspace) =>
     '3. Fall Like Rain  bar 162  63 BPM  4/4',
     '   Order: Intro, Verse 1, Chorus, Verse 2, Pre Chorus, Chorus, Chorus, Interlude, Bridge, Bridge, Chorus, Chorus, Bridge, Bridge, Chorus, Chorus, Outro, Ending',
     'Warning: song 3, "Fall Like Rain", has "Pre Chorus" in its Planning Center order, and no section of its song is named so, so it plays in file order with no planned loop, skip or jump.',
+    'Warning: song 3, "Fall Like Rain", has "Outro" in its Planning Center order, and no section of its song is named so, so it plays in file order with no planned loop, skip or jump.',
     setPath(workspace, NOVEMBER_1),
     noTemplateLine(workspace),
     '',
@@ -1042,9 +1044,10 @@ describe('pnpm build-set --plan, the arrangement order', { timeout: 30_000 }, ()
     return planningCenterWith(...replacements);
   }
 
-  async function build(fake: PlanningCenter) {
+  async function build(fake: PlanningCenter, prepare: (workspace: Workspace) => Promise<void> = async () => {}) {
     const workspace = await createWorkspace();
     await copySongAs(workspace, GOODNESS, FALL_LIKE_RAIN);
+    await prepare(workspace);
     const result = await run(['--plan', '--date', NOVEMBER_1, ...paths(workspace)], fake, await tokenFile(workspace));
     expect(result.stderr).toBe('');
     expect(result.code).toBe(0);
@@ -1112,6 +1115,15 @@ describe('pnpm build-set --plan, the arrangement order', { timeout: 30_000 }, ()
     expect(locators.filter((name) => name.startsWith('3 - ') && (name.includes('+SKIP') || name.includes('>>>')))).toEqual([]);
   });
 
+  it('says a song with no Count Off starts on its first section, for an edited order that leaves that section out, and names no entry', async () => {
+    const { stdout, locators } = await build(await fallLikeRainOrder(FULL.slice(1)), (workspace) => removeLocator(workspace, FALL_LIKE_RAIN, 'Count Off'));
+
+    expect(stdout.split('\n').filter((line) => line.startsWith('Warning: song 3'))).toEqual([
+      'Warning: song 3, "Fall Like Rain", has no Count Off, so playback starts on its first section, which its Planning Center order leaves out. It plays in file order with no skip or jump.',
+    ]);
+    expect(locators.filter((name) => name.startsWith('3 - ') && (name.includes('+SKIP') || name.includes('>>>')))).toEqual([]);
+  });
+
   it('writes the section a "loop <name>" note names as an open loop', async () => {
     const order = ['Intro', 'Verse 1', 'Chorus', 'Verse 2', 'Chorus', 'Bridge', 'Bridge', 'Interlude', 'Chorus', 'Vamp'];
     const { locators, song3 } = await build(await fallLikeRainOrder(order, 'loop Vamp'));
@@ -1125,6 +1137,68 @@ describe('pnpm build-set --plan, the arrangement order', { timeout: 30_000 }, ()
 
     expect(stdout).toContain('Warning: song 3, "Fall Like Rain", has the note "loop Vamp", and no section it plays is named so, so nothing loops open.');
     expect(locators.filter((name) => name.startsWith('3 - ') && name.includes('+LOOP'))).toEqual([]);
+  });
+
+  // An order that loops the first Chorus, passes over Verse 2 and the second Chorus, and steps back to the second Bridge
+  // from the third Chorus, and with the note "loop Vamp" the flags it gives.
+  const PLANNED = ['Intro', 'Verse 1', 'Chorus', 'Chorus', 'Bridge', 'Bridge', 'Interlude', 'Chorus', 'Bridge', 'Interlude', 'Chorus', 'Vamp', 'Chorus', 'Tag', 'Ending'];
+  const PLANNED_FLAGS = ['Chorus +LOOP:2', 'Verse 2 +SKIP', 'Chorus +SKIP', 'Chorus >>> Bridge@2', 'Vamp +LOOP'];
+  const IN_F = FALL_LIKE_RAIN.replace('-E-', '-F-');
+
+  // The November 1 set with that order on Fall Like Rain, whose library also holds the song in F, then `edits` on it, each
+  // checked to succeed: the last edit's summary, and the set's locator names after it.
+  async function buildThenEdit(edits: string[][], prepare: (workspace: Workspace) => Promise<void> = async () => {}) {
+    const workspace = await createWorkspace();
+    await copySongAs(workspace, GOODNESS, FALL_LIKE_RAIN);
+    await copySongAs(workspace, GOODNESS, IN_F);
+    await prepare(workspace);
+    const fake = await fallLikeRainOrder(PLANNED, 'loop Vamp');
+    const token = await tokenFile(workspace);
+    const names = async () => locatorList(await readSet(setPath(workspace, NOVEMBER_1))).map(({ name }) => name);
+    let result = await run(['--plan', '--date', NOVEMBER_1, ...paths(workspace)], fake, token);
+    const built = { stdout: result.stdout, names: await names() };
+    for (const flags of edits) {
+      expect([result.stderr, result.code]).toEqual(['', 0]);
+      result = await run(['edit', projectFolder(workspace, NOVEMBER_1), ...flags], fake, token);
+    }
+    expect([result.stderr, result.code]).toEqual(['', 0]);
+    return { built, stdout: result.stdout, names: await names() };
+  }
+
+  const flagged = (names: string[]) => names.filter((name) => /\+|>>>/.test(name));
+
+  it("an edit that rebuilds a song from the library's own folder in the new key writes its planned loops, skips and jumps as the build did, and prints them", async () => {
+    const { built, stdout, names } = await buildThenEdit([['--key', '3', 'F']]);
+
+    expect(flagged(built.names).filter((name) => name.startsWith('3 - '))).toEqual(PLANNED_FLAGS.map((name) => `3 - ${name}`));
+    expect(stdout).toContain(`Song 3 is now ${IN_F}`);
+    expect(names).toEqual(built.names);
+    // Only the rebuilt song's lines: the others keep what Live holds, which the order no longer says.
+    expect(stdout.split('\n').filter((line) => line.startsWith('   '))).toEqual([
+      `   Order: ${PLANNED.join(', ')}`,
+      '   Loops: Chorus@1 +LOOP:2, Vamp +LOOP',
+      '   Skips: Verse 2, Chorus@2',
+      '   Jumps: Chorus@3 >>> Bridge@2',
+    ]);
+  });
+
+  it('a song keeps its planned loops, skips and jumps when an earlier edit moved it and shifted its key', async () => {
+    const { names } = await buildThenEdit([
+      ['--drop', '1'],
+      ['--key', '2', 'G'],
+      ['--key', '2', 'F'],
+    ]);
+
+    expect(flagged(names).filter((name) => name.startsWith('2 - '))).toEqual(PLANNED_FLAGS.map((name) => `2 - ${name}`));
+  });
+
+  it("warns of an order the library's own folder in the new key cannot follow, as a build does", async () => {
+    const { stdout, names } = await buildThenEdit([['--key', '3', 'F']], (workspace) => removeLocator(workspace, IN_F, 'Tag'));
+
+    expect(stdout.split('\n')).toContain(
+      'Warning: song 3, "Fall Like Rain", has "Tag" in its Planning Center order, and no section of its song is named so, so it plays in file order with no planned loop, skip or jump.',
+    );
+    expect(flagged(names).filter((name) => /^3 - .*(\+SKIP|>>>|\+LOOP:)/.test(name))).toEqual([]);
   });
 
   it('says a song with no order in Planning Center plays in file order', async () => {
@@ -1346,7 +1420,10 @@ describe('pnpm build-set --plan --skip', { timeout: 30_000 }, () => {
     expect(result.stdout.split('\n').filter((line) => line.startsWith('Warning: '))).toEqual([
       'Warning: song 2, "Yes And Amen", is planned in 4/4, and its song starts in 6/8.',
       'Warning: song 2, "Yes And Amen", has "Vamp" in its Planning Center order, and no section of its song is named so, so it plays in file order with no planned loop, skip or jump.',
+      'Warning: song 2, "Yes And Amen", has "Tag" in its Planning Center order, and no section of its song is named so, so it plays in file order with no planned loop, skip or jump.',
+      'Warning: song 2, "Yes And Amen", has "Instrumental" in its Planning Center order, and no section of its song is named so, so it plays in file order with no planned loop, skip or jump.',
       'Warning: song 3, "Fall Like Rain", has "Pre Chorus" in its Planning Center order, and no section of its song is named so, so it plays in file order with no planned loop, skip or jump.',
+      'Warning: song 3, "Fall Like Rain", has "Outro" in its Planning Center order, and no section of its song is named so, so it plays in file order with no planned loop, skip or jump.',
     ]);
   });
 

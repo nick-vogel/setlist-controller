@@ -5,6 +5,7 @@ import { PLANNING_CENTER_FIXTURES_2026_10_22, readFixtures, requestKey, startPla
 import {
   addPad,
   addPadTrack,
+  addFallLikeRain,
   copySongAs,
   createWorkspace,
   FIXTURE_TEMPLATE,
@@ -40,6 +41,7 @@ const FALL_LIKE_RAIN = 'Fall Like Rain-Passion-E-70.00bpm';
 // WELCOME HOME from This Is Amazing Grace, which starts at 98 BPM in 4/4, and Yes And Amen from Great Are You Lord,
 // which starts in 6/8.
 const PHASE_0 = '2027-01-03';
+const NOVEMBER_1_ITEMS = '/service_types/997539/plans/90897397/items?include=song,key,arrangement&per_page=100';
 const PHASE_0_ITEMS = '/service_types/997539/plans/92852532/items?include=song,key,arrangement&per_page=100';
 const PHASE_0_NOTES = '/service_types/997539/plans/92852532/items?include=item_notes&per_page=100';
 const WELCOME_HOME = 'WELCOME HOME-Elevation Rhythm-F-98.00bpm';
@@ -142,12 +144,14 @@ async function phase0Workspace(): Promise<Workspace> {
   return workspace;
 }
 
-// The arrangement order warnings a Phase 0 build gives: each recorded order names a section the fixture song its folder
-// is made from has none of.
+// The arrangement order warnings a Phase 0 build gives: each recorded order names sections the fixture song its folder
+// is made from has none of, each in a line of its own.
+const notASection = (song: string, names: string[]) =>
+  names.map((name) => `Warning: ${song}, has "${name}" in its Planning Center order, and no section of its song is named so, so it plays in file order with no planned loop, skip or jump.`);
 const ORDER_WARNINGS = [
-  'Warning: song 1, "WELCOME HOME", has "Pre Chorus" in its Planning Center order, and no section of its song is named so, so it plays in file order with no planned loop, skip or jump.',
-  'Warning: song 2, "Yes And Amen", has "Vamp" in its Planning Center order, and no section of its song is named so, so it plays in file order with no planned loop, skip or jump.',
-  'Warning: song 3, "Fall Like Rain", has "Pre Chorus" in its Planning Center order, and no section of its song is named so, so it plays in file order with no planned loop, skip or jump.',
+  ...notASection('song 1, "WELCOME HOME"', ['Pre Chorus', 'Verse 3', 'Interlude', 'Bridge 1', 'Bridge 2', 'Refrain']),
+  ...notASection('song 2, "Yes And Amen"', ['Vamp', 'Tag', 'Instrumental']),
+  ...notASection('song 3, "Fall Like Rain"', ['Pre Chorus', 'Outro']),
 ];
 
 // A build's summary lines less its Order lines and its order warnings, which every Phase 0 build prints.
@@ -228,21 +232,39 @@ async function expectReadOnly(workspace: Workspace, fake: PlanningCenter) {
 // The Phase 0 listing's lines after its songs: the non-song items after Fall Like Rain.
 const PHASE_0_ITEMS_AFTER = ['FaceTime: no effect', 'MC: no effect', 'Scripture Reading: no effect', 'Message: no effect', 'Prayer: no effect', 'Dismissal: no effect'];
 
-// The whole Phase 0 listing, as it prints with no problem, from the plan alone.
+// The recorded order of each song of the Phase 0 plan, as the listing prints it under the song.
+const WELCOME_HOME_ORDER =
+  '   Order: Intro, Verse 1, Verse 2, Pre Chorus, Chorus, Chorus, Verse 3, Pre Chorus, Chorus, Chorus, Interlude, Bridge 1, Bridge 2, Bridge 1, Bridge 2, Refrain, Chorus, Chorus, Interlude, Interlude, Bridge 2, Bridge 2, Bridge 2, Bridge 2, Refrain, Refrain, Ending';
+const YES_AND_AMEN_ORDER =
+  '   Order: Intro, Verse 1, Vamp, Chorus, Tag, Interlude, Verse 2, Vamp, Chorus, Tag, Chorus, Tag, Instrumental, Vamp, Bridge, Bridge, Chorus, Chorus, Tag, Tag, Ending';
+const FALL_LIKE_RAIN_ORDER =
+  '   Order: Intro, Verse 1, Chorus, Verse 2, Pre Chorus, Chorus, Chorus, Interlude, Bridge, Bridge, Chorus, Chorus, Bridge, Bridge, Chorus, Chorus, Outro, Ending';
+
+// The whole Phase 0 listing, as it prints with no problem.
 const PHASE_0_LISTING = [
   '2027-01-03 Sunday',
   `1. WELCOME HOME  F  ${WELCOME_HOME}  overlap, from the plan`,
+  WELCOME_HOME_ORDER,
   `2. Yes And Amen  G  ${YES_AND_AMEN}  pad in E, from the plan`,
+  YES_AND_AMEN_ORDER,
   'Prayer: a pad after song 2',
   `3. Fall Like Rain  E  ${FALL_LIKE_RAIN}`,
+  FALL_LIKE_RAIN_ORDER,
   ...PHASE_0_ITEMS_AFTER,
   ...PHASE_0_WARNINGS,
+  ...ORDER_WARNINGS,
   '',
 ].join('\n');
 
+// The same listing when the build's checks find a problem, printed from the plan alone: the order lines and warnings are
+// what a build says, and there is no build.
+const PHASE_0_STOPPED = PHASE_0_LISTING.split('\n')
+  .filter((line) => !line.startsWith('   ') && !ORDER_WARNINGS.includes(line))
+  .join('\n');
+
 // The whole Phase 0 listing, then `line`, the one about the set folder for the date, last.
-function withExistingSet(line: string): string {
-  return `${PHASE_0_LISTING}${line}\n`;
+function withExistingSet(line: string, listing = PHASE_0_LISTING): string {
+  return `${listing}${line}\n`;
 }
 
 // A Phase 0 workspace whose listing prints in full, then `problem` on stderr, exit 1, writing nothing, and whose build
@@ -253,7 +275,7 @@ async function expectListingAndBuildStop(workspace: Workspace, problem: string) 
 
   const listed = await run(['--plan', '--list', '--date', PHASE_0, ...listPaths(workspace)], fake, token);
 
-  expect(listed.stdout).toBe(PHASE_0_LISTING);
+  expect(listed.stdout).toBe(PHASE_0_STOPPED);
   expect(listed.stderr).toBe(`${problem}\n`);
   expect(listed.code).toBe(1);
   await expectReadOnly(workspace, fake);
@@ -266,7 +288,7 @@ async function expectListingAndBuildStop(workspace: Workspace, problem: string) 
 }
 
 describe('pnpm build-set --plan --list', { timeout: 30_000 }, () => {
-  it('lists the Phase 0 plan: each song with its key, its folder and the transition after it with its source, each non-song item from the first song on with what it means, then the warnings, exit 0, and writes nothing', async () => {
+  it('lists the Phase 0 plan: each song with its key, its folder and the transition after it with its source, the order lines a build prints under it, each non-song item from the first song on with what it means, then the warnings, exit 0, and writes nothing', async () => {
     const workspace = await phase0Workspace();
     const fake = await planningCenter();
 
@@ -274,18 +296,7 @@ describe('pnpm build-set --plan --list', { timeout: 30_000 }, () => {
 
     expect(result.stderr).toBe('');
     expect(result.code).toBe(0);
-    expect(result.stdout).toBe(
-      [
-        '2027-01-03 Sunday',
-        `1. WELCOME HOME  F  ${WELCOME_HOME}  overlap, from the plan`,
-        `2. Yes And Amen  G  ${YES_AND_AMEN}  pad in E, from the plan`,
-        'Prayer: a pad after song 2',
-        `3. Fall Like Rain  E  ${FALL_LIKE_RAIN}`,
-        ...PHASE_0_ITEMS_AFTER,
-        ...PHASE_0_WARNINGS,
-        '',
-      ].join('\n'),
-    );
+    expect(result.stdout).toBe(PHASE_0_LISTING);
     await expectReadOnly(workspace, fake);
   });
 
@@ -297,7 +308,7 @@ describe('pnpm build-set --plan --list', { timeout: 30_000 }, () => {
 
     expect(result.stderr).toBe('');
     expect(result.code).toBe(0);
-    expect(result.stdout.split('\n').slice(1, 5)).toEqual([
+    expect(withoutOrder(result.stdout).slice(1, 5)).toEqual([
       `1. WELCOME HOME  F  ${WELCOME_HOME}  overlap, from the plan`,
       `2. Yes And Amen  G  ${YES_AND_AMEN}  gap, from --gap 2`,
       'Prayer: a pad after song 2, which --gap 2 replaces',
@@ -319,7 +330,7 @@ describe('pnpm build-set --plan --list', { timeout: 30_000 }, () => {
 
   it('lists the November 1 plan with the default gap after each song but the last, and no warning', async () => {
     const workspace = await createWorkspace();
-    await copySongAs(workspace, GOODNESS, FALL_LIKE_RAIN);
+    await addFallLikeRain(workspace, FALL_LIKE_RAIN);
     const fake = await planningCenter();
 
     const result = await run(['--plan', '--list', '--date', NOVEMBER_1, ...listPaths(workspace)], fake, await tokenFile(workspace));
@@ -446,7 +457,7 @@ describe('pnpm build-set --plan --list', { timeout: 30_000 }, () => {
 
     const result = await run(['--plan', '--list', '--date', PHASE_0, ...listPaths(workspace), '--template', template], fake, await tokenFile(workspace));
 
-    expect(result.stdout).toBe(PHASE_0_LISTING);
+    expect(result.stdout).toBe(PHASE_0_STOPPED);
     expect(result.stderr).toBe('The template has no single track named "PAD", which a pad plays on. Add an audio track named PAD outside every group.\n');
     expect(result.code).toBe(1);
     await expectReadOnly(workspace, fake);
@@ -614,7 +625,7 @@ describe('pnpm build-set --plan --list', { timeout: 30_000 }, () => {
 
     const result = await run(['--plan', '--list', '--date', PHASE_0, ...listPaths(workspace)], fake, await tokenFile(workspace));
 
-    expect(result.stdout).toBe(withExistingSet(`${folder} already exists. The build stops on it unless --replace "${folder}" replaces it.`));
+    expect(result.stdout).toBe(withExistingSet(`${folder} already exists. The build stops on it unless --replace "${folder}" replaces it.`, PHASE_0_STOPPED));
     expect(result.stderr).toBe(`${FALL_LIKE_RAIN}: MultiTracks/AG 3.wav is missing from the song folder.\n`);
     expect(result.code).toBe(1);
   });
@@ -680,6 +691,81 @@ describe('pnpm build-set --plan --list', { timeout: 30_000 }, () => {
     expect(result.stdout).toBe('');
     expect(result.stderr.trim().split('\n')).toHaveLength(1);
     expect(result.stderr).toContain(missing);
+  });
+});
+
+// What each song's arrangement order gives, printed before a build as the build prints it after (setlist-controller#152,
+// setlist-controller#184). The November 1 plan in a workspace whose Fall Like Rain has the sections its order names.
+describe('pnpm build-set --plan --list, each song\'s order, loops, skips and jumps', { timeout: 30_000 }, () => {
+  const FALL_LIKE_RAIN_ARRANGEMENT = '36302201';
+  const GRACE_ARRANGEMENT = '27680774';
+
+  // The lines a listing or a summary prints under its songs, each after its song's number, and the order warnings.
+  function orderPart(stdout: string): string[] {
+    let song = '';
+    return stdout.split('\n').flatMap((line) => {
+      song = /^\d+\. /.exec(line)?.[0] ?? song;
+      if (line.startsWith('   ')) return [`${song}${line.trim()}`];
+      return /^Warning: .*(Planning Center order|the note "loop )/.test(line) ? [line] : [];
+    });
+  }
+
+  // The listing's order part and the build's, with those flags, for the plan with those sequences.
+  async function listedAndBuilt(sequences: Record<string, string[]>, flags: string[] = []) {
+    const workspace = await createWorkspace();
+    await addFallLikeRain(workspace, FALL_LIKE_RAIN);
+    const items = await recorded(NOVEMBER_1_ITEMS);
+    for (const [arrangement, sequence] of Object.entries(sequences)) record(items.included, 'Arrangement', arrangement).attributes.sequence = sequence;
+    const fake = await planningCenterWith({ path: NOVEMBER_1_ITEMS, body: items });
+    const token = await tokenFile(workspace);
+    const listed = await run(['--plan', '--list', '--date', NOVEMBER_1, ...flags, ...listPaths(workspace), '--template', workspace.template], fake, token);
+    await expectReadOnly(workspace, fake);
+    const built = await run(['--plan', '--date', NOVEMBER_1, ...flags, ...paths(workspace)], fake, token);
+    expect([listed.stderr, listed.code, built.stderr, built.code]).toEqual(['', 0, '', 0]);
+    return { listed: orderPart(listed.stdout), built: orderPart(built.stdout) };
+  }
+
+  it('prints the recorded plan\'s orders, loops and skips under each song, word for word as the build does', async () => {
+    const { listed, built } = await listedAndBuilt({});
+
+    expect(listed).toEqual([
+      '1. Order: Intro, Verse 1, Chorus, Intro, Verse 2, Chorus, Bridge, Bridge, Chorus, Outro, Ending',
+      '2. Order: Intro, Verse 1, Chorus, Interlude, Verse 2, Chorus, Chorus, Breakdown, Bridge, Bridge, Bridge, Chorus, Chorus, Outro, Ending',
+      '2. Loops: Chorus@2 +LOOP:2, Bridge@2 +LOOP:2, Chorus@3 +LOOP:2',
+      '2. Skips: Pre Chorus@1, Pre Chorus@2, Outro@2',
+      `3. ${FALL_LIKE_RAIN_ORDER.trim()}`,
+      '3. Loops: Chorus@2 +LOOP:2, Bridge@1 +LOOP:2, Chorus@3 +LOOP:2, Bridge@2 +LOOP:2, Chorus@4 +LOOP:2',
+    ]);
+    expect(built).toEqual(listed);
+  });
+
+  it('prints a planned jump, a song with no order, and each order warning as the build does', async () => {
+    const back = ['Intro', 'Verse 1', 'Chorus', 'Intro', 'Verse 2', 'Chorus', 'Bridge', 'Bridge', 'Chorus', 'Bridge', 'Chorus', 'Outro', 'Ending'];
+    const jump = await listedAndBuilt({ [GRACE_ARRANGEMENT]: back, [FALL_LIKE_RAIN_ARRANGEMENT]: [] });
+
+    expect(jump.listed).toContain('1. Jumps: Chorus@3 >>> Bridge@2');
+    expect(jump.listed.at(-1)).toBe('3. Order: none in Planning Center, so the song plays in file order');
+    expect(jump.built).toEqual(jump.listed);
+
+    const wrong = await listedAndBuilt({ [GRACE_ARRANGEMENT]: back.slice(0, 10), [FALL_LIKE_RAIN_ARRANGEMENT]: ['Intro', 'Refrain', 'Chorus', 'Tag 2'] });
+
+    expect(wrong.listed.filter((line) => line.startsWith('Warning: '))).toEqual([
+      'Warning: song 1, "This Is Amazing Grace", has "Bridge" in its Planning Center order where its locators cannot follow it, so it plays in file order with no skip or jump.',
+      ...notASection('song 3, "Fall Like Rain"', ['Refrain', 'Tag 2']),
+    ]);
+    expect(wrong.built).toEqual(wrong.listed);
+  });
+
+  it('leaves out of the lines what an overlap drops, and numbers the songs as the plan does past a skipped one, as the build does', async () => {
+    const { listed, built } = await listedAndBuilt({ [GRACE_ARRANGEMENT]: ['Intro', 'Verse 1', 'Chorus', 'Intro', 'Verse 2', 'Chorus', 'Bridge', 'Bridge', 'Chorus', 'Outro'] }, ['--skip', '2', '--overlap', '1']);
+
+    // The order leaves out the Ending, which the overlap drops too, so it is no skip of the set.
+    expect(listed).toEqual([
+      '1. Order: Intro, Verse 1, Chorus, Intro, Verse 2, Chorus, Bridge, Bridge, Chorus, Outro',
+      `3. ${FALL_LIKE_RAIN_ORDER.trim()}`,
+      '3. Loops: Chorus@2 +LOOP:2, Bridge@1 +LOOP:2, Chorus@3 +LOOP:2, Bridge@2 +LOOP:2, Chorus@4 +LOOP:2',
+    ]);
+    expect(built).toEqual(listed);
   });
 });
 
@@ -766,11 +852,14 @@ describe('pnpm build-set --plan --list --skip', { timeout: 30_000 }, () => {
       [
         '2027-01-03 Sunday',
         `1. WELCOME HOME  F  ${WELCOME_HOME}  overlap, from the plan`,
+        WELCOME_HOME_ORDER,
         '2. Yes And Amen  G  skipped, from --skip 2',
         'Prayer: no effect',
         `3. Fall Like Rain  E  ${FALL_LIKE_RAIN}`,
+        FALL_LIKE_RAIN_ORDER,
         ...PHASE_0_ITEMS_AFTER,
         PHASE_0_WARNINGS[0],
+        ...ORDER_WARNINGS.filter((line) => !line.includes('"Yes And Amen"')),
         '',
       ].join('\n'),
     );
@@ -817,6 +906,6 @@ describe('pnpm build-set --plan --list --skip', { timeout: 30_000 }, () => {
 
     expect(skipped.stderr).toBe('');
     expect(skipped.code).toBe(0);
-    expect(skipped.stdout.split('\n')[2]).toBe('2. Yes And Amen  G  skipped, from --skip 2');
+    expect(withoutOrder(skipped.stdout)[2]).toBe('2. Yes And Amen  G  skipped, from --skip 2');
   });
 });

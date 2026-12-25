@@ -3,7 +3,7 @@ import { join, sep } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import { missingPins, parseExempt, parseTraces, sentenceCoverage, skillSentences, standIn, words, type Listing, type Trace } from './build-set-traces.ts';
 import { readFixtures, requestKey, startPlanningCenter, type Fixture, type PlanningCenter } from './planning-center-fake.ts';
-import { addPad, addPadTrack, copySongAs, createWorkspace, GOODNESS, GRACE, GREAT_ARE, libraryFile, REPO_ROOT, removeWorkspaces, type Workspace } from './set-builder-harness.ts';
+import { addFallLikeRain, addPad, addPadTrack, copySongAs, createWorkspace, GOODNESS, GRACE, GREAT_ARE, libraryFile, REPO_ROOT, removeWorkspaces, type Workspace } from './set-builder-harness.ts';
 import { runScript, type ScriptResult } from './package-script.ts';
 
 // The build-set skill's hand traces, kept in .claude/skills/build-set/traces.md. Each pins the sentences of SKILL.md it
@@ -323,7 +323,7 @@ const PHASE_0_FALL_LIKE_RAIN = 'Fall Like Rain-Passion-E-70.00bpm';
 
 // The worked examples' library as its own step, so a library that adds to it starts from it.
 async function workedExamples(workspace: Workspace): Promise<void> {
-  await copySongAs(workspace, GOODNESS, FALL_LIKE_RAIN);
+  await addFallLikeRain(workspace, FALL_LIKE_RAIN);
   await mkdir(join(workspace.library, BUILD_MY_LIFE));
   await mkdir(join(workspace.library, THERE_IS_FREEDOM));
 }

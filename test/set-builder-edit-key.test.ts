@@ -407,7 +407,7 @@ describe('build-set edit --key', { timeout: 30_000 }, () => {
       [['--key', 'goodness'], '--key requires two arguments: --key <song> <new key>.'],
       [['--key', 'goodness', 'B', '--up', '--down'], 'Give --up or --down, not both.'],
       [['--drop', 'goodness', '--up'], '--up and --down can only be used with --key.'],
-      [['--key', 'goodness', 'B', '--drop', '1'], 'Give one edit action per command: --swap, --add, --drop, or --key.'],
+      [['--key', 'goodness', 'B', '--drop', '1'], 'Give one edit action per command: --swap, --add, --drop, --key, or --cues.'],
     ];
     for (const [args, problem] of usage) {
       const refused = await run(['edit', folder, ...args]);
