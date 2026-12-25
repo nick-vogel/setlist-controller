@@ -59,8 +59,9 @@ export function TimelineView({
   if (editMode && !editAvailable) setEditMode(false);
   const editing = editMode && editAvailable;
   // Live still stopped with a start on its way to it, or a count-in held: the server ignores a seek then, so
-  // the strip peeks and previews nothing, and a tap on a section does nothing (setlist-controller#80).
-  const startWaits = !playing && (starting || countIn);
+  // the strip previews nothing and goes back to the playhead once let go, and a tap on a section or a song
+  // tab does nothing (setlist-controller#80).
+  const startWaits = liveReady && !playing && !editing && (starting || countIn);
   const seeking = liveReady && !playing && !startWaits && !editing;
   const guardedSong = activeSong(countIn, jump, now);
   const playheadSong = set.songs.find((song) => song.number === now?.song);
@@ -98,13 +99,6 @@ export function TimelineView({
   const [prevPlaying, setPrevPlaying] = useState(playing);
   if (prevPlaying !== playing) {
     setPrevPlaying(playing);
-    setFollowing(true);
-  }
-  // And whenever such a wait begins or ends: a start Live never makes leaves it stopped, where the strip
-  // sits on the playhead.
-  const [prevStartWaits, setPrevStartWaits] = useState(startWaits);
-  if (prevStartWaits !== startWaits) {
-    setPrevStartWaits(startWaits);
     setFollowing(true);
   }
 
@@ -179,12 +173,12 @@ export function TimelineView({
   useLayoutEffect(() => {
     if (!following || position === null || dragging || settleTimerRef.current !== null) return;
     scrollToX(layout.beatToX(position));
-  }, [following, position, layout, viewportWidth, dragging, startWaits, scrollToX]);
+  }, [following, position, layout, viewportWidth, dragging, scrollToX]);
 
   // The values the pointer and scroll handlers read when they fire, which may be after a render.
-  const latest = useRef({ seeking, set, songMeters, layout, send });
+  const latest = useRef({ seeking, startWaits, position, set, songMeters, layout, send });
   useLayoutEffect(() => {
-    latest.current = { seeking, set, songMeters, layout, send };
+    latest.current = { seeking, startWaits, position, set, songMeters, layout, send };
   });
 
   // The bar line nearest the beat under the pinned playhead: the strip's scroll offset is that beat's
@@ -218,7 +212,15 @@ export function TimelineView({
     if (line) seekTo(line);
   }, [lineUnderPlayhead, seekTo]);
 
-  // A stopped scroll with no mouse drag behind it seeks once it settles: SCROLL_SETTLE_MS with no
+  // A stopped scroll that has settled seeks to the bar under the playhead, or, while a start waits, goes back
+  // to the playhead.
+  const settled = useCallback(() => {
+    const { seeking: seeks, startWaits: waits, position: at, layout: shown } = latest.current;
+    if (seeks) seekUnderPlayhead();
+    else if (waits && at !== null) scrollToX(shown.beatToX(at));
+  }, [scrollToX, seekUnderPlayhead]);
+
+  // A stopped scroll with no mouse drag behind it settles (settled) after SCROLL_SETTLE_MS with no
   // scroll event and no finger down, or scrollend where the browser has it.
   const scheduleSettle = useCallback(() => {
     if (settleTimerRef.current !== null) clearTimeout(settleTimerRef.current);
@@ -228,9 +230,9 @@ export function TimelineView({
         return;
       }
       settleTimerRef.current = null;
-      if (latest.current.seeking) seekUnderPlayhead();
+      settled();
     }, SCROLL_SETTLE_MS);
-  }, [seekUnderPlayhead]);
+  }, [settled]);
 
   useEffect(() => {
     const scroll = scrollRef.current;
@@ -239,11 +241,11 @@ export function TimelineView({
       if (settleTimerRef.current === null || dragRef.current.active) return;
       clearTimeout(settleTimerRef.current);
       settleTimerRef.current = null;
-      if (latest.current.seeking) seekUnderPlayhead();
+      settled();
     };
     scroll.addEventListener('scrollend', onScrollEnd);
     return () => scroll.removeEventListener('scrollend', onScrollEnd);
-  }, [seekUnderPlayhead]);
+  }, [settled]);
 
   const resumeFollow = useCallback(() => {
     clearAutoReturn();
@@ -325,7 +327,7 @@ export function TimelineView({
     if (!drag.moved) {
       drag.moved = true;
       setDragging(true);
-      if (!latest.current.seeking) {
+      if (!latest.current.seeking && !latest.current.startWaits) {
         updateFollowing(false);
         clearAutoReturn();
       }
@@ -358,8 +360,9 @@ export function TimelineView({
     expectedScrollLeftRef.current = null;
     // Stopped, the readout previews the bar under the playhead, and a scroll with no mouse drag
     // behind it, as a touch scroll is, seeks once it settles.
-    if (seeking) {
-      setPreview(lineUnderPlayhead());
+    // While a start waits it does neither, and goes back to the playhead.
+    if (seeking || startWaits) {
+      if (seeking) setPreview(lineUnderPlayhead());
       const drag = dragRef.current;
       if (!drag.active || drag.pointerType !== 'mouse') scheduleSettle();
       return;
@@ -438,7 +441,7 @@ export function TimelineView({
                   updateFollowing(false);
                   scrollToX(layout.beatToX(song.startBeat));
                 } else if (seeking) seekTo({ beat: song.startBeat, address: { song: song.number, section: 0 }, bar: 1 });
-                else peekSong(song.startBeat);
+                else if (!startWaits) peekSong(song.startBeat);
               }}
             >
               {!isUntitled && <span className="timeline-song-tab-number">{song.number}</span>}

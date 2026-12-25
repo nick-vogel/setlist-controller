@@ -194,8 +194,27 @@ for (const [name, command, waits, after] of [
     expect(await readout.textContent()).toBe(live);
     expect(await verse.getAttribute('aria-pressed')).toBe(waiting);
 
-    // Once the wait is over, the strip sits on the playhead again: where Live stayed after a lost start, and
-    // on the count's first bar once the count-in plays.
+    // A swipe, a scroll with no drag behind it, never lets the strip go either: it settles back on Live's
+    // playhead, beat 8, with no Follow button, so nothing leaves it behind once Live plays.
+    const farthest = await page.locator('.timeline-scroll').evaluate(
+      (el, left) =>
+        new Promise<number>((resolve) => {
+          let far = 0;
+          el.addEventListener('scroll', () => {
+            if (el.scrollLeft < far) resolve(far);
+            far = Math.max(far, el.scrollLeft);
+          });
+          el.scrollTo({ left, behavior: 'smooth' });
+        }),
+      5 * BAR_PX,
+    );
+    expect(farthest).toBeCloseTo(5 * BAR_PX, 0);
+    await expect.poll(() => scrollLeft(page)).toBeCloseTo(2 * BAR_PX, 0);
+    await expect(page.getByRole('button', { name: 'Follow' })).toHaveCount(0);
+    expect(await readout.textContent()).toBe(live);
+
+    // Once the wait is over, the strip sits where Live stayed after a lost start, and on the count's first
+    // bar once the count-in plays.
     await rig.advanceConnected(LOOP_REPORT_MS);
     await expect.poll(() => scrollLeft(page)).toBeCloseTo((after / 4) * BAR_PX, 0);
   });
