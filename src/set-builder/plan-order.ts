@@ -66,9 +66,10 @@ export function loopNote(note: string): string | undefined {
 
 // What a song's order and notes say that the build cannot follow: an order entry no section of the song is named, so
 // the song plays in file order with no counted loop, skip or jump; a loop note whose name flags no section the song
-// plays; or the first entry of an order the skip and jump flags cannot play, so the song plays in file order with its
-// loops and no skip or jump.
-export type OrderWarning = { kind: 'unmatched'; entry: string } | { kind: 'note'; name: string } | { kind: 'path'; entry: string };
+// plays; the first entry of an order the skip and jump flags cannot play, so the song plays in file order with its
+// loops and no skip or jump; or an order that leaves out the first section of a song with no Count Off, where playback
+// starts, so the song plays the same way.
+export type OrderWarning = { kind: 'unmatched'; entry: string } | { kind: 'note'; name: string } | { kind: 'path'; entry: string } | { kind: 'noCountOff' };
 
 // The flags a section of a song carries, its planned jump's target by index into the sections.
 export type PlannedFlags = { loop?: PlannedLoop; skip?: true; jump?: number };
@@ -80,8 +81,8 @@ export type PlannedFlags = { loop?: PlannedLoop; skip?: true; jump?: number };
 // set drops (`dropped`, as an overlap drops its song's Ending and every section after it), where the song hands off: an
 // order that comes back from a dropped section to a held one cannot be played. They are written only when a skip of the
 // first section has a Count Off to jump from (`countOff`): with none, playback starts on the first section and plays it
-// whole. Otherwise the song gets its loops alone and a warning that names the first entry the flags cannot play. An
-// empty order, or one with an unmatched name, flags no skip or jump.
+// whole, and the warning says so. Otherwise the song gets its loops alone and a warning that names the first entry the
+// flags cannot play. An empty order, or one with an unmatched name, flags no skip or jump.
 export function plannedFlags({
   sections,
   order,
@@ -114,9 +115,9 @@ export function plannedFlags({
   const steps = tail === -1 ? walk.steps : walk.steps.slice(0, tail);
   const handOff = tail === -1 ? steps.at(-1) : walk.steps[tail];
   const path = playedPath(held.map(({ loop, ...rest }) => ({ ...rest, ...(loop && { plannedLoop: loop }) })));
+  if (!countOff && held[0]?.skip) return { flags: loopsOnly, warnings: [...warnings, { kind: 'noCountOff' }] };
   const unplayed =
-    !countOff && held[0]?.skip ? walk.steps[0]?.entry
-    : steps.length === 0 ? walk.steps[0]?.entry
+    steps.length === 0 ? walk.steps[0]?.entry
     : (firstUnplayed(steps, path, held, handOff) ?? (returns ? handOff?.entry : undefined));
   if (unplayed === undefined) return { flags: new Map([...flags].toSorted(([a], [b]) => a - b)), warnings };
   return { flags: loopsOnly, warnings: [...warnings, { kind: 'path', entry: unplayed }] };

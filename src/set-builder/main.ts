@@ -1043,6 +1043,9 @@ function orderWarnings(planSongs: PlanSong[], songs: SongSummary[], numbers: num
       if (warning.kind === 'path') {
         return `Warning: ${song}, has "${warning.entry}" in its Planning Center order where its locators cannot follow it, so it plays in file order with no skip or jump.`;
       }
+      if (warning.kind === 'noCountOff') {
+        return `Warning: ${song}, has no Count Off, so playback starts on its first section, which its Planning Center order leaves out. It plays in file order with no skip or jump.`;
+      }
       return `Warning: ${song}, has the note "loop ${warning.name}", and no section it plays is named so, so nothing loops open.`;
     });
   });

@@ -18,6 +18,7 @@ import {
   projectFolder,
   readSet,
   readSetXml,
+  removeLocator,
   removeWorkspaces,
   setPath,
   snapshotFolder,
@@ -1043,9 +1044,10 @@ describe('pnpm build-set --plan, the arrangement order', { timeout: 30_000 }, ()
     return planningCenterWith(...replacements);
   }
 
-  async function build(fake: PlanningCenter) {
+  async function build(fake: PlanningCenter, prepare: (workspace: Workspace) => Promise<void> = async () => {}) {
     const workspace = await createWorkspace();
     await copySongAs(workspace, GOODNESS, FALL_LIKE_RAIN);
+    await prepare(workspace);
     const result = await run(['--plan', '--date', NOVEMBER_1, ...paths(workspace)], fake, await tokenFile(workspace));
     expect(result.stderr).toBe('');
     expect(result.code).toBe(0);
@@ -1110,6 +1112,15 @@ describe('pnpm build-set --plan, the arrangement order', { timeout: 30_000 }, ()
     expect(stdout).toContain(
       'Warning: song 3, "Fall Like Rain", has "Bridge" in its Planning Center order where its locators cannot follow it, so it plays in file order with no skip or jump.',
     );
+    expect(locators.filter((name) => name.startsWith('3 - ') && (name.includes('+SKIP') || name.includes('>>>')))).toEqual([]);
+  });
+
+  it('says a song with no Count Off starts on its first section, for an edited order that leaves that section out, and names no entry', async () => {
+    const { stdout, locators } = await build(await fallLikeRainOrder(FULL.slice(1)), (workspace) => removeLocator(workspace, FALL_LIKE_RAIN, 'Count Off'));
+
+    expect(stdout.split('\n').filter((line) => line.startsWith('Warning: song 3'))).toEqual([
+      'Warning: song 3, "Fall Like Rain", has no Count Off, so playback starts on its first section, which its Planning Center order leaves out. It plays in file order with no skip or jump.',
+    ]);
     expect(locators.filter((name) => name.startsWith('3 - ') && (name.includes('+SKIP') || name.includes('>>>')))).toEqual([]);
   });
 

@@ -154,7 +154,7 @@ describe('the planned skips and jumps in the Sunday set', () => {
     const { root, result } = await build(workspace, [GRACE], { orders: { 1: order(GRACE_ORDER.slice(1)) } });
 
     expect(songNames(root).filter((name) => name.includes('+SKIP') || name.includes('>>>'))).toEqual([]);
-    expect(result.ok && result.songs[0]).toMatchObject({ skips: [], jumps: [], orderWarnings: [{ kind: 'path', entry: 'Verse 1' }] });
+    expect(result.ok && result.songs[0]).toMatchObject({ skips: [], jumps: [], orderWarnings: [{ kind: 'noCountOff' }] });
   });
 
   it('writes no skip or jump for an order its locators cannot follow, and warns', async () => {

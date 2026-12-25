@@ -266,7 +266,7 @@ describe('the planned skips and jumps', () => {
     // With a Count Off, its last bar makes the skip; with none, playback starts on the Intro and plays it whole.
     const input = { sections: ['Intro', 'Verse', 'Chorus'], order: ['Verse', 'Chorus'], notes: [] };
     expect(plannedFlags(input)).toEqual({ flags: new Map([[0, { skip: true }]]), warnings: [] });
-    expect(plannedFlags({ ...input, countOff: false })).toEqual({ flags: new Map(), warnings: [{ kind: 'path', entry: 'Verse' }] });
+    expect(plannedFlags({ ...input, countOff: false })).toEqual({ flags: new Map(), warnings: [{ kind: 'noCountOff' }] });
     // A skip after the first section still plays with no Count Off.
     expect(plannedFlags({ sections: ['Intro', 'Verse', 'Chorus'], order: ['Intro', 'Chorus'], notes: [], countOff: false })).toEqual({
       flags: new Map([[1, { skip: true }]]),
