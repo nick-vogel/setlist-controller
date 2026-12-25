@@ -75,8 +75,9 @@ describe('the walk', () => {
     expect(walkOrder(['Verse', 'Chorus', 'Bridge', 'Outro'], ['Verse', 'Chorus', 'Bridge', 'Chorus'])).toMatchObject({ ok: true, skipped: [3] });
   });
 
-  it('stops on an entry no section of the file matches', () => {
-    expect(walkOrder(GOODNESS_OF_GOD, ['Intro', 'Verse 1', 'Pre Chorus', 'Chorus'])).toEqual({ ok: false, unmatched: 'Pre Chorus' });
+  it('names every entry no section of the file matches, each name once, and walks nothing', () => {
+    expect(walkOrder(GOODNESS_OF_GOD, ['Intro', 'Verse 1', 'Pre Chorus', 'Chorus'])).toEqual({ ok: false, unmatched: ['Pre Chorus'] });
+    expect(walkOrder(GOODNESS_OF_GOD, ['Pre Chorus', 'Chorus', 'Tag 2', 'pre  chorus'])).toEqual({ ok: false, unmatched: ['Pre Chorus', 'Tag 2'] });
   });
 
   it("walks the November 1 plan's recorded orders over the fixture songs", () => {
@@ -135,6 +136,14 @@ describe('the planned loops', () => {
   it('writes no counted flag for an order with an unmatched name, and warns of it', () => {
     const loops = plannedLoops({ sections: GOODNESS_OF_GOD, order: ['Intro', 'Verse 1', 'Pre Chorus', 'Chorus', 'Chorus'], notes: [] });
     expect(loops).toEqual({ loops: new Map(), warnings: [{ kind: 'unmatched', entry: 'Pre Chorus' }] });
+  });
+
+  it('warns of every order entry no section of the file matches, not only the first', () => {
+    const { warnings } = plannedLoops({ sections: ['Intro', 'Verse', 'Chorus'], order: ['Intro', 'Outro', 'Chorus', 'Tag 2'], notes: [] });
+    expect(warnings).toEqual([
+      { kind: 'unmatched', entry: 'Outro' },
+      { kind: 'unmatched', entry: 'Tag 2' },
+    ]);
   });
 
   it('writes no flag for an empty order', () => {

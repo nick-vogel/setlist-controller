@@ -336,6 +336,7 @@ const novemberSummary = (workspace: Workspace) =>
     '3. Fall Like Rain  bar 162  63 BPM  4/4',
     '   Order: Intro, Verse 1, Chorus, Verse 2, Pre Chorus, Chorus, Chorus, Interlude, Bridge, Bridge, Chorus, Chorus, Bridge, Bridge, Chorus, Chorus, Outro, Ending',
     'Warning: song 3, "Fall Like Rain", has "Pre Chorus" in its Planning Center order, and no section of its song is named so, so it plays in file order with no planned loop, skip or jump.',
+    'Warning: song 3, "Fall Like Rain", has "Outro" in its Planning Center order, and no section of its song is named so, so it plays in file order with no planned loop, skip or jump.',
     setPath(workspace, NOVEMBER_1),
     noTemplateLine(workspace),
     '',
@@ -1346,7 +1347,10 @@ describe('pnpm build-set --plan --skip', { timeout: 30_000 }, () => {
     expect(result.stdout.split('\n').filter((line) => line.startsWith('Warning: '))).toEqual([
       'Warning: song 2, "Yes And Amen", is planned in 4/4, and its song starts in 6/8.',
       'Warning: song 2, "Yes And Amen", has "Vamp" in its Planning Center order, and no section of its song is named so, so it plays in file order with no planned loop, skip or jump.',
+      'Warning: song 2, "Yes And Amen", has "Tag" in its Planning Center order, and no section of its song is named so, so it plays in file order with no planned loop, skip or jump.',
+      'Warning: song 2, "Yes And Amen", has "Instrumental" in its Planning Center order, and no section of its song is named so, so it plays in file order with no planned loop, skip or jump.',
       'Warning: song 3, "Fall Like Rain", has "Pre Chorus" in its Planning Center order, and no section of its song is named so, so it plays in file order with no planned loop, skip or jump.',
+      'Warning: song 3, "Fall Like Rain", has "Outro" in its Planning Center order, and no section of its song is named so, so it plays in file order with no planned loop, skip or jump.',
     ]);
   });
 
