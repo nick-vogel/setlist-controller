@@ -3,7 +3,7 @@ import { setTimeout as wait } from 'node:timers/promises';
 import { APP_SUPPORT } from '../server/app-support.ts';
 import { loadConnectionsConfig } from '../server/connections-config.ts';
 import { eosKind, readEosSection, type EosSettings } from '../server/eos.ts';
-import { LIGHTS_PICKS_FILE, lightsPicksStore, type LightsPicksLog } from '../server/lights-picks.ts';
+import { LIGHTS_PICKS_FILE, lightsPicksStore } from '../server/lights-picks.ts';
 import { proPresenterKind } from '../server/propresenter.ts';
 import { nameKey, namesMatch } from '../shared/match-name.ts';
 import { songPresentation } from '../shared/song-presentation.ts';
@@ -39,10 +39,11 @@ import { makeWeeklyShow, newestWeeklyShow, noTemplateLine, weeklyShowLines } fro
 // Eos is the Mac the server's lights follow at start (setlist-controller#104, #105): with two or more Macs in the eos
 // section's "hosts", the Mac the producer picked last for the connections config, kept in lights-picks.json in the
 // settings folder, by the name rule, or the first Mac with no pick kept or one no Mac has; otherwise the first Mac. The
-// mode reads that store and never writes it. With a Mac that has a name, the summary names the Mac and its address in
-// the line before the saved show file, each problem line that speaks of Eos names it there in place of the bare word,
-// "Eos on <name> at <host>:<port>", and a line about the cue list or a song's chain starts "in the show open in Eos on
-// <name> at <host>:<port>, ".
+// mode reads that store and never writes it. A store that is there and cannot be read keeps no pick, and the run's
+// first line says so and names the first Mac (setlist-controller#244). With a Mac that has a name, the summary names the
+// Mac and its address in the line before the saved show file, each problem line that speaks of Eos names it there in
+// place of the bare word, "Eos on <name> at <host>:<port>", and a line about the cue list or a song's chain starts "in
+// the show open in Eos on <name> at <host>:<port>, ".
 
 // What a run of the mode gives the command to print: its lines for stdout, and its one problem line for stderr, with
 // exit 1, when the lights step is not done; or, when it is done, the titles it labelled the song cues with, as the built
@@ -75,10 +76,6 @@ export type LightsOptions = {
 // and the problem lines name, or null to name none: a Mac with no name, such as the "host" form's.
 type EosSection = EosAddress & { cueList: number; name: string | null };
 
-// The store's lines dropped: a missing store is the normal first run, and the mode's stdout and its one problem line
-// carry no server log line.
-const QUIET: LightsPicksLog = { info: () => {}, error: () => {} };
-
 const NOT_DONE = 'The lights step is not done:';
 // What a run says when it stops once a copy, a label or a colour is in the open show: the mode never saves a show it
 // wrote half of. A second run on that show would find its song cues by their titles and go through, and would take
@@ -92,19 +89,29 @@ const COLOUR_TOLERANCE = 0.01;
 // The two times that make a cue run on, in the order the mode takes them off a copy.
 const TIMES: EosTime[] = ['Follow', 'Hang'];
 
-export async function lightsStep({
-  date,
-  outputRoot,
-  showFolder,
-  connectionsConfig,
-  limits,
-  proPresenterTimeoutMs,
-  proPresenterAgainMs,
-  playlist,
-  previousTitles,
-  lightsPicks = join(APP_SUPPORT, LIGHTS_PICKS_FILE),
-  lightsConfigPath,
-}: LightsOptions): Promise<LightsRun> {
+// The lights step (writeLights), its lines after the one for a pick it could not read, when there is one.
+export async function lightsStep(options: LightsOptions): Promise<LightsRun> {
+  const notes: string[] = [];
+  const run = await writeLights(options, notes);
+  return { ...run, lines: [...notes, ...run.lines] };
+}
+
+async function writeLights(
+  {
+    date,
+    outputRoot,
+    showFolder,
+    connectionsConfig,
+    limits,
+    proPresenterTimeoutMs,
+    proPresenterAgainMs,
+    playlist,
+    previousTitles,
+    lightsPicks = join(APP_SUPPORT, LIGHTS_PICKS_FILE),
+    lightsConfigPath,
+  }: LightsOptions,
+  notes: string[],
+): Promise<LightsRun> {
   // A lights config that is missing or broken is the mode's one problem line, as it is the build's.
   let config: LightsConfig;
   try {
@@ -117,6 +124,8 @@ export async function lightsStep({
   const devices = await connectionSections(connectionsConfig, lightsPicks);
   if ('problem' in devices) return { lines: [], problem: `${NOT_DONE} the connections config file ${connectionsConfig} ${devices.problem}` };
   const { eos, proPresenter: slides } = devices;
+  // The store is read only for a "hosts" list, and each of its Macs has a name.
+  if (devices.pickUnread) notes.push(`Warning: the Mac picked for the lights cannot be read from ${lightsPicks}, so the lights step uses the first Mac, ${eos.name}.`);
   // Eos as a problem line names it: the Mac and its address when the lights follow a named Mac, else the bare word.
   const eosNamed = eos.name === null ? 'Eos' : `Eos on ${eos.name} at ${eos.host}:${eos.port}`;
   // A line about the cue list or a song's chain speaks of no Eos, so with a named Mac it starts with whose show it read.
@@ -512,14 +521,15 @@ function oneLine(error: unknown): string {
 // Eos's address and cue list, from the "eos" section of the connections config file as the server reads it, and the
 // Mac it is on: with two or more Macs, the Mac kept for this config file in the store at `picksPath`, by the name rule,
 // or the first Mac with none kept or one no Mac has; otherwise the first Mac.
-// The store is read quietly and never written, and keyed by `path`, which the command has resolved, as the server keys
-// it by its own. ProPresenter's address, from its "propresenter" section, or why the file does not give
+// A store that is there and cannot be read keeps no pick, and `pickUnread` says so; one that is not there is the normal
+// first run. No log line of the store's own is printed, and it is never written. It is keyed by `path`, which the
+// command has resolved, as the server keys it by its own. ProPresenter's address, from its "propresenter" section, or why the file does not give
 // one of the two, Eos first, to follow the file's path in a problem line. The file is read by the server's own reader, with the server's own check of each section, so a section
 // the server takes is one the mode takes, and one it rejects is rejected here in the server's sentences. Building the
 // server's targets for the check opens no connection and reads no file: ProPresenter's state path is never used. The
 // file's other sections are no concern of the mode's: they come back as kinds this reader does not know, and are left
 // alone.
-async function connectionSections(path: string, picksPath: string): Promise<{ eos: EosSection; proPresenter: ProPresenterAddress } | { problem: string }> {
+async function connectionSections(path: string, picksPath: string): Promise<{ eos: EosSection; proPresenter: ProPresenterAddress; pickUnread: boolean } | { problem: string }> {
   const lights = eosKind();
   const slides = proPresenterKind({ statePath: '' });
   let lightsSection: { read: EosSettings } | undefined;
@@ -555,11 +565,12 @@ async function connectionSections(path: string, picksPath: string): Promise<{ eo
     read: { macs, cueList },
   } = lightsSection;
   let mac = macs[0];
+  let pickUnread = false;
   if (macs.length > 1) {
-    const store = lightsPicksStore(picksPath, QUIET);
+    const store = lightsPicksStore(picksPath, { info: () => {}, error: () => (pickUnread = true) });
     await store.load();
     const kept = store.get(path);
     mac = macs.find(({ name }) => name !== null && kept !== null && namesMatch(name, kept)) ?? mac;
   }
-  return { eos: { host: mac.host, port: mac.port, cueList, name: mac.name }, proPresenter };
+  return { eos: { host: mac.host, port: mac.port, cueList, name: mac.name }, proPresenter, pickUnread };
 }

@@ -4680,7 +4680,7 @@ Pins:
 ```
 1: the lights step is not done, and one line on stderr says why.
 Show the line and what fixes it, by Another show open, The playlist question or Every other problem.
-Every other exit 1 prints one line on stderr, and nothing on stdout but where a line below says so.
+Every other exit 1 prints one line on stderr, and nothing on stdout but the warning of A pick that cannot be read, or where a line below says so.
 The line starts `The lights step is not done:`, or `config/lights.json` for a lights config problem.
 After a fix, run the same lights command again on Nick's word, with no new yes.
 Show the line, and after it what fixes it, by the rest of the line:
@@ -5501,6 +5501,15 @@ Reason: fix advice for a lights problem: what Nick changes in ETCnomad, ProPrese
 
 Sentence: When it repeats, the status and the path name the request ProPresenter refuses, and nothing in the set or the lights command fixes that.
 Reason: fix advice for a lights problem: what Nick changes in ETCnomad, ProPresenter, the connections config, the show folder or the lights config, and no listing, command or question depends on it
+
+Sentence: With any exit code, the first line on stdout can read `Warning: the Mac picked for the lights cannot be read from <path>, so the lights step uses the first Mac, <name>.`
+Reason: a warning no trace runs into; test/build-set-skill-quotes.test.ts checks the line it quotes
+
+Sentence: Show it first: the lights step used the first Mac of the `hosts` list, which may not be the one the producer picked.
+Reason: what Nick does about a pick that cannot be read, which no trace runs into
+
+Sentence: The producer picks the Mac again on the Lights row, which writes the file anew, and the same lights command runs again on Nick's word, with no new yes.
+Reason: what Nick does about a pick that cannot be read, which no trace runs into
 
 Sentence: `the command line in <Eos> does not read LIVE, it reads "<line>". Put Eos in Live, then run the lights step again.`: Eos is in Blind, in Patch or on another display, where the lights mode writes nothing.
 Reason: a fix line for a lights problem, which no trace runs into; test/build-set-skill-quotes.test.ts checks the line it quotes

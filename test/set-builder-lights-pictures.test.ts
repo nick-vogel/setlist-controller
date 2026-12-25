@@ -746,7 +746,7 @@ describe('pnpm build-set --lights, the Mac the producer picked', { timeout: 60_0
     const result = await run(['--lights', '--date', THREE_PICTURES, ...lightsPaths(workspace, config)], { HOME: home });
 
     expect(await snapshotFolder(settings)).toEqual(before);
-    return { result, first, second: second!, config };
+    return { result, first, second: second!, config, store: join(settings, 'lights-picks.json') };
   }
 
   // The run wrote to `eos` as the ordinary run wrote to its one fake: the three titles on the song cues, each song cue
@@ -781,11 +781,30 @@ describe('pnpm build-set --lights, the Mac the producer picked', { timeout: 60_0
     { name: 'no store file', picks: undefined },
     { name: 'a store that keeps a pick for another connections config only', picks: () => `${JSON.stringify({ picks: { '/Users/nick/elsewhere/connections-dev.json': 'Production Mac' } })}\n` },
     { name: 'a stale pick, a name no Mac in "hosts" has', picks: pickOf('Old Mac') },
-    { name: 'a store that is not JSON', picks: () => '{ "picks": ' },
   ])('labels, colours and saves on the first Mac only, and prints nothing more, with $name', async ({ picks }) => {
     const { result, first, second } = await pickedRun({ picks });
 
     await expectWrittenTo(first, second, result);
+  });
+
+  it.each([
+    { name: 'is not JSON', picks: () => '{ "picks": ' },
+    { name: 'has no "picks" object', picks: () => '[]\n' },
+  ])('labels, colours and saves on the first Mac only, and says so in one line before the songs, with a store that $name', async ({ picks }) => {
+    const { result, first, second, store } = await pickedRun({ picks });
+
+    await expectWrittenTo(first, second, result);
+    const [line, ...rest] = result.stdout.split('\n');
+    expect(line).toBe(`Warning: the Mac picked for the lights cannot be read from ${store}, so the lights step uses the first Mac, iMac.`);
+    expect(rest).toHaveLength(6);
+    expect(rest.join('\n')).not.toContain('Warning: ');
+  });
+
+  it('says that the kept pick cannot be read when the first Mac it then uses does not answer', async () => {
+    const { result, first, store } = await pickedRun({ picks: () => '{ "picks": ', refusing: 0 });
+
+    expect(problemLine(result)).toBe(`The lights step is not done: Eos on iMac at 127.0.0.1:${first.port} did not answer.`);
+    expect(result.stdout).toBe(`Warning: the Mac picked for the lights cannot be read from ${store}, so the lights step uses the first Mac, iMac.\n`);
   });
 
   it('names the Mac it wrote to and its address in the line before the saved show file, the picked one and with no pick the first', async () => {
