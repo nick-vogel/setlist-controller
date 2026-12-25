@@ -130,7 +130,7 @@ describe('the setup screen', () => {
   // with no DHCP answer, a VPN, or a virtual machine's bridge opens nothing on a band phone.
   it.each([
     ['a self-assigned address', { en5: [ipv4('169.254.12.34')], en0: [ipv4('192.168.1.20')] }, '192.168.1.20'],
-    ['a VPN address', { utun4: [ipv4('100.101.102.103')], en0: [ipv4('192.168.1.20')] }, '192.168.1.20'],
+    ['a VPN address', { utun4: [ipv4('203.0.113.7')], en0: [ipv4('192.168.1.20')] }, '192.168.1.20'],
     ['a virtual machine bridge', { bridge100: [ipv4('192.168.64.1')], en0: [ipv4('10.0.0.5')] }, '10.0.0.5'],
     ['a lone self-assigned address', { en0: [ipv4('169.254.12.34')] }, 'setlist.local'],
   ])('keeps %s out of the QR code', async (_, interfaces, expected) => {

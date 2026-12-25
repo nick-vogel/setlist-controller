@@ -195,7 +195,7 @@ pnpm test
 pnpm build
 ```
 
-Before a push, `pnpm check:private` looks for the maintainer's private terms in the tree and in the commits, per `.claude/rules/public-repository.md`. In a clone with no private terms list, it passes with a note.
+Before a push, `pnpm check:private` looks for the maintainer's private terms and for real IP addresses in the tree and in the commits, per `.claude/rules/public-repository.md`. In a clone with no private terms list, it notes that and looks only for the addresses.
 
 The tests start the fake Live and the server in-process on ports the OS assigns, so two test runs on one machine never collide. On the public repository, CI runs the same four checks on every push to a branch other than main, and on pull requests from forks. The private archive runs no CI.
 
