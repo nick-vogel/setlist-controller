@@ -351,9 +351,9 @@ export function startPlaybackController(
   let askedSkip: { name: string; time: number; skip: boolean } | null = null;
 
   // The bar a seek, or a step from Timeline view, parked the playhead on while Live is stopped, and the
-  // start of the section that holds it, where the jump moved Live's start marker. Live never plays from
-  // a beat set while stopped, so the server holds the bar itself, shows it as the playhead on every
-  // page, and Play starts Live from it (setlist-controller-archive#619). Live's report of a landing
+  // start of the section that holds it, or a step's End itself, where the jump moved Live's start marker.
+  // Live never plays from a beat set while stopped, so the server holds the bar itself, shows it as the
+  // playhead on every page, and Play starts Live from it (setlist-controller-archive#619). Live's report of a landing
   // keeps it: the start of any section a seek or step since the bar was first parked jumped to, since
   // Live may report an earlier landing after a later one, and the bar itself. Any other report while
   // stopped is a move by hand at the laptop, which forgets it. Null while nothing is parked.
@@ -498,12 +498,15 @@ export function startPlaybackController(
   // jump, so it is spent once it lands, which jumpTo and cueJump carry as spendOnLanding. A step to a
   // section gets its spoken cue as a tap does (cueJump). A step that goes nowhere is ignored, and so
   // is one to a section or End the set does not have. A step from Timeline view, `across`, made while
-  // Live is stopped with nothing on its way, parks at the start of its target section, as a seek does,
-  // so Play starts there; a bare step leaves Play to resume from the stop point (setlist-controller#13).
+  // Live is stopped with nothing on its way, parks at the start of its target section, or on the End, as
+  // a seek does, so Play starts there; a bare step leaves Play to resume from the stop point
+  // (setlist-controller#13).
   const step = (direction: 'next' | 'previous', across: boolean) => {
     const current = now(shown());
     const target = set ? stepTarget(set, current, shown(), direction, across) : null;
     if (!target) return false;
+    const parks = across && !playing && !stopWait && !startSent && !countIn;
+    const landings = parked?.landings ?? [];
     if (target.section !== 'end') {
       const section = sectionAt(set, target);
       if (!section) return false;
@@ -514,8 +517,6 @@ export function startPlaybackController(
       }
       const address = { song: target.song, section: target.section };
       if (cueJump(address, section, null, spendOnLanding)) return true;
-      const parks = across && !playing && !stopWait && !startSent && !countIn;
-      const landings = parked?.landings ?? [];
       jumpTo(address, section, waitingJump, leavesFileOrder(address), spendOnLanding);
       if (parks) parked = { beat: section.time, start: section.time, landings: [...landings, section.time] };
       return true;
@@ -525,6 +526,7 @@ export function startPlaybackController(
     const song = set?.songs.find((candidate) => candidate.number === target.song);
     if (!song || song.endCue === null || song.end === null) return false;
     jumpTo(target, { cue: song.endCue, time: song.end });
+    if (parks) parked = { beat: song.end, start: song.end, landings: [...landings, song.end] };
     return true;
   };
 

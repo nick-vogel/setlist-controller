@@ -395,6 +395,22 @@ describe('a stopped step, then Play', () => {
     expect(jumps()).toEqual([CUES.songThreeIntro, CUES.songTwoChorus]);
   });
 
+  it("from Timeline view, Next from a song's last section parks on its End, and Play starts Live there", async () => {
+    const { rig, leader } = await stoppedFrom(58);
+
+    leader.send(across('next'));
+    await liveHasJumps(1);
+    expect(jumps()).toEqual([CUES.songOneEnd]);
+    await leader.snapshot((snapshot) => at(64)(snapshot) && snapshot.jump === null);
+
+    const started = await playFrom(leader);
+    expect(started.position).toBe(64);
+    expect(rig.received(START)).toHaveLength(1);
+    expect(rig.received(CONTINUE)).toEqual([]);
+    rig.live.advance(BEAT_MS);
+    await leader.snapshot(at(65));
+  });
+
   it('from Setlist view, the bare Previous jumps, and Play still resumes from the stop point', async () => {
     const { rig, leader } = await stoppedFrom(98);
 
