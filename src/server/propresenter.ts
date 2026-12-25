@@ -486,7 +486,7 @@ function proPresenterTarget({
   // before the latest cue may bring, until BUTTON_FRAME_MS after its 2xx (triggersOut), or a slide a
   // button press since may bring (buttonBrings); any other frame that shows a slide is a change by hand.
   let windowEnd = -Infinity;
-  let triggersOut: { slides: Set<string>; until: number; shown?: boolean }[] = [];
+  let triggersOut: { slides: Set<string>; until: number; shown?: boolean; framed?: boolean }[] = [];
   // The expected slide, as a set of at most one text, or null for none: a cue's trigger sets it to the
   // slide it triggers, and the presentation it triggers is kept, for the slides a button may bring; a
   // cue's clear sets it to none, and so does the producer's Arm (armed), which hands the screen back to
@@ -508,6 +508,9 @@ function proPresenterTarget({
   // stream repeats a slide, and decides nothing about a change by hand. Each frame marks the triggers out
   // whose slide it shows (triggersOut), so a trigger's answer knows whether its own frame came.
   let onScreen: SlideShown | null = null;
+  // Whether the screen is known to show no slide, by a frame that said so, since the last slide or
+  // accepted trigger or press.
+  let blank = false;
   // The slide an accepted button press moved to, by its text, until a frame shows it, a change by hand
   // or none, or the next command is accepted, and null for none or a slide with no words, which many
   // groups hold.
@@ -942,6 +945,7 @@ function proPresenterTarget({
       active = null;
       leftOn = null;
       pressedTo = null;
+      blank = true;
       slideChanges += 1;
       slideFound({ lines: null });
       slide = null;
@@ -996,15 +1000,20 @@ function proPresenterTarget({
     leftOn = null;
     const shows = (screen: SlideShown | null) => current !== null && screen !== null && (uuid !== null && screen.uuid !== null ? uuid === screen.uuid : current === screen.text);
     const repeat = shows(onScreen) || shows(left?.screen ?? null);
-    const moved = onScreen !== null;
+    // Whether the screen was known, a slide or none, so a frame of another slide is a move. A trigger's
+    // own frame comes once, so another slide with its text after it is no longer the trigger's.
+    const moved = onScreen !== null || blank || (left !== null && left.screen !== null);
+    blank = current === null;
+    const framed = triggersOut.find(({ slides, framed }) => current !== null && !framed && slides.has(current));
+    if (framed) framed.framed = true;
     onScreen = current === null ? null : { uuid, text: current };
     for (const held of triggersOut) if (current !== null && held.slides.has(current)) held.shown = true;
     if (current === null || current === pressedTo) pressedTo = null;
     if (current === null) return;
     lastSeen = { text: current, next: slideText(next), behind: buttonBrings.length > 0 };
     if (repeat) return;
-    const brings = brought >= 0 || current === left?.pressed || triggersOut.some(({ slides }) => slides.has(current));
-    const caused = now <= windowEnd || brings;
+    const brings = brought >= 0 || current === left?.pressed || framed !== undefined;
+    const caused = now <= windowEnd || brings || triggersOut.some(({ slides }) => slides.has(current));
     if (!caused) place(lastSeen, moved || !expected?.has(current));
     // A press by hand inside a window passes for the adapter's own, but it leaves the last slide shown
     // unsure: the screen moved off a slide a frame had shown, or to another than the one last shown.
@@ -1240,6 +1249,7 @@ function proPresenterTarget({
           if (shown) lastShown = shown;
           active = shown ? shown.presentation : null;
           blanked = shown === null;
+          blank = false;
           if (!shown) onScreen = null;
           else if (!mine.shown) {
             lastSeen = null;
@@ -1378,6 +1388,7 @@ function proPresenterTarget({
           answer = await command(path);
           if (answer !== null && answer.status >= 200 && answer.status < 300) {
             onScreen = null;
+            blank = false;
             if (buttonBrings.includes(brings)) lastSeen = null;
             blanked = false;
             lastShown = across;
@@ -1395,6 +1406,7 @@ function proPresenterTarget({
         }
         if (answer !== null && answer.status >= 200 && answer.status < 300) {
           onScreen = null;
+          blank = false;
           if (button.id !== 'clear' && buttonBrings.includes(brings)) lastSeen = null;
           if (button.id === 'clear') {
             blanked = true;
@@ -1948,10 +1960,13 @@ type Shown = { presentation: Presentation; index: number; position?: number; uns
 // press was still out when it came, whose own frame would come after it.
 type Seen = { text: string; next: string | null; behind: boolean };
 
-// Whether a frame showed that slide, as far as its text says, and for one with no words the text after
-// it too. The text after a slide with words did not always fit the presentation's read at home.
+// Whether a frame showed that slide, as far as its text and the text after it say. The text after a
+// slide with words did not always fit the presentation's read at home, so it only counts when it fits
+// another slide with the same text.
 function agrees({ presentation, index }: Shown, seen: Seen): boolean {
-  return slideAt(presentation, index) === seen.text && (seen.text !== NO_WORDS || slideAt(presentation, index + 1) === seen.next);
+  if (slideAt(presentation, index) !== seen.text) return false;
+  if (slideAt(presentation, index + 1) === seen.next) return true;
+  return seen.text !== NO_WORDS && !withText(presentation, seen.text).some((other) => slideAt(presentation, other + 1) === seen.next);
 }
 
 // The indexes of the presentation's slides with that text.

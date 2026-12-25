@@ -2701,6 +2701,64 @@ describe('the manual buttons move the slides', () => {
     await row((row) => row.state.includes(NOTHING_TO_MOVE[button as 'next' | 'previous']));
   });
 
+  // Ancient Gates holds Chorus 1 twice, slides 5 and 6, before Verse 3, and 12 and 13, before Chorus 2.
+  // A cue puts up slide 5, and the operator clicks its copy in ProPresenter.
+  const onChorus = async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    pro = await startFakeProPresenter();
+    pro.listNovember8();
+    const cuePoints: CuePoint[] = [
+      { name: '1 - Verse 1 (Ancient Gates)', time: 0 },
+      { name: '1 - Chorus 1', time: 16 },
+      { name: '1 - End', time: 48 },
+    ];
+    const started = await armedRig({ position: 12, playlist: NOVEMBER_8.id, cuePoints });
+    await pro.streaming();
+    await started.play(4, 16);
+    expect((await started.sent()).at(-1)).toBe(trigger(ANCIENT_GATES, 5));
+    await pro.sendSlide(ANCIENT_GATES, 5);
+    return started;
+  };
+  it.each([
+    { how: 'over a screen cleared in ProPresenter', change: clearedInProPresenter, wait: PAST_WINDOW_MS + BUTTON_FRAME_MS },
+    { how: "within 3 s of the cue's own frame", change: async () => {}, wait: PAST_WINDOW_MS },
+  ])('says nothing to move after a clear made in ProPresenter when the operator went to a copy of the last slide $how, rather than go on from the first', async ({ change, wait }) => {
+    const { producer, clock, row } = await onChorus();
+    clock.advance(wait);
+    await change();
+    await pro!.sendSlide(ANCIENT_GATES, 12);
+    clock.advance(PAST_WINDOW_MS + BUTTON_FRAME_MS);
+    await clearedInProPresenter();
+
+    await pressSending(producer, 'next', 1);
+
+    expect(pro!.showing()).toBeNull();
+    await row((row) => row.state.includes(NOTHING_TO_MOVE.next));
+  });
+
+  it("says nothing to move after a clear made in ProPresenter when the operator went to a copy of the slide Next slide brought, with other words after it", async () => {
+    const { producer, clock } = await onChorus();
+    await press(producer, 'next');
+    // The press brings no frame, so the copy's frame, slide 13's, could be its own but for its next slide.
+    await pro!.sendSlide(ANCIENT_GATES, 13);
+    clock.advance(PAST_WINDOW_MS + BUTTON_FRAME_MS);
+    await clearedInProPresenter();
+
+    await pressSending(producer, 'next', 1);
+
+    expect(pro!.showing()).toBeNull();
+  });
+
+  it('goes on from the last slide shown after a cue alone, on a slide the song holds twice', async () => {
+    const { producer, clock } = await onChorus();
+    clock.advance(PAST_WINDOW_MS + BUTTON_FRAME_MS);
+    await clearedInProPresenter();
+
+    await pressSending(producer, 'next', 2);
+
+    expect(pro!.showing()).toEqual({ uuid: ANCIENT_GATES, index: 6 });
+  });
+
   it('never puts up a wrong slide after a clear made in ProPresenter when a slide was pressed by hand just after Next slide, inside its window', async () => {
     const { producer, clock, row } = await afterTurnaround();
     clock.advance(PAST_WINDOW_MS);
