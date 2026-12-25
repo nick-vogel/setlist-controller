@@ -5508,7 +5508,7 @@ Reason: a warning no trace runs into; test/build-set-skill-quotes.test.ts checks
 Sentence: Show it first: the lights step used the first Mac of the `hosts` list, which may not be the one the producer picked.
 Reason: what Nick does about a pick that cannot be read, which no trace runs into
 
-Sentence: The producer picks the Mac again on the Lights row, which writes the file anew, and the same lights command runs again on Nick's word, with no new yes.
+Sentence: The producer picks another Mac on the Lights row and then the right one, since a pick of the Mac the row already shows writes nothing and a change of Mac writes the file anew, and the same lights command runs again on Nick's word, with no new yes.
 Reason: what Nick does about a pick that cannot be read, which no trace runs into
 
 Sentence: `the command line in <Eos> does not read LIVE, it reads "<line>". Put Eos in Live, then run the lights step again.`: Eos is in Blind, in Patch or on another display, where the lights mode writes nothing.
