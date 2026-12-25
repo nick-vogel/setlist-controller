@@ -1,6 +1,6 @@
 ---
 name: pco-charts
-description: Put the week's chord charts into Planning Center from the MultiTracks chart PDFs in ~/Music/Charts, and fix an arrangement's section order. Use when Nick says the charts are in the Charts folder or asks to get the charts into PCO, when a plan listing warns of a chart with no chords or no heading for a locator, or when a build's summary shows a `Skips:` line.
+description: Put the week's chord charts into Planning Center from the MultiTracks chart PDFs in ~/Music/Charts, and fix an arrangement's section order. Use when Nick says the charts are in the Charts folder or asks to get the charts into PCO, when a plan listing warns of a chart with no chords or no heading for a locator, or when a plan listing or a build's summary shows a `Skips:` line.
 ---
 
 # The week's charts into Planning Center
