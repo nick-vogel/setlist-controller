@@ -794,6 +794,8 @@ A move into a presentation that is not a song of the set, such as Facetime, MC o
 
 After a slide shown by hand in another presentation, such as an announcement after a Turnaround clears the screen, Next slide moves on inside that presentation.
 
+After the screen is cleared, from Live, from the row or in ProPresenter itself, and after ProPresenter quits and opens again, Next slide puts up the slide after the last one shown, and Previous slide puts that last slide back up.
+
 ### Before the service
 
 1. Open ProPresenter well before the service. The first commands after it opens can take several seconds: at home the first triggers answered in 1.2 to 7.8 seconds, and every command after them in about 60 ms (`test/fixtures/propresenter/README.md`).

@@ -2534,6 +2534,59 @@ describe('the manual buttons move the slides', () => {
     expect(pro.showing()).toEqual({ uuid: ANCIENT_GATES, index });
   });
 
+  // No presentation is active then, which ProPresenter says on the stream or by its 404 alone
+  // (setlist-controller#334). The song is on Ancient Gates' slide 2, index 2.
+  const clearedInProPresenter = async () => {
+    // Its status/slide with no slide and its presentation/current with no presentation, as recorded.
+    await fetch(`http://127.0.0.1:${pro!.port}${CLEAR}`);
+    await pro!.send(158238);
+    await pro!.send(158330);
+  };
+  const restarted = async ({ next, clock }: Pick<Awaited<ReturnType<typeof armedRig>>, 'next' | 'clock'>) => {
+    const offline = next((snapshot) => proRow(snapshot)?.connection === 'offline');
+    await pro!.stop();
+    await offline;
+    pro!.clearSlide();
+    await pro!.start();
+    const online = next((snapshot) => proRow(snapshot)?.connection === 'online');
+    clock.advance(POLL_MS);
+    await online;
+    await pro!.streaming();
+  };
+  it.each([
+    { button: 'next', path: NEXT, index: 3, after: 'a clear made in ProPresenter', make: clearedInProPresenter },
+    { button: 'previous', path: PREVIOUS, index: 2, after: 'a clear made in ProPresenter', make: clearedInProPresenter },
+    { button: 'next', path: NEXT, index: 3, after: 'ProPresenter restarts', make: restarted },
+    { button: 'previous', path: PREVIOUS, index: 2, after: 'ProPresenter restarts', make: restarted },
+  ])('puts up the slide next to the last one shown for $button after $after, and stays armed', async ({ button, path, index, make }) => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    pro = await startFakeProPresenter();
+    pro.listNovember8();
+    const started = await armedRig({ position: 12, playlist: NOVEMBER_8.id, cuePoints: NOVEMBER_8_CUE_POINTS });
+    const { producer, play, sent, clock, latest } = started;
+    await pro.streaming();
+    await play(4, 16);
+    await play(4.5, 20.5);
+    expect(await sent()).toEqual([trigger(ANCIENT_GATES, 1), trigger(ANCIENT_GATES, 2)]);
+    await make(started);
+    clock.advance(PAST_WINDOW_MS);
+    const before = commandsReceived().length;
+
+    await pressSending(producer, button, 2);
+
+    expect(commandsReceived().slice(before)).toEqual([path, trigger(ANCIENT_GATES, index)]);
+    expect(pro.showing()).toEqual({ uuid: ANCIENT_GATES, index });
+    // Its frame, late, is the press's own.
+    clock.advance(PAST_WINDOW_MS);
+    await pro.sendSlide(ANCIENT_GATES, index);
+    expect(await latest()).toMatchObject({ arm: 'armed', pause: null, connection: 'online' });
+    expect((await latest()).state).not.toContain(NOTHING_TO_MOVE[button as 'next' | 'previous']);
+
+    // From there the buttons move as ever.
+    await press(producer, 'next');
+    expect(pro.showing()).toEqual({ uuid: ANCIENT_GATES, index: index + 1 });
+  });
+
   it("crosses into slide 1 of the next presentation item for Next slide after a clear when the last slide shown was the presentation's last", async () => {
     // There Is Freedom's End triggers its Ending group, slide 36, the presentation's last.
     const ending: CuePoint[] = [
@@ -8019,9 +8072,17 @@ describe('Next slide and Previous slide across the picked playlist', () => {
     expect((await latest()).state).toContain(NOTHING_TO_MOVE.next);
   });
 
-  it('says nothing to move for Next slide after a clear made in ProPresenter itself, which leaves no presentation active, and never crosses from the song', async () => {
-    const { producer, latest } = await onWorthysLastSlide();
+  it('says nothing to move for Next slide on the last slide of a song after a clear made in ProPresenter itself, which leaves no presentation active, and never crosses from the song', async () => {
+    // There Is Freedom's End triggers its Ending group, slide 36, the presentation's last.
+    const ending: CuePoint[] = [
+      { name: '1 - Verse 1 (There Is Freedom)', time: 0 },
+      { name: '1 - Chorus', time: 16 },
+      { name: '1 - End', time: 32 },
+    ];
+    const { producer, play, sent, latest } = await armedRig({ position: 24, playlist: OCTOBER_25.id, cuePoints: ending });
     await pro!.streaming();
+    await play(8, 32);
+    expect(await sent()).toEqual([trigger(THERE_IS_FREEDOM, 36)]);
     // The operator clears the screen in ProPresenter: its status/slide with no slide and its
     // presentation/current with no presentation, as recorded, and no presentation active.
     await fetch(`http://127.0.0.1:${pro!.port}${CLEAR}`);

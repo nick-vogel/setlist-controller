@@ -171,8 +171,10 @@ import type { FileCheck, SlidePlan, Target, TargetButton, TargetReport } from '.
 // it to the slide whose text the frame shows (decide), and a presentation/current naming another
 // presentation moves it there (nowIn). A press's request is chosen when its turn in line comes,
 // so a cue's clear handed before it counts. Before any slide of the presentation last triggered has
-// shown, as when ProPresenter refused the next song's first trigger after a clear, and after a clear
-// made in ProPresenter itself, the buttons send the active paths as ever. A 404 to next or previous, or to the
+// shown, as when ProPresenter refused the next song's first trigger after a clear, the buttons send the
+// active paths as ever. After a clear made in ProPresenter itself, and after a restart, they send the
+// active path first, and its 404 with no presentation active is followed by the same index trigger as
+// after a clear of the server's own (setlist-controller#334). A 404 to next or previous, or to the
 // index trigger past the last slide, from the last slide shown, crosses the playlist picked on the row
 // (setlist-controller#561): Next slide triggers slide 1 of the next presentation item, and Previous
 // slide the last slide of the one before, skipping headers and placeholders, from the place in the
@@ -180,7 +182,8 @@ import type { FileCheck, SlidePlan, Target, TargetButton, TargetReport } from '.
 // crossing into an item that is no song of the set reports that item moved out (target.ts), which
 // pauses ProPresenter until Arm or the music comes back, the next song's Count Off cue, as a Fade out's
 // pause ends (connections.ts), so no cue lands on Facetime or MC. A 404 while ProPresenter has no
-// presentation active, as after a clear made in ProPresenter itself or a restart, crosses nothing.
+// presentation active, as after a clear made in ProPresenter itself or a restart, crosses nothing, so
+// Next slide from the last slide of a presentation finds nothing to move then.
 // With no pick read, a last slide shown in no item of it, or no item past it, the 404 is nothing to
 // move, which the row says in a state line, "Pressed Next slide: nothing to move.", while ProPresenter
 // stays online. The last slide shown follows the presentation ProPresenter names active in a
@@ -1295,16 +1298,17 @@ function proPresenterTarget({
       // moves on from that slide rather than from this press's guess. A last slide shown in another
       // presentation, as when ProPresenter refused the next song's first trigger, is a slide of the
       // song before, so the press sends the active path and moves nothing, as before any slide has
-      // shown.
+      // shown. With no presentation active and no clear of the server's own, the press finds out from
+      // the active path's 404 and then goes the same way.
       let path = button.path;
       let sentAt: number | null = null;
       const answer = await inLine(async () => {
         if (given.aborted) return null;
         const from = blanked && lastShown?.presentation.uuid === triggeredIn?.uuid ? lastShown : null;
-        const to = from && button.id !== 'clear' ? { ...from, index: from.index + (button.id === 'next' ? 1 : 0) } : null;
-        if (to) {
-          path = triggerPath(to.presentation, to.index);
-          const text = slideAt(to.presentation, to.index);
+        const beyond = (shown: Shown): Shown => ({ ...shown, index: shown.index + (button.id === 'next' ? 1 : 0) });
+        const aimAt = (shown: Shown) => {
+          path = triggerPath(shown.presentation, shown.index);
+          const text = slideAt(shown.presentation, shown.index);
           brings.slides = new Set(text ? [text] : []);
           const moved = new Set([brings]);
           for (const later of buttonBrings) {
@@ -1312,13 +1316,26 @@ function proPresenterTarget({
             later.slides = new Set(slidesBrought(later.id, later.after, movesIn()));
             moved.add(later);
           }
-        }
+        };
+        let to = from && button.id !== 'clear' ? beyond(from) : null;
+        if (to) aimAt(to);
         sentAt = performance.now();
         // A press that moves from the last slide shown, not from a slide of the song before after a
         // clear, and finds nothing to move, the 404 at either end of the presentation, crosses into the
         // next or previous presentation item of the picked playlist (crossing).
         const fromLastShown = to !== null || (!blanked && active !== null && active.uuid === lastShown?.presentation.uuid);
         let answer = await command(path);
+        // A 404 with no presentation active that the server did not cause, as after a clear made in
+        // ProPresenter itself or a restart, moves from the last slide shown as after a clear of the
+        // server's own, but past its presentation's last slide there is nothing to move.
+        if (answer?.status === 404 && button.id !== 'clear' && active === null && !blanked && lastShown) {
+          const again = beyond(lastShown);
+          if (again.index < slideCount(again.presentation)) {
+            to = again;
+            aimAt(to);
+            answer = await command(path);
+          }
+        }
         const across = answer?.status === 404 && fromLastShown && (button.id === 'next' || button.id === 'previous') ? crossing(button.id) : null;
         if (across) {
           path = triggerPath(across.presentation, across.index);
