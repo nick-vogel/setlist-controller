@@ -191,6 +191,9 @@ const PHASE_0_LISTING = [
   'Warning: song 1, "WELCOME HOME", is planned at 134 BPM, and its folder WELCOME HOME-Elevation Rhythm-F-98.00bpm is at 98 BPM.',
   'Warning: song 2, "Yes And Amen", is planned in 4/4, and its song starts in 6/8.',
 ];
+// A listing less the lines on each song's order, which test/set-builder-plan-list.test.ts holds.
+const withoutOrder = (stdout: string) => stdout.split('\n').filter((line) => !line.startsWith('   Order: ') && !line.includes(' in its Planning Center order, ')).join('\n');
+
 const NO_CHART = 'Warning: song 2, "Yes And Amen", has no chart text in Planning Center, so the chart view shows "No chart for this song".';
 const NO_CHORDS = 'Warning: song 3, "Fall Like Rain", has chart text in Planning Center with no chords in square brackets, so the chart view shows no chords for it.';
 
@@ -219,10 +222,10 @@ describe('pnpm build-set --plan --list and the charts', { timeout: 30_000 }, () 
     const charted = await run(['--plan', '--list', '--date', PHASE_0, ...listPaths(workspace)], await planningCenter(), token);
     const result = await run(['--plan', '--list', '--date', PHASE_0, ...listPaths(workspace)], await planningCenter(chartsMissing), token);
 
-    expect(charted.stdout).toBe(`${PHASE_0_LISTING.join('\n')}\n`);
+    expect(withoutOrder(charted.stdout)).toBe(`${PHASE_0_LISTING.join('\n')}\n`);
     expect(charted.code).toBe(0);
     expect(result.stderr).toBe('');
-    expect(result.stdout).toBe(`${[...PHASE_0_LISTING, NO_CHART, NO_CHORDS].join('\n')}\n`);
+    expect(result.stdout).toBe(`${charted.stdout}${NO_CHART}\n${NO_CHORDS}\n`);
     expect(result.code).toBe(0);
   });
 
@@ -250,7 +253,8 @@ describe('pnpm build-set --plan --list and the charts', { timeout: 30_000 }, () 
     const result = await run(['--plan', '--list', '--date', PHASE_0, ...listPaths(workspace)], await planningCenter(headingsMissing), token);
 
     expect(result.stderr).toBe('');
-    expect(result.stdout).toBe(`${[...PHASE_0_LISTING, NO_OUTRO, NO_BRIDGE_OR_TAG].join('\n')}\n`);
+    expect(withoutOrder(result.stdout)).toBe(`${[...PHASE_0_LISTING, NO_OUTRO, NO_BRIDGE_OR_TAG].join('\n')}\n`);
+    expect(result.stdout.split('\n').slice(-3)).toEqual([NO_OUTRO, NO_BRIDGE_OR_TAG, '']);
     expect(result.code).toBe(0);
   });
 

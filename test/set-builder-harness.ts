@@ -340,6 +340,19 @@ export async function copySongAs(workspace: Workspace, song: string, folder: str
   await cp(join(workspace.library, song), join(workspace.library, folder), { recursive: true, errorOnExist: true, force: false });
 }
 
+// Fall Like Rain as `folder`, a copy of Goodness of God whose thirteen sections take the names of the recorded November 1
+// plan's order for it, so the plan's order plays it whole and gives no warning.
+const FALL_LIKE_RAIN_SECTIONS = ['Intro', 'Verse 1', 'Chorus', 'Verse 2', 'Pre Chorus', 'Chorus', 'Interlude', 'Bridge', 'Chorus', 'Bridge', 'Chorus', 'Outro', 'Ending'];
+export async function addFallLikeRain(workspace: Workspace, folder: string): Promise<void> {
+  await copySongAs(workspace, GOODNESS, folder);
+  await editSet(join(workspace.library, folder, 'MultiTrack.als'), (xml) => {
+    let section = 0;
+    return xml.replaceAll(/<Locator Id="\d+">[\s\S]*?<\/Locator>/g, (locator) =>
+      /<Name Value="(Count Off| )" \/>/.test(locator) ? locator : locator.replace(/<Name Value="[^"]*" \/>/, `<Name Value="${FALL_LIKE_RAIN_SECTIONS[section++]}" />`),
+    );
+  });
+}
+
 // The template as if it had been saved with the arrangement loop on and the playhead at beat 8.
 export async function saveTemplateLooping(workspace: Workspace): Promise<void> {
   await editSet(workspace.template, (xml) =>

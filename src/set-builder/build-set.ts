@@ -26,7 +26,7 @@ import { setDurations } from './set-durations.ts';
 import { isEndMarker, placeSongs, type PlacedSong } from './timeline.ts';
 import { writeSet, writtenLocators } from './write-set.ts';
 
-// The set builder's one entry point, buildSet, and its checks alone, setProblems, which --plan --list runs. The command
+// The set builder's one entry point, buildSet, and its checks alone, checkSet, which --plan --list runs. The command
 // (main.ts) and the tests drive these functions; the pieces they call (finding each song in the library, finding the
 // template's targets, reading a song and the pad files, checking the template, the songs and their audio against the
 // stem map and each other, placing the songs on the timeline, writing the set, copying the audio and the pads) stay
@@ -52,7 +52,7 @@ export type Transposition = { key: string; semitones: number };
 export type SummaryTransition = Exclude<Transition, { type: 'pad' }> | { type: 'pad'; key: string };
 
 // What the build reads and checks: every input but where it writes the set. --plan --list checks a plan's songs with it
-// (setProblems). The listing learns the output root, but these checks never take it, so a set folder that already exists
+// (checkSet). The listing learns the output root, but these checks never take it, so a set folder that already exists
 // is never one of the build's problems in the listing; the listing reports it as its own line.
 export type CheckOptions = {
   library: string;
@@ -96,11 +96,14 @@ export type BuildOptions = CheckOptions & {
   voice?: Voice;
   // A plan build's arrangement order and item notes for each song position, counted from 1, which give the planned
   // loops, skips and jumps the Sunday set's locators carry (plan-order.ts). A build with none writes no flag.
-  orders?: Partial<Record<number, SongOrder>>;
+  orders?: SongOrders;
 };
 
 // A song's arrangement order as Planning Center holds it, and the text of its item notes.
 export type SongOrder = { order: string[]; notes: string[] };
+
+// The orders by song position, counted from 1.
+export type SongOrders = Partial<Record<number, SongOrder>>;
 
 // One song of a built set, as the command's summary shows it.
 export type SongSummary = {
@@ -114,6 +117,10 @@ export type SongSummary = {
   // The transition after the song, on every song but the last, and on the last song when a pad follows it.
   transition?: SummaryTransition;
   shift?: Transposition;
+} & OrderSummary;
+
+// The order part of a song's summary, which a build's summary and --plan --list both print (order-lines.ts).
+export type OrderSummary = {
   // For a song the build had an order for: the order as read; each looped section the built set holds as its flag
   // writes it, `Chorus +LOOP:2`; each skipped section, `Verse 2`; each section with a planned jump and its target,
   // `Bridge >>> Chorus@2`; a section named `Chorus@1` when the song has more than one section of that name, each list in
@@ -144,7 +151,7 @@ export function setFolder(outputRoot: string, date: string): string {
 }
 
 // Every input is read and checked before anything is written, and every problem found comes back in one result: the
-// problems setProblems gives, in its order, then a set folder that already exists. A build with a problem writes nothing.
+// problems checkSet gives, in its order, then a set folder that already exists. A build with a problem writes nothing.
 export async function buildSet(options: BuildOptions): Promise<BuildResult> {
   checkInputs(options);
   const name = setName(options.date);
@@ -222,7 +229,7 @@ const orderSections = (song: Song) => song.locators.filter((locator) => valueOf(
 // Each placed song with the flags its order and notes give, by locator, and each song's order warnings by song number;
 // a song with no order as placed. The flags of a section the built set drops, as an overlap drops its song's Ending, are
 // not written, and the order's check runs without them.
-function withPlannedFlags(placed: PlacedSong[], orders: Partial<Record<number, SongOrder>>): { placed: PlacedSong[]; orderWarnings: Map<number, OrderWarning[]> } {
+function withPlannedFlags(placed: PlacedSong[], orders: SongOrders): { placed: PlacedSong[]; orderWarnings: Map<number, OrderWarning[]> } {
   const orderWarnings = new Map<number, OrderWarning[]>();
   const flagged = placed.map((song) => {
     const given = orders[song.number];
@@ -252,7 +259,7 @@ function withPlannedFlags(placed: PlacedSong[], orders: Partial<Record<number, S
 
 // The order part of a song's summary, for a song the build had an order for: the order, the loops, skips and jumps the
 // built set holds, and the warnings.
-function orderSummary(placed: PlacedSong, given: SongOrder | undefined, orderWarnings: OrderWarning[]): Pick<SongSummary, 'order' | 'loops' | 'skips' | 'jumps' | 'orderWarnings'> {
+function orderSummary(placed: PlacedSong, given: SongOrder | undefined, orderWarnings: OrderWarning[]): OrderSummary {
   if (!given) return {};
   const sections = orderSections(placed.song);
   const names = sections.map((locator) => ({ name: valueOf(locator, 'Name') }));
@@ -324,10 +331,15 @@ function clipShape(placed: PlacedSong[]): Element {
 // after its Count Off, in service order, then each pad's in service order, then each pad after a song with no Ending,
 // and each pad file too short for its clip, in service order (padProblems), then the audio files the songs would copy to
 // one place. A library that cannot be listed gives its one problem in the songs' place, and no song is read. It throws as
-// the build does: on no song, a transition at no song position, and a template it cannot read.
-export async function setProblems(options: CheckOptions): Promise<string[]> {
+// the build does: on no song, a transition at no song position, and a template it cannot read. With no problem, also the
+// order part of each song's summary, in service order, from the placement and the flags buildSet writes.
+export async function checkSet(options: CheckOptions & Pick<BuildOptions, 'orders'>): Promise<{ problems: string[]; orders: OrderSummary[] }> {
   checkInputs(options);
-  return (await readInputs(options)).problems;
+  const { problems, inputs } = await readInputs(options);
+  if (inputs === undefined || problems.length > 0) return { problems, orders: [] };
+  const orders = options.orders ?? {};
+  const { placed, orderWarnings } = withPlannedFlags(placeSongs(inputs.songs, options.transitions), orders);
+  return { problems, orders: placed.map((song) => orderSummary(song, orders[song.number], orderWarnings.get(song.number) ?? [])) };
 }
 
 // What the build writes from, once every input is read: the template, its targets, the songs read in service order, and
@@ -340,7 +352,7 @@ function checkInputs(options: CheckOptions): void {
   checkTransitions(options);
 }
 
-// Every input read, with the problems found (setProblems gives their order), and the inputs the build writes from;
+// Every input read, with the problems found (checkSet gives their order), and the inputs the build writes from;
 // none when the library cannot be listed.
 async function readInputs(options: CheckOptions): Promise<{ problems: string[]; inputs?: Inputs }> {
   const pads = padsFolder(options);

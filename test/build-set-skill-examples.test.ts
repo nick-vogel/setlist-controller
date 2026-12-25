@@ -4,7 +4,7 @@ import { basename, join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { words } from './build-set-traces.ts';
 import { requestKey, startPlanningCenter, type PlanningCenter } from './planning-center-fake.ts';
-import { FIXTURE_TEMPLATE, REPO_ROOT } from './set-builder-harness.ts';
+import { addFallLikeRain, addPad, addPadTrack, createWorkspace, FIXTURE_TEMPLATE, REPO_ROOT, removeWorkspaces, type Workspace } from './set-builder-harness.ts';
 import { runScript, type ScriptResult } from './package-script.ts';
 
 // The build-set skill's worked examples, run through the command's own flag rules. The examples in
@@ -51,27 +51,30 @@ function readExamples(text: string): Examples {
   const start = lines.findIndex((line) => line.trim() === SECTION);
   if (start === -1) throw new Error(`${SKILL} has no "${SECTION}" heading.`);
   const next = lines.findIndex((line, index) => index > start && line.startsWith('## '));
-  const section = lines.slice(start + 1, next === -1 ? undefined : next).map((text, index) => ({ line: start + 2 + index, text: text.trim() }));
+  const section = lines.slice(start + 1, next === -1 ? undefined : next).map((raw, index) => ({ line: start + 2 + index, raw, text: raw.trim() }));
   const listing: string[] = [];
   const library: string[] = [];
   const commands: Command[] = [];
   const unfenced: number[] = [];
   const planFences: { line: number; lines: string[]; end: number }[] = [];
   let fence: { line: number; lines: string[] } | undefined;
+  let indent = 0;
   let inFence = false;
   let fences = 0;
-  for (const { line, text } of section) {
+  for (const { line, raw, text } of section) {
     if (text.startsWith('```')) {
       inFence = !inFence;
       if (inFence) {
         fences += 1;
         fence = { line: line + 1, lines: [] };
+        indent = raw.indexOf('`');
       } else if (fence !== undefined && SET_NAME.test(fence.lines[0] ?? '')) {
         planFences.push({ ...fence, end: line });
       }
       continue;
     }
-    if (inFence) fence?.lines.push(text);
+    // As written past the fence's own indentation, which leaves the indentation of a line under a song.
+    if (inFence) fence?.lines.push(raw.slice(indent));
     if (inFence && fences === 1) {
       const [, , folder, ...rest] = text.split(/\s{2,}/);
       if (folder === undefined || rest.length > 0) throw new Error(`SKILL.md:${line} is no listing line of a short name, a key and a folder: ${text}`);
@@ -121,6 +124,7 @@ describe('the build-set skill\'s worked examples', { timeout: 30_000 }, () => {
   let dir: string;
   let fake: PlanningCenter;
   let tokenFile: string;
+  let workspace: Workspace;
 
   // A scratch folder under the git-ignored dist/, inside the worktree: the listed folders as empty folders in its
   // library, an empty pads folder, an output root, and a token file for the fake Planning Center.
@@ -134,10 +138,15 @@ describe('the build-set skill\'s worked examples', { timeout: 30_000 }, () => {
     await writeFile(tokenFile, `PCO_CLIENT_ID=${CLIENT_ID}\nPCO_SECRET='${SECRET}'\n`);
     await chmod(tokenFile, 0o600);
     fake = await startPlanningCenter({ clientId: CLIENT_ID, secret: SECRET });
+    workspace = await createWorkspace();
+    await addFallLikeRain(workspace, 'Fall Like Rain-Call On Heaven-E-70.00bpm');
+    await addPadTrack(workspace);
+    await addPad(workspace, 'E', 120);
   });
 
   afterAll(async () => {
     await fake?.close();
+    await removeWorkspaces();
     if (dir !== undefined) await rm(dir, { recursive: true, force: true });
   });
 
@@ -162,14 +171,15 @@ describe('the build-set skill\'s worked examples', { timeout: 30_000 }, () => {
     expect(result.stdout.split('\n')).toEqual([...examples.listing, '']);
   }, 20_000);
 
-  // Worked example 8's listing is what --plan --list prints for the recorded November 1 plan on the scratch library: the
-  // set name, each song's line with its fields in order, each other item's line, and no warning, then nothing. The
-  // folders are empty, so the build's own checks then print problems on stderr with exit 1; the listing on stdout comes
-  // first and whole, so only stdout is read (setlist-controller#222).
+  // Worked example 8's listing is what --plan --list prints for the recorded November 1 plan on a library that holds the
+  // plan's three songs, so the build's own checks find no problem and the lines under each song print: the set name, each
+  // song's line with its fields in order and the lines of its order, each other item's line, and no warning, then nothing,
+  // exit 0 (setlist-controller#222, setlist-controller#152, setlist-controller#184).
   async function planList(flags: string[]): Promise<string[]> {
     const outputRoot = await mkdtemp(join(dir, 'plan-list-Sets-'));
-    const paths = ['--library', join(dir, 'library'), '--pads', join(dir, 'pads'), '--template', FIXTURE_TEMPLATE, '--output-root', outputRoot];
+    const paths = ['--library', workspace.library, '--template', workspace.template, '--output-root', outputRoot];
     const result = await run(['--plan', '--list', ...flags, '--date', NOVEMBER_1, ...paths], { PCO_API_BASE: fake.base, PCO_ENV: tokenFile });
+    expect([result.stderr, result.code]).toEqual(['', 0]);
     return result.stdout.split('\n');
   }
 

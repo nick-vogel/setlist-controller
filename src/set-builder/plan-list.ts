@@ -1,5 +1,6 @@
-import type { Transition } from './build-set.ts';
+import type { OrderSummary, Transition } from './build-set.ts';
 import { setName } from './build-set.ts';
+import { orderLines } from './order-lines.ts';
 import { songNoteKey } from './pads.ts';
 import type { FolderPick } from './plan-folders.ts';
 import type { Plan } from './plan-reader.ts';
@@ -20,7 +21,9 @@ export type PlanListingInput = {
   transitions: Partial<Record<number, Transition>>;
   problems: Map<number, string>;
   sources: Map<number, TransitionSource>;
-  // The warnings, in song order (planWarnings).
+  // The order part of each song's summary, by position, as the build would print it; none when the build would stop.
+  orders: ReadonlyMap<number, OrderSummary>;
+  // The warnings, in song order (planWarnings, orderWarnings, chartWarnings, headingWarnings).
   warnings: string[];
   // The set folder for the date, when it already exists under the output root, and whether the command's --replace names
   // it. A --replace that names another folder never gets here: the command stops on it as a usage problem.
@@ -35,11 +38,13 @@ export type PlanListingInput = {
 // (`gap, the default`, `overlap, from the plan`, `pad in G, from --pad 1=G`), or the position's transition problem; the
 // last song has that field only when it has a transition, a flag or a problem. A folder problem of several lines, such as
 // two folders in the key, takes the folder field with its first line, and its other lines, the folder names, follow the
-// song's line as they are, so the transition stays on the song's own line and the problem's text is the build's. A song
+// song's line as they are, so the transition stays on the song's own line and the problem's text is the build's. Under a
+// song's line come the lines a build's summary prints under it, its order and its planned loops, skips and jumps
+// (orderLines), when the build's checks find no problem. A song
 // --skip leaves out is `<n>. <title>  <plan key, or "no key">  skipped, from --skip <n>`, with no folder and no
 // transition, and the last song is the last one not skipped. A non-song item is `<title>: a pad after song <n>`, with
 // `, which <flag> replaces` when a flag names that song, or `<title>: no effect`.
-export function planListing({ date, plan, picks, skipped, transitions, problems, sources, warnings, existingSet }: PlanListingInput): string[] {
+export function planListing({ date, plan, picks, skipped, transitions, problems, sources, orders, warnings, existingSet }: PlanListingInput): string[] {
   const last = lastKept(plan.songs.length, skipped);
   const songLine = (position: number): string => {
     const song = plan.songs[position - 1];
@@ -55,7 +60,7 @@ export function planListing({ date, plan, picks, skipped, transitions, problems,
     else if (transition !== undefined || source !== undefined || position < last) {
       fields.push(`${transitionName(transition, padKey(position, transition, picks))}, ${sourceName(source)}`);
     }
-    return [fields.join('  '), ...after].join('\n');
+    return [fields.join('  '), ...after, ...orderLines(orders.get(position) ?? {})].join('\n');
   };
   const entries = itemMeanings(plan, skipped).map((entry) => {
     if (entry.kind === 'song') return songLine(entry.position);

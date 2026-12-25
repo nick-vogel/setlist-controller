@@ -286,8 +286,14 @@ trust  A  Trust In God-CAN YOU IMAGINE--A-74.00bpm
    ```
    2026-11-01 Sunday
    1. This Is Amazing Grace  D  This Is Amazing Grace-The Ascension-D-98.00bpm  gap, the default
+      Order: Intro, Verse 1, Chorus, Intro, Verse 2, Chorus, Bridge, Bridge, Chorus, Outro, Ending
    2. Great Are You Lord  D  Great Are You Lord-All Sons & Daughters Live-D-72.00bpm  gap, the default
+      Order: Intro, Verse 1, Chorus, Interlude, Verse 2, Chorus, Chorus, Breakdown, Bridge, Bridge, Bridge, Chorus, Chorus, Outro, Ending
+      Loops: Chorus@2 +LOOP:2, Bridge@2 +LOOP:2, Chorus@3 +LOOP:2
+      Skips: Pre Chorus@1, Pre Chorus@2, Outro@2
    3. Fall Like Rain  E  Fall Like Rain-Call On Heaven-E-70.00bpm
+      Order: Intro, Verse 1, Chorus, Verse 2, Pre Chorus, Chorus, Chorus, Interlude, Bridge, Bridge, Chorus, Chorus, Bridge, Bridge, Chorus, Chorus, Outro, Ending
+      Loops: Chorus@2 +LOOP:2, Bridge@1 +LOOP:2, Chorus@3 +LOOP:2, Bridge@2 +LOOP:2, Chorus@4 +LOOP:2
    FaceTime: no effect
    MC: no effect
    Scripture Reading: no effect

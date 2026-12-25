@@ -862,7 +862,7 @@ pnpm build-set --plan --list
 Plan: the recorded Phase 0 plan, on 2027-01-03
 Set folders: none
 Exit: 0
-Last line: `Warning: song 2, "Yes And Amen", is planned in 4/4, and its song starts in 6/8.`
+Last line: `Warning: song 3, "Fall Like Rain", has "Outro" in its Planning Center order, and no section of its song is named so, so it plays in file order with no planned loop, skip or jump.`
 
 Command: no command
 Date line: none
@@ -3934,7 +3934,7 @@ pnpm build-set --plan --list
 Plan: the recorded Phase 0 plan, on 2027-01-03
 Set folders: none
 Exit: 0
-Last line: `Warning: song 2, "Yes And Amen", is planned in 4/4, and its song starts in 6/8.`
+Last line: `Warning: song 3, "Fall Like Rain", has "Outro" in its Planning Center order, and no section of its song is named so, so it plays in file order with no planned loop, skip or jump.`
 
 Listing:
 
@@ -3945,7 +3945,7 @@ pnpm build-set --plan --list --gap 2
 Plan: the recorded Phase 0 plan, on 2027-01-03
 Set folders: none
 Exit: 0
-Last line: `Warning: song 2, "Yes And Amen", is planned in 4/4, and its song starts in 6/8.`
+Last line: `Warning: song 3, "Fall Like Rain", has "Outro" in its Planning Center order, and no section of its song is named so, so it plays in file order with no planned loop, skip or jump.`
 
 Listing:
 
@@ -5001,7 +5001,7 @@ pnpm build-set --plan --list --skip 2
 Plan: the recorded Phase 0 plan, on 2027-01-03
 Set folders: none
 Exit: 0
-Last line: `Warning: song 1, "WELCOME HOME", is planned at 134 BPM, and its folder WELCOME HOME-Elevation Rhythm-F-98.00bpm is at 98 BPM.`
+Last line: `Warning: song 3, "Fall Like Rain", has "Outro" in its Planning Center order, and no section of its song is named so, so it plays in file order with no planned loop, skip or jump.`
 
 Command: `pnpm build-set --plan --skip 2`
 Date line: `Date: Sunday 2027-01-03, the coming Sunday, since no date is named`
@@ -5015,7 +5015,7 @@ Song lines:
 3. Fall Like Rain (E), the last song
 ```
 
-Note: Yes And Amen is song 2 of the plan, so leaving it out is `--skip 2`, on the listing before it runs. Its listing line reads `2. Yes And Amen  G  skipped, from --skip 2`, the plan's `Prayer` after it reads `Prayer: no effect`, and WELCOME HOME's overlap from the plan goes into Fall Like Rain. Yes And Amen's meter warning is gone, so the BPM warning on song 1 is the last line.
+Note: Yes And Amen is song 2 of the plan, so leaving it out is `--skip 2`, on the listing before it runs. Its listing line reads `2. Yes And Amen  G  skipped, from --skip 2`, the plan's `Prayer` after it reads `Prayer: no effect`, and WELCOME HOME's overlap from the plan goes into Fall Like Rain. Yes And Amen's warnings are gone, so the last line is the last order warning on song 3.
 
 Pins:
 
@@ -5047,7 +5047,7 @@ pnpm build-set --plan --list --skip 2
 Plan: the recorded Phase 0 plan, on 2027-01-03
 Set folders: none
 Exit: 0
-Last line: `Warning: song 1, "WELCOME HOME", is planned at 134 BPM, and its folder WELCOME HOME-Elevation Rhythm-F-98.00bpm is at 98 BPM.`
+Last line: `Warning: song 3, "Fall Like Rain", has "Outro" in its Planning Center order, and no section of its song is named so, so it plays in file order with no planned loop, skip or jump.`
 
 Listing:
 
