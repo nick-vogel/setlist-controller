@@ -21,8 +21,10 @@ import { SONG_NUMBER } from './lights-config.ts';
 // runs on into, cue after cue, in the order Eos fires them, up to a cue that does not run on, the end of the list, or
 // a cue the song already owns, a link back. A song's cue and its chain are that song's, its owned cues, and a cue is
 // one song's: a chain that runs on into another song's cue of the set, or into a cue of another song's chain, is a
-// problem. So is a cue of a chain that runs on by a link to a cue the list does not hold, a cue of another list among
-// them, since what Eos fires from it is not this list's.
+// problem. So is a chain that runs on into the cue of a song past the set's last, one labelled with the song cue label
+// of a higher number or reset to it: a set with fewer songs leaves that cue as it is (setlist-controller#315). So is a
+// cue of a chain that runs on by a link to a cue the list does not hold, a cue of another list among them, since what
+// Eos fires from it is not this list's.
 //
 // Colour tracks forward in list order, so a song's colour would show in the cue after each cue it owns. The restore
 // cues are the cues no song owns that stand straight after an owned cue in the list: each gets the colour the template
@@ -53,7 +55,8 @@ export function findSongCues(
   songs: BuiltSong[],
   { songCueLabel, cueList, previousTitles }: { songCueLabel: string; cueList: number; previousTitles?: string[] },
 ): SongCues {
-  const labelOf = (song: BuiltSong) => songCueLabel.replaceAll(SONG_NUMBER, String(song.position));
+  const labelAt = (position: number) => songCueLabel.replaceAll(SONG_NUMBER, String(position));
+  const labelOf = (song: BuiltSong) => labelAt(song.position);
   // The place in the list of each song's cue, in set order, undefined for a song with none.
   const taken = new Set<number>();
   const free = (name: string) => cues.findIndex((cue, at) => !taken.has(at) && nameKey(cue.label) === nameKey(name));
@@ -68,6 +71,8 @@ export function findSongCues(
   // Trailing cues previously labelled for songs past the new set length (e.g. after --drop) are
   // reset back to their template label ("Song N") so no stale song title remains in the cue list.
   const reset: { cue: string; label: string }[] = [];
+  // The number of the song past the set's last that each cue of the list no song took is for, by the cue's place.
+  const unused = new Map<number, number>();
   if (previousTitles !== undefined) {
     for (let index = songs.length; index < previousTitles.length; index++) {
       const previous = previousTitles[index];
@@ -75,9 +80,14 @@ export function findSongCues(
       const at = free(previous);
       if (at >= 0) {
         taken.add(at);
-        reset.push({ cue: cues[at]!.number, label: songCueLabel.replaceAll(SONG_NUMBER, String(index + 1)) });
+        reset.push({ cue: cues[at]!.number, label: labelAt(index + 1) });
+        unused.set(at, index + 1);
       }
     }
+  }
+  for (const [at, { label }] of cues.entries()) {
+    const number = taken.has(at) ? undefined : (label.match(/\d+/g) ?? []).map(Number).find((held) => held > songs.length && nameKey(labelAt(held)) === nameKey(label));
+    if (number !== undefined) unused.set(at, number);
   }
   // The extra songs are the ones after the last song that has a cue. A song with no cue before that one, and every
   // song when none has a cue, is missing its cue.
@@ -109,6 +119,10 @@ export function findSongCues(
             ? `the cue of song ${held.song.position}, ${held.song.title}. A song's chain has to end before another song's cue.`
             : `which is in the chain of ${named(held)}. A cue can be in the chain of one song only.`;
         return { problem: `the chain of ${named(songCue)} runs on into cue ${cueList}/${cues[next]!.number}, ${whose}` };
+      }
+      const unusedSong = unused.get(next);
+      if (unusedSong !== undefined) {
+        return { problem: `the chain of ${named(songCue)} runs on into cue ${cueList}/${cues[next]!.number}, the cue for song ${unusedSong}, which this set does not have. A song's chain has to end before another song's cue.` };
       }
       owner.set(next, songCue);
       songCue.chain.push(cues[next]!.number);

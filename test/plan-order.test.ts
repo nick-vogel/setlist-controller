@@ -75,8 +75,9 @@ describe('the walk', () => {
     expect(walkOrder(['Verse', 'Chorus', 'Bridge', 'Outro'], ['Verse', 'Chorus', 'Bridge', 'Chorus'])).toMatchObject({ ok: true, skipped: [3] });
   });
 
-  it('stops on an entry no section of the file matches', () => {
-    expect(walkOrder(GOODNESS_OF_GOD, ['Intro', 'Verse 1', 'Pre Chorus', 'Chorus'])).toEqual({ ok: false, unmatched: 'Pre Chorus' });
+  it('names every entry no section of the file matches, each name once, and walks nothing', () => {
+    expect(walkOrder(GOODNESS_OF_GOD, ['Intro', 'Verse 1', 'Pre Chorus', 'Chorus'])).toEqual({ ok: false, unmatched: ['Pre Chorus'] });
+    expect(walkOrder(GOODNESS_OF_GOD, ['Pre Chorus', 'Chorus', 'Tag 2', 'pre  chorus'])).toEqual({ ok: false, unmatched: ['Pre Chorus', 'Tag 2'] });
   });
 
   it("walks the November 1 plan's recorded orders over the fixture songs", () => {
@@ -137,6 +138,14 @@ describe('the planned loops', () => {
     expect(loops).toEqual({ loops: new Map(), warnings: [{ kind: 'unmatched', entry: 'Pre Chorus' }] });
   });
 
+  it('warns of every order entry no section of the file matches, not only the first', () => {
+    const { warnings } = plannedLoops({ sections: ['Intro', 'Verse', 'Chorus'], order: ['Intro', 'Outro', 'Chorus', 'Tag 2'], notes: [] });
+    expect(warnings).toEqual([
+      { kind: 'unmatched', entry: 'Outro' },
+      { kind: 'unmatched', entry: 'Tag 2' },
+    ]);
+  });
+
   it('writes no flag for an empty order', () => {
     expect(plannedLoops({ sections: GOODNESS_OF_GOD, order: [], notes: [] })).toEqual({ loops: new Map(), warnings: [] });
   });
@@ -161,6 +170,23 @@ describe('the planned loops', () => {
     );
   });
 
+  it('loops open the numbered sections a loop note names when the order writes them with their numbers', () => {
+    const sections = ['Verse', 'Chorus 1', 'Chorus 2'];
+    const bothChoruses = new Map([
+      [1, { passes: null }],
+      [2, { passes: null }],
+    ]);
+    expect(plannedLoops({ sections, order: [], notes: ['loop Chorus'] })).toEqual({ loops: bothChoruses, warnings: [] });
+    expect(plannedLoops({ sections, order: ['Verse', 'Chorus 1', 'Chorus 2'], notes: ['loop Chorus'] })).toEqual({ loops: bothChoruses, warnings: [] });
+  });
+
+  it('loops open only the sections of the entries written as the note names them, when the order holds one', () => {
+    // "Chorus" is an entry of this order, so the note means it, and not the "Chorus 1" beside it.
+    const { loops, warnings } = plannedLoops({ sections: ['Verse', 'Chorus 1', 'Chorus'], order: ['Verse', 'Chorus 1', 'Chorus'], notes: ['loop Chorus'] });
+    expect(loops).toEqual(new Map([[2, { passes: null }]]));
+    expect(warnings).toEqual([]);
+  });
+
   it('loops open over a count on the same section', () => {
     const loops = plannedLoops({ sections: ['Verse', 'Chorus', 'Vamp'], order: ['Verse', 'Chorus', 'Vamp', 'Vamp', 'Vamp'], notes: ['loop Vamp'] });
     expect(loops).toEqual({ loops: new Map([[2, { passes: null }]]), warnings: [] });
@@ -175,6 +201,22 @@ describe('the planned loops', () => {
       loops: new Map(),
       warnings: [{ kind: 'note', name: 'Refrain' }],
     });
+  });
+});
+
+describe('a loop note and the sections the built set drops', () => {
+  const sections = ['Verse', 'Outro', 'Ending'];
+  const dropped = new Set([2]);
+
+  it('warns of a note that names only dropped sections, with an order and with none', () => {
+    expect(plannedLoops({ sections, order: [], notes: ['loop Ending'], dropped }).warnings).toEqual([{ kind: 'note', name: 'Ending' }]);
+    expect(plannedLoops({ sections, order: sections, notes: ['loop Ending'], dropped }).warnings).toEqual([{ kind: 'note', name: 'Ending' }]);
+  });
+
+  it('gives no warning for a note that names a section the set holds beside a dropped one', () => {
+    const { loops, warnings } = plannedLoops({ sections: ['Verse', 'Outro', 'Ending', 'Outro'], order: [], notes: ['loop Outro'], dropped: new Set([2, 3]) });
+    expect(loops.get(1)).toEqual({ passes: null });
+    expect(warnings).toEqual([]);
   });
 });
 
@@ -257,7 +299,7 @@ describe('the planned skips and jumps', () => {
     // With a Count Off, its last bar makes the skip; with none, playback starts on the Intro and plays it whole.
     const input = { sections: ['Intro', 'Verse', 'Chorus'], order: ['Verse', 'Chorus'], notes: [] };
     expect(plannedFlags(input)).toEqual({ flags: new Map([[0, { skip: true }]]), warnings: [] });
-    expect(plannedFlags({ ...input, countOff: false })).toEqual({ flags: new Map(), warnings: [{ kind: 'path', entry: 'Verse' }] });
+    expect(plannedFlags({ ...input, countOff: false })).toEqual({ flags: new Map(), warnings: [{ kind: 'noCountOff' }] });
     // A skip after the first section still plays with no Count Off.
     expect(plannedFlags({ sections: ['Intro', 'Verse', 'Chorus'], order: ['Intro', 'Chorus'], notes: [], countOff: false })).toEqual({
       flags: new Map([[1, { skip: true }]]),

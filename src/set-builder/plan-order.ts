@@ -17,16 +17,18 @@ export type StepKind = 'next' | 'skip-to' | 'back' | 'again';
 export type OrderStep = { entry: string; section: number; kind: StepKind };
 
 // The walk's steps, one per entry, and the sections it never plays, in file order: those it passes over, and those after
-// the last entry's section, so an order that leaves out the end of the file ends the song early; or the first entry no
-// section of the file matches, as written.
-export type OrderWalk = { ok: true; steps: OrderStep[]; skipped: number[] } | { ok: false; unmatched: string };
+// the last entry's section, so an order that leaves out the end of the file ends the song early; or every entry no
+// section of the file matches, as written, in the order's order, each name once by the name rule.
+export type OrderWalk = { ok: true; steps: OrderStep[]; skipped: number[] } | { ok: false; unmatched: string[] };
 
 // Walks the order over the sections from before the first section. An entry that repeats the one before it takes the
 // section right after the one playing when it matches, and otherwise plays the section playing again. Any other entry
 // takes the first matching section after the one playing, passing over the sections between; with none after, the
 // nearest matching section at or before the one playing, which plays it again when it is the one playing, and steps
-// back otherwise. An entry no section matches stops the walk.
+// back otherwise. An order with an entry no section matches is not walked.
 export function walkOrder(sections: readonly string[], order: readonly string[]): OrderWalk {
+  const unmatched = order.filter((entry) => !sections.some((section) => orderNameMatches(entry, section)));
+  if (unmatched.length > 0) return { ok: false, unmatched: unmatched.filter((entry, index) => unmatched.findIndex((other) => sameName(entry, other)) === index) };
   const steps: OrderStep[] = [];
   const passed = new Set<number>();
   let cursor = -1;
@@ -46,7 +48,7 @@ export function walkOrder(sections: readonly string[], order: readonly string[])
         if (behind !== -1) step = { entry, section: behind, kind: behind === cursor ? 'again' : 'back' };
       }
     }
-    if (step === undefined) return { ok: false, unmatched: entry };
+    if (step === undefined) throw new Error(`The order entry "${entry}" matches no section.`);
     steps.push(step);
     cursor = step.section;
     previous = entry;
@@ -64,9 +66,10 @@ export function loopNote(note: string): string | undefined {
 
 // What a song's order and notes say that the build cannot follow: an order entry no section of the song is named, so
 // the song plays in file order with no counted loop, skip or jump; a loop note whose name flags no section the song
-// plays; or the first entry of an order the skip and jump flags cannot play, so the song plays in file order with its
-// loops and no skip or jump.
-export type OrderWarning = { kind: 'unmatched'; entry: string } | { kind: 'note'; name: string } | { kind: 'path'; entry: string };
+// plays; the first entry of an order the skip and jump flags cannot play, so the song plays in file order with its
+// loops and no skip or jump; or an order that leaves out the first section of a song with no Count Off, where playback
+// starts, so the song plays the same way.
+export type OrderWarning = { kind: 'unmatched'; entry: string } | { kind: 'note'; name: string } | { kind: 'path'; entry: string } | { kind: 'noCountOff' };
 
 // The flags a section of a song carries, its planned jump's target by index into the sections.
 export type PlannedFlags = { loop?: PlannedLoop; skip?: true; jump?: number };
@@ -78,8 +81,8 @@ export type PlannedFlags = { loop?: PlannedLoop; skip?: true; jump?: number };
 // set drops (`dropped`, as an overlap drops its song's Ending and every section after it), where the song hands off: an
 // order that comes back from a dropped section to a held one cannot be played. They are written only when a skip of the
 // first section has a Count Off to jump from (`countOff`): with none, playback starts on the first section and plays it
-// whole. Otherwise the song gets its loops alone and a warning that names the first entry the flags cannot play. An
-// empty order, or one the walk stops on, flags no skip or jump.
+// whole, and the warning says so. Otherwise the song gets its loops alone and a warning that names the first entry the
+// flags cannot play. An empty order, or one with an unmatched name, flags no skip or jump.
 export function plannedFlags({
   sections,
   order,
@@ -93,7 +96,7 @@ export function plannedFlags({
   dropped?: ReadonlySet<number>;
   countOff?: boolean;
 }): { flags: Map<number, PlannedFlags>; warnings: OrderWarning[] } {
-  const { loops, warnings } = plannedLoops({ sections, order, notes });
+  const { loops, warnings } = plannedLoops({ sections, order, notes, dropped });
   const loopsOnly = new Map([...loops].map(([index, loop]) => [index, { loop }]));
   const walk = order.length === 0 ? undefined : walkOrder(sections, order);
   if (!walk?.ok) return { flags: loopsOnly, warnings };
@@ -112,9 +115,9 @@ export function plannedFlags({
   const steps = tail === -1 ? walk.steps : walk.steps.slice(0, tail);
   const handOff = tail === -1 ? steps.at(-1) : walk.steps[tail];
   const path = playedPath(held.map(({ loop, ...rest }) => ({ ...rest, ...(loop && { plannedLoop: loop }) })));
+  if (!countOff && held[0]?.skip) return { flags: loopsOnly, warnings: [...warnings, { kind: 'noCountOff' }] };
   const unplayed =
-    !countOff && held[0]?.skip ? walk.steps[0]?.entry
-    : steps.length === 0 ? walk.steps[0]?.entry
+    steps.length === 0 ? walk.steps[0]?.entry
     : (firstUnplayed(steps, path, held, handOff) ?? (returns ? handOff?.entry : undefined));
   if (unplayed === undefined) return { flags: new Map([...flags].toSorted(([a], [b]) => a - b)), warnings };
   return { flags: loopsOnly, warnings: [...warnings, { kind: 'path', entry: unplayed }] };
@@ -136,18 +139,30 @@ function firstUnplayed(steps: readonly OrderStep[], path: readonly number[], fla
 
 // The planned loop of each section the song's order and notes flag, by section index, and the warnings. A section the
 // walk plays again right after itself is a counted loop of 1 + the repeats in that run, and a section looped at more
-// than one place keeps the passes of the first. An empty order, or one the walk stops on, flags no counted loop: the
+// than one place keeps the passes of the first. An empty order, or one with an unmatched name, flags no counted loop: the
 // song plays in file order. Each loop note flags open every section the song plays under its name: the sections the
-// walk takes for an entry of that name, or, playing in file order, every section of that name by the order name rule.
-// Open replaces a count on the same section. A note whose name flags no section is a warning.
-function plannedLoops({ sections, order, notes }: { sections: readonly string[]; order: readonly string[]; notes: readonly string[] }): {
+// walk takes for an entry of that name, or, with no entry of that name, each section the walk plays whose own name is
+// the note's by the order name rule, so "loop Chorus" flags the "Chorus 1" and "Chorus 2" of an order that numbers
+// them. Playing in file order, it is every section of that name by the order name rule. Open replaces a count on the
+// same section. A note whose name flags no section, or only sections the built set drops, is a warning.
+function plannedLoops({
+  sections,
+  order,
+  notes,
+  dropped,
+}: {
+  sections: readonly string[];
+  order: readonly string[];
+  notes: readonly string[];
+  dropped: ReadonlySet<number>;
+}): {
   loops: Map<number, PlannedLoop>;
   warnings: OrderWarning[];
 } {
   const loops = new Map<number, PlannedLoop>();
   const warnings: OrderWarning[] = [];
   const walk = order.length === 0 ? undefined : walkOrder(sections, order);
-  if (walk && !walk.ok) warnings.push({ kind: 'unmatched', entry: walk.unmatched });
+  if (walk && !walk.ok) warnings.push(...walk.unmatched.map((entry): OrderWarning => ({ kind: 'unmatched', entry })));
   const steps = walk?.ok ? walk.steps : undefined;
   if (steps) {
     steps.forEach((step, index) => {
@@ -158,11 +173,20 @@ function plannedLoops({ sections, order, notes }: { sections: readonly string[];
     });
   }
   for (const name of notes.map(loopNote).filter((name) => name !== undefined)) {
-    const flagged = steps
-      ? steps.filter((step) => sameName(step.entry, name)).map((step) => step.section)
-      : sections.flatMap((section, index) => (orderNameMatches(name, section) ? [index] : []));
-    if (flagged.length === 0) warnings.push({ kind: 'note', name });
+    const flagged = notedSections(name, sections, steps);
+    if (flagged.every((index) => dropped.has(index))) warnings.push({ kind: 'note', name });
     for (const index of flagged) loops.set(index, { passes: null });
   }
   return { loops: new Map([...loops].toSorted(([a], [b]) => a - b)), warnings };
+}
+
+// The sections a loop note's name flags, by index: with the steps of an order, those of the entries of that name, or,
+// with none, the sections it plays of that name by the order name rule; without, every section of that name.
+function notedSections(name: string, sections: readonly string[], steps: readonly OrderStep[] | undefined): number[] {
+  const named = sections.flatMap((section, index) => (orderNameMatches(name, section) ? [index] : []));
+  if (steps === undefined) return named;
+  const entered = steps.filter((step) => sameName(step.entry, name)).map((step) => step.section);
+  if (entered.length > 0) return entered;
+  const played = new Set(steps.map((step) => step.section));
+  return named.filter((index) => played.has(index));
 }
