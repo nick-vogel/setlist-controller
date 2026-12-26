@@ -1,6 +1,5 @@
-import { countInLandsOn } from '../../src/shared/count-in.ts';
 import { activeSong } from '../../src/shared/safe-mode.ts';
-import { stepTarget } from '../../src/shared/section-step.ts';
+import { countInStep, stepTarget } from '../../src/shared/section-step.ts';
 import { sameSection, sectionAt, type Section, type SectionAddress, type SetList, type Snapshot } from '../../src/shared/snapshot.ts';
 
 // Whether a jump waits for a section, and the classes that mark it as playing, as waiting, as
@@ -29,7 +28,7 @@ export function sectionState(
 // calls it, they cross into the neighbouring song by the rule in section-step.ts, and each is off where
 // it has nowhere to go, or where Safe Mode would refuse it: a step into another song while Live plays
 // with Safe Mode on. During a held count-in both move its target inside its song whichever view asks,
-// so they are off where the move would leave the sections a count-in can land on.
+// so they are off where the move has no section a count-in can land on (countInStep).
 export function sectionControlState(
   set: SetList,
   now: Snapshot['now'],
@@ -39,7 +38,6 @@ export function sectionControlState(
   across?: { position: Snapshot['position']; playing: Snapshot['playing']; safeMode: Snapshot['safeMode'] },
 ) {
   const looping = loop !== null;
-  const song = now && set.songs.find((candidate) => candidate.number === now.song);
   const target = jump ?? now;
   const section = target && sectionAt(set, target);
   const held =
@@ -47,10 +45,9 @@ export function sectionControlState(
       ? { song: set.songs.find((candidate) => candidate.number === jump.song), section: jump.section }
       : null;
   const canStep = (direction: 'next' | 'previous') => {
-    if (held) return held.song !== undefined && countInLandsOn(held.song, held.section + (direction === 'next' ? 1 : -1));
-    if (!across) return direction === 'previous' ? now !== null : now !== null && (now.next !== 'end' || (song?.endCue ?? null) !== null);
-    const step = stepTarget(set, now, across.position, direction, true);
-    return step !== null && !(across.safeMode && across.playing && step.song !== activeSong(countIn, jump, now));
+    if (held) return held.song !== undefined && countInStep(held.song, held.section, direction) !== null;
+    const step = stepTarget(set, now, across?.position ?? null, direction, across !== undefined);
+    return step !== null && !(across?.safeMode && across.playing && step.song !== activeSong(countIn, jump, now));
   };
   const canPrevious = canStep('previous');
   const canNext = canStep('next');

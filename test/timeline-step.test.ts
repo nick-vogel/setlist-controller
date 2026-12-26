@@ -75,8 +75,8 @@ async function jumpsBefore(leader: Client, song: number, section: number, cue: n
   return jumps().slice(0, -1);
 }
 
-async function playingAt(position: number, safeMode: boolean) {
-  rig = await startRig(SET, { playing: true, position });
+async function playingAt(position: number, safeMode: boolean, set = SET) {
+  rig = await startRig(set, { playing: true, position });
   const leader = await rig.connectLeader();
   await leader.snapshot((snapshot) => at(position)(snapshot) && snapshot.playing);
   if (!safeMode) {
@@ -142,6 +142,59 @@ describe('across, playing with Safe Mode off', () => {
 
     await liveHasJumps(1);
     expect(jumps()).toEqual([CUES.songOneEnding]);
+  });
+});
+
+describe('across, on a song that ends on a Pad Out with no End cue', () => {
+  it("Next from the Ending passes over the Pad Out and jumps to the next song's Intro at once (setlist-controller#94)", async () => {
+    const set: CuePoint[] = [
+      { name: '1 - Count Off', time: 0 },
+      { name: '1 - Intro', time: 8 },
+      { name: '1 - Ending', time: 24 },
+      { name: '1 - Pad Out', time: 40 },
+      { name: '2 - Count Off', time: 56 },
+      { name: '2 - Intro', time: 64 },
+      { name: '2 - End', time: 80 },
+    ];
+    const { leader } = await playingAt(28, false, set);
+
+    leader.send(across('next'));
+
+    await liveHasJumps(1);
+    expect((await leader.snapshot((snapshot) => snapshot.jump !== null)).jump).toEqual({ song: 2, section: 1 });
+  });
+});
+
+describe('over skipped sections', () => {
+  // Song 1's Ending and song 2's Verse 2 are skipped.
+  const SKIPS: CuePoint[] = [
+    { name: '1 - Count Off', time: 0 },
+    { name: '1 - Intro', time: 8 },
+    { name: '1 - Ending +SKIP', time: 24 },
+    { name: '1 - End', time: 40 },
+    { name: '2 - Count Off', time: 40 },
+    { name: '2 - Verse 1', time: 48 },
+    { name: '2 - Verse 2 +SKIP', time: 64 },
+    { name: '2 - Chorus', time: 80 },
+    { name: '2 - End', time: 96 },
+  ];
+  const songOneIntro = 1;
+  const songTwoVerseOne = 5;
+
+  it("Previous passes over a skipped section in the song, and a skipped last section of the song before (setlist-controller#96)", async () => {
+    const { leader } = await playingAt(84, false, SKIPS);
+
+    leader.send({ kind: 'previous' });
+    await liveHasJumps(1);
+    leader.send(across('previous'));
+    await liveHasJumps(2);
+    expect(jumps()).toEqual([songTwoVerseOne, songTwoVerseOne]);
+
+    rig!.live.setPosition(50);
+    await leader.snapshot(at(50));
+    leader.send(across('previous'));
+    await liveHasJumps(3);
+    expect(jumps().at(-1)).toBe(songOneIntro);
   });
 });
 
@@ -508,11 +561,23 @@ describe("Timeline view's Previous and Next", () => {
     expect(steps({ position: 154, now: null }, 'timeline')).toEqual({ previous: true, next: false });
   });
 
+  it('disable Previous where every section before is skipped and so is the one playing, in Setlist view too', () => {
+    const skipped = { ...UI_SET.songs[2]!, number: 1 };
+    const set = { songs: [{ ...skipped, sections: skipped.sections.map((section, index) => (index < 2 ? { ...section, skip: true as const } : section)) }], warnings: [] };
+    expect(steps({ set, position: 122, now: playhead(1, 1, 2) }, 'setlist')).toEqual({ previous: false, next: true });
+    expect(steps({ set, position: 138, now: playhead(1, 2, 'end') }, 'setlist')).toEqual({ previous: true, next: true });
+  });
+
   it("keep a held count-in's edges inside its song, and cross once it has landed", () => {
     const held = { playing: true, position: 74, now: playhead(2, 0, 1), countIn: true };
     expect(steps({ ...held, jump: { song: 2, section: 2 } }, 'timeline')).toEqual({ previous: true, next: false });
     expect(steps({ ...held, jump: { song: 2, section: 1 } }, 'timeline')).toEqual({ previous: false, next: true });
     expect(steps({ ...held, jump: { song: 2, section: 1 } }, 'setlist')).toEqual({ previous: false, next: true });
+
+    // Song 1 with its Ending skipped: nothing after the Verse but the Pad, which no count-in lands on.
+    const first = UI_SET.songs[0]!;
+    const set = { ...UI_SET, songs: [{ ...first, sections: first.sections.map((section, index) => (index === 3 ? { ...section, skip: true as const } : section)) }, ...UI_SET.songs.slice(1)] };
+    expect(steps({ ...held, set, now: playhead(1, 1, 2), jump: { song: 1, section: 2 } }, 'timeline')).toEqual({ previous: true, next: false });
 
     const landed = { playing: true, safeMode: false, position: 98, now: playhead(2, 2, 'end') };
     expect(steps(landed, 'timeline')).toEqual({ previous: true, next: true });

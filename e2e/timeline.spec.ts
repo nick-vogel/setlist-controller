@@ -37,7 +37,7 @@ const START = '/live/song/start_playing';
 const SET_LOOP = '/live/song/set/loop';
 const GET_VOLUME = '/live/track/get/volume';
 const SONG_1_VERSE_SECTION = 2;
-const SONG_1_PAD_CUE = 3;
+const SONG_1_END_CUE = 4;
 const SONG_2_CHORUS_CUE = 6;
 const BEAT_MS = 500;
 
@@ -313,9 +313,10 @@ test('MD transport bar: single-tap Pause stops Live (while Setlist Stop still ho
   await expect(loopButton).toHaveAttribute('aria-pressed', 'false');
   await expect(page.locator('.timeline-loop-brace')).toHaveCount(0);
 
-  // Next and Previous send quantized section jumps.
+  // Next and Previous send quantized jumps. The Verse is song 1's last section, so Next passes over its
+  // Pad to its End (setlist-controller#94).
   await transport.getByRole('button', { name: 'Next' }).click();
-  await expect.poll(() => rig.received(JUMP).at(-1)?.args).toEqual([SONG_1_PAD_CUE]);
+  await expect.poll(() => rig.received(JUMP).at(-1)?.args).toEqual([SONG_1_END_CUE]);
   await transport.getByRole('button', { name: 'Previous' }).click();
   await expect.poll(() => rig.received(JUMP).at(-1)?.args).toEqual([1]); // Song 1 Intro
 

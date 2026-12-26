@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { firstSection, lastSection, stepTarget } from '../src/shared/section-step.ts';
+import { countInStep, firstSection, lastSection, stepTarget } from '../src/shared/section-step.ts';
 import type { Section, SetList, Song } from '../src/shared/snapshot.ts';
 
 // Builds a song from its section names and start beats, with each section ending on the next one, and
@@ -49,12 +49,41 @@ describe('a step inside the song', () => {
     for (const across of [false, true]) {
       expect(stepTarget(SET, at(1, 2), 30, 'next', across), `across=${across}`).toEqual(at(1, 3));
       expect(stepTarget(SET, at(1, 2), 30, 'previous', across), `across=${across}`).toEqual(at(1, 1));
-      // Next onto the Pad, and from the Pad to the song's End.
-      expect(stepTarget(SET, at(1, 3), 44, 'next', across), `across=${across}`).toEqual(at(1, 4));
+      // Next from the Pad to the song's End.
       expect(stepTarget(SET, at(1, 4), 58, 'next', across), `across=${across}`).toEqual({ song: 1, section: 'end' });
       // Previous from the Pad to the Ending.
       expect(stepTarget(SET, at(1, 4), 58, 'previous', across), `across=${across}`).toEqual(at(1, 3));
     }
+  });
+});
+
+describe("Next from a song's last section, with a Pad after it", () => {
+  const PAD_OUT = song(2, [['Count Off', 72], ['Intro', 80], ['Ending', 96], ['Pad Out', 104]], null, 6);
+
+  it("passes over the Pad to the song's End with across, and steps onto the Pad without", () => {
+    expect(stepTarget(SET, at(1, 3), 44, 'next', true)).toEqual({ song: 1, section: 'end' });
+    expect(stepTarget(SET, at(1, 3), 44, 'next', false)).toEqual(at(1, 4));
+  });
+
+  it("passes over the Pad into the next song in a song with no End cue, and steps onto it in the set's last song", () => {
+    const set: SetList = { songs: [SONG_1, PAD_OUT, SONG_3], warnings: [] };
+    expect(stepTarget(set, at(2, 2), 98, 'next', true)).toEqual(at(3, 1));
+    expect(stepTarget(set, at(2, 2), 98, 'next', false)).toEqual(at(2, 3));
+    // Nothing to cross to: the press still does what it did.
+    expect(stepTarget({ songs: [SONG_1, PAD_OUT], warnings: [] }, at(2, 2), 98, 'next', true)).toEqual(at(2, 3));
+  });
+
+  it('steps through a Pad between two sections, and from a Pad onto the Pad Out after it', () => {
+    const pads = song(1, [['Count Off', 0], ['Verse', 8], ['Pad', 24], ['Ending', 40], ['Pad', 48], ['Pad Out', 56]], 64, 0);
+    const set: SetList = { songs: [pads, SONG_2], warnings: [] };
+    expect(stepTarget(set, at(1, 1), 10, 'next', true)).toEqual(at(1, 2));
+    expect(stepTarget(set, at(1, 2), 26, 'next', true)).toEqual(at(1, 3));
+    expect(stepTarget(set, at(1, 3), 42, 'next', true)).toEqual({ song: 1, section: 'end' });
+    expect(stepTarget(set, at(1, 4), 50, 'next', true)).toEqual(at(1, 5));
+  });
+
+  it("goes to a planned jump's target from the last section, with and without across", () => {
+    for (const across of [false, true]) expect(stepTarget(SET, { ...at(1, 3), next: 1 }, 44, 'next', across)).toEqual(at(1, 1));
   });
 });
 
@@ -74,6 +103,59 @@ describe('Next by the planned order', () => {
     // Song 2 has none: from its Intro with the Chorus skipped, Next crosses only with across.
     expect(stepTarget(SET, { ...at(2, 1), next: 'end' }, 84, 'next', true)).toEqual(at(3, 1));
     expect(stepTarget(SET, { ...at(2, 1), next: 'end' }, 84, 'next', false)).toBeNull();
+  });
+});
+
+// The same songs with sections skipped by `+SKIP`, each named by song number and section index.
+function skipping(...skips: [number, number][]): SetList {
+  const songs = SET.songs.map((song) => ({
+    ...song,
+    sections: song.sections.map((section, index) => (skips.some(([number, at]) => number === song.number && at === index) ? { ...section, skip: true as const } : section)),
+  }));
+  return { songs, warnings: [] };
+}
+
+describe('Previous and Next over skipped sections', () => {
+  it('Previous goes to the section before that is not skipped, with and without across', () => {
+    for (const across of [false, true]) {
+      expect(stepTarget(skipping([1, 2]), at(1, 3), 44, 'previous', across), `across=${across}`).toEqual(at(1, 1));
+      expect(stepTarget(skipping([1, 3], [1, 2]), at(1, 4), 58, 'previous', across), `across=${across}`).toEqual(at(1, 1));
+      // From a skipped section the leader tapped.
+      expect(stepTarget(skipping([1, 2], [1, 3]), at(1, 3), 44, 'previous', across), `across=${across}`).toEqual(at(1, 1));
+    }
+  });
+
+  it("Previous with every section before skipped goes back to the section's own start, and from a skipped one nowhere", () => {
+    const noCountOff: SetList = { songs: [song(1, [['Intro', 0], ['Verse', 16], ['Chorus', 32]], 48, 0)], warnings: [] };
+    noCountOff.songs[0]!.sections[0]!.skip = true;
+    expect(stepTarget(noCountOff, at(1, 1), 20, 'previous', false)).toEqual(at(1, 1));
+    expect(stepTarget(noCountOff, at(1, 0), 4, 'previous', false)).toBeNull();
+  });
+
+  it("crosses to the next song's first section that is not skipped", () => {
+    expect(stepTarget(skipping([3, 1]), at(2, 2), 100, 'next', true)).toEqual(at(3, 2));
+    expect(stepTarget(skipping([2, 1]), null, 66, 'next', true)).toEqual(at(2, 2));
+  });
+
+  it("crosses back to the previous song's last section that is not skipped, from a song's first one that is not", () => {
+    expect(stepTarget(skipping([1, 3]), at(2, 1), 84, 'previous', true)).toEqual(at(1, 2));
+    expect(stepTarget(skipping([1, 3]), null, 66, 'previous', true)).toEqual(at(1, 2));
+    // Song 2's Intro skipped: its Chorus is its first section, and a step back from either leaves the song.
+    expect(stepTarget(skipping([2, 1]), at(2, 2), 100, 'previous', true)).toEqual(at(1, 3));
+    expect(stepTarget(skipping([2, 1]), at(2, 1), 84, 'previous', true)).toEqual(at(1, 3));
+  });
+
+  it('Next passes over the Pad from the last section that is not skipped', () => {
+    expect(stepTarget(skipping([1, 3]), { ...at(1, 2), next: 4 }, 30, 'next', true)).toEqual({ song: 1, section: 'end' });
+  });
+});
+
+describe("a held count-in's step", () => {
+  it('Next passes over a planned jump to a skipped section, to the next section after it that is not', () => {
+    const jumping: Song = { ...SONG_1, sections: SONG_1.sections.map((section, index) => (index === 2 ? { ...section, jump: 1 } : section)) };
+    expect(countInStep(jumping, 2, 'next')).toBe(1);
+    const skipped: Song = { ...jumping, sections: jumping.sections.map((section, index) => (index === 1 ? { ...section, skip: true } : section)) };
+    expect(countInStep(skipped, 2, 'next')).toBe(3);
   });
 });
 

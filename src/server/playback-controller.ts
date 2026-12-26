@@ -4,7 +4,7 @@ import { COUNT_OFF, countInFor, countStart, isPad } from '../shared/count-in.ts'
 import { activeSong } from '../shared/safe-mode.ts';
 import { withSkip } from '../shared/locator-flags.ts';
 import { skipChange } from '../shared/section-skip.ts';
-import { stepTarget } from '../shared/section-step.ts';
+import { countInStep, stepTarget } from '../shared/section-step.ts';
 import {
   sameSection,
   gapAfter,
@@ -1044,6 +1044,18 @@ export function startPlaybackController(
     else sendCountIn();
   };
 
+  // Moves a held count-in's target where Previous or Next goes from it (countInStep), and says whether
+  // there was anywhere to go.
+  const stepCountIn = (direction: 'next' | 'previous') => {
+    const held = waitingJump;
+    const song = held && set?.songs.find((candidate) => candidate.number === held.song);
+    if (!held || held.section === 'end' || !song) return false;
+    const section = countInStep(song, held.section, direction);
+    if (section === null) return false;
+    retarget({ song: held.song, section });
+    return true;
+  };
+
   // Play from start while Live is stopped: Live jumps at once, and the jump moves its start marker,
   // which start_playing plays from; continue_playing would resume where Live last stopped and ignore
   // the jump (setlist-controller#13). No jump is kept waiting: when the playhead already sits on the
@@ -1774,23 +1786,20 @@ export function startPlaybackController(
         // a song's End. A bare Previous or Next never leaves the song; one from Timeline view, with
         // `across`, crosses into the neighbouring song by the rule in section-step.ts, which Safe Mode
         // refuses while Live plays (refuses). During a count-in both count from its target instead, with
-        // or without `across`, and move it one section, to one a count-in can land on, or are ignored:
-        // Next never reaches a Pad or End, Previous never the Count Off, and neither another song.
+        // or without `across`, and move it by countInStep, Next to the section the Next line names and
+        // Previous back one, both past skipped sections, or are ignored: Next never reaches a Pad or End,
+        // Previous never the Count Off, and neither another song.
         case 'next': {
-          if (countIn && waitingJump && waitingJump.section !== 'end') {
-            const following = { song: waitingJump.song, section: waitingJump.section + 1 };
-            if (!landsOn(following)) return;
-            retarget(following);
+          if (heldCountIn()) {
+            if (!stepCountIn('next')) return;
             break;
           }
           if (!step('next', command.across === true)) return;
           break;
         }
         case 'previous': {
-          if (countIn && waitingJump && waitingJump.section !== 'end') {
-            const before = { song: waitingJump.song, section: waitingJump.section - 1 };
-            if (!landsOn(before)) return;
-            retarget(before);
+          if (heldCountIn()) {
+            if (!stepCountIn('previous')) return;
             break;
           }
           if (!step('previous', command.across === true)) return;
