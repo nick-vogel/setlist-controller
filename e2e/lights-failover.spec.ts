@@ -226,7 +226,10 @@ test('a question closes for good once another producer page has moved the lights
   await expect(row.locator('.connection-picked')).toHaveText('Mac: Production Mac');
   await expect(question).toHaveCount(0);
   await expect(mac).toBeFocused();
-  // Back on the iMac, the question the first page closed stays closed.
+  // Back on the iMac, the question the first page closed stays closed. The other page hears of its own move
+  // on its own socket, maybe after the first page does, and until then the iMac is still its pick, so a
+  // choice of it there asks nothing, and no person could make one.
+  await expect(other.mac).toHaveValue('Production Mac');
   await other.mac.selectOption('iMac');
   await other.row.getByRole('dialog').getByRole('button', { name: 'Move the lights', exact: true }).tap();
   await expect(row.locator('.connection-picked')).toHaveText('Mac: iMac');
