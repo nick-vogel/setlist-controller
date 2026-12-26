@@ -184,7 +184,7 @@ function PickField({
   const answer = (choice: string | null) => {
     setAsking(null);
     if (choice !== null) onPick(choice);
-    select.current?.focus();
+    focusAfterTap(select.current);
   };
   const noun = label.toLowerCase();
   const shown = picked && !options.some(({ id }) => id === picked.id) ? [...options, picked] : options;
@@ -215,6 +215,12 @@ function PickField({
       )}
     </>
   );
+}
+
+// Focuses a select once the tap that asked for it is over. Safari on an iPad or iPhone opens the menu of a
+// select focused during a tap, which would put the Macs back over the row the producer just answered.
+function focusAfterTap(select: HTMLSelectElement | null) {
+  setTimeout(() => select?.focus());
 }
 
 // The question a choice asks before it is sent, on the row under its pick, and not in the browser's own
@@ -248,7 +254,7 @@ export function PickQuestion({
     const element = box.current;
     const back = select.current;
     return () => {
-      if (element?.contains(document.activeElement)) back?.focus();
+      if (element?.contains(document.activeElement)) focusAfterTap(back);
     };
   }, [select]);
   useEffect(() => {

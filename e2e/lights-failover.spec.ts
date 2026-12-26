@@ -154,6 +154,27 @@ for (const { how, confirm } of CONFIRMS) {
   });
 }
 
+// Safari on an iPad or iPhone opens the menu of a select focused during a tap, over the row just answered.
+// Playwright's WebKit shows no such menu, so this holds the order that keeps it closed.
+for (const button of ['Cancel', 'Move the lights']) {
+  test(`${button} gives the focus back to the pick only once the tap is over`, async ({ page }) => {
+    const { mac, question } = await lightsOnTwoMacs(page);
+    await mac.selectOption('Production Mac');
+    await expect(cancelIn(question)).toBeFocused();
+    const order = await mac.evaluateHandle((select) => {
+      const seen: string[] = [];
+      window.addEventListener('click', () => seen.push('tap over'));
+      select.addEventListener('focus', () => seen.push('focus'));
+      return seen;
+    });
+
+    await question.getByRole('button', { name: button, exact: true }).tap();
+
+    await expect(mac).toBeFocused();
+    expect(await order.jsonValue()).toEqual(['tap over', 'focus']);
+  });
+}
+
 // Live plays on while the producer moves the Gadget II, so the hub keeps sending. The wait is past the time
 // after which a page that hears nothing opens a fresh socket.
 test('the page goes on hearing the server while the question is open past the silence limit, on the one socket it had', async ({ page }) => {
