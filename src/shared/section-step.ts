@@ -10,7 +10,7 @@ import { gapAfter, type JumpTarget, type SectionAddress, type SetList, type Song
 // End when it has an End cue, and Previous back one section, or with none before it back to its own
 // start. Neither lands on a section flagged to be skipped, inside the song or across: a song's first and
 // last sections are its first and last ones that are not skipped (setlist-controller#96).
-// Timeline view's buttons send `across`, which lets a step leave the song: Next from the last section of
+// Timeline view's buttons and the foot pedal send `across`, which lets a step leave the song: Next from the last section of
 // a song with no End cue, or from a song's End, goes to the next song's first section; Previous on a
 // song's first section or anything before it, the Count Off included, goes to the previous song's last
 // section, and from a song's End back to that song's last section. A Pad after the last section is not

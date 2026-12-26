@@ -263,7 +263,8 @@ export async function startServer(options: ServerOptions): Promise<Server> {
     onPhase: () => publish(),
   });
   // The pedal sits on the laptop, so its actions reach the controller directly, not through the
-  // hub's role check. An action is only ever loop, next or previous, never stop. Its status reaches
+  // hub's role check. An action is only ever loop, next or previous, never stop. Next and
+  // Previous cross into the song beside it by the Timeline view's rule (setlist-controller#95). Its status reaches
   // the setup screen on the laptop-only SETUP_PEDAL_API, so a message in publishes nothing.
   const pedal = startPedal({
     input: midiInput ?? noMidiInput,
@@ -271,7 +272,7 @@ export async function startServer(options: ServerOptions): Promise<Server> {
     // The connections config names the one MIDI source the pedal hears; with none, it hears nothing.
     source: connectionsConfig.midi.pedal,
     sourceProblems: connectionsConfig.midi.problems,
-    onAction: (action) => command({ kind: action }),
+    onAction: (action) => command(action === 'loop' ? { kind: action } : { kind: action, across: true, pedal: true }),
   });
   // Each target's status and arm state, which only the producer's snapshot carries. The targets
   // start once HTTP listens: the ones given directly, then the ones the connections config file

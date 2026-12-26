@@ -45,7 +45,7 @@ const SET: CuePoint[] = [
 ];
 const VERSE = 1;
 const BRIDGE = 3;
-const CUES = { songOneIntro: 1, verse: 4, chorus: 0, bridge: 5, songOneEnd: 3 };
+const CUES = { songOneIntro: 1, verse: 4, chorus: 0, bridge: 5, songOneEnd: 3, songTwoIntro: 2 };
 
 // The messages default.json maps, one per switch.
 const SWITCH_1 = [0xb0, 0x50, 0x7f];
@@ -180,12 +180,46 @@ describe('switch 3', () => {
     await vi.waitFor(() => expect(controlMessages()).toEqual([jumpTo(CUES.verse)]));
   });
 
-  it("jumps back to the start of a song's first section", async () => {
+  it("does nothing on the first song's first section, as the Timeline view's Previous", async () => {
     const { rig } = await startPlaying(5);
+    const leader = await rig.connectLeader();
 
     rig.midi.send(PEDAL, SWITCH_3);
 
-    await vi.waitFor(() => expect(controlMessages()).toEqual([jumpTo(CUES.songOneIntro)]));
+    await leaderBarrier(leader);
+    expect(controlMessages()).toEqual([jumpTo(CUES.bridge)]);
+  });
+});
+
+// The pedal steps by the Timeline view's rule, whichever view the leader has open (setlist-controller#95).
+describe('switches 2 and 3 at the edge of a song', () => {
+  it("cross into the song beside it with Safe Mode off, and are refused with it on while Live plays", async () => {
+    const { rig, viewer } = await startPlaying(74);
+    const leader = await rig.connectLeader();
+
+    rig.midi.send(PEDAL, SWITCH_3);
+    // A tap in song 2, which Safe Mode takes, reaches Live after anything the pedal sent before it.
+    leader.send({ kind: 'jump', song: 2, section: 0 });
+    await vi.waitFor(() => expect(controlMessages()).toEqual([jumpTo(CUES.songTwoIntro)]));
+
+    leader.send({ kind: 'set-safe-mode', enabled: false });
+    await viewer.snapshot((snapshot) => !snapshot.safeMode);
+    rig.midi.send(PEDAL, SWITCH_3);
+
+    await vi.waitFor(() => expect(controlMessages()).toEqual([jumpTo(CUES.songTwoIntro), jumpTo(CUES.bridge)]));
+  });
+
+  it("step on from a song's End to the next song while Live is stopped, and Play still resumes from the stop point", async () => {
+    rig = await startRig(SET, { playing: false, position: 64 }, { pedalConfig: DEFAULT_CONFIG, connectionsConfig: PEDAL_SOURCE });
+    const leader = await rig.connectLeader();
+    await leader.snapshot(at(64));
+
+    rig.midi.send(PEDAL, SWITCH_2);
+    await leader.snapshot((snapshot) => at(72)(snapshot) && snapshot.now?.song === 2);
+    leader.send({ kind: 'play' });
+
+    expect(await leader.snapshot((snapshot) => snapshot.playing)).toMatchObject({ position: 64 });
+    expect(controlMessages()).toEqual([jumpTo(CUES.songTwoIntro), expect.objectContaining({ address: CONTINUE })]);
   });
 });
 
