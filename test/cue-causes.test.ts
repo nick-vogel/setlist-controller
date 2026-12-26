@@ -292,14 +292,17 @@ describe('Play from start, and a start from the start of a section', () => {
     expect(target.cues).toEqual([COUNT_OFF_2]);
   });
 
-  it('keeps the cause play-from-start when a Play comes before Live reports a start from stopped', async () => {
+  it.each([
+    { what: 'a Play', command: { kind: 'play' } },
+    { what: 'a Count in', command: { kind: 'count-in', song: 2, section: 2 } },
+  ])('keeps the cause play-from-start when $what comes before Live reports a start from stopped', async ({ command }) => {
     const { target, live, lead, send, liveHas, play } = await armedRig(TWO_SONGS, { playing: false, position: 28 });
     live.holdReplies();
 
     send({ kind: 'play-from-start', song: 2 });
     await liveHas('/live/song/start_playing', 1);
-    send({ kind: 'play' });
-    // The server handles one connection's commands in order, so this snapshot comes after the Play.
+    send(command);
+    // The server handles one connection's commands in order, so this snapshot comes after the press.
     await lead({ kind: 'set-safe-mode', enabled: false }, (snapshot) => !snapshot.safeMode);
     live.releaseReplies();
     await play(1, 41);

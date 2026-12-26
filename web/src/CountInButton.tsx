@@ -15,18 +15,22 @@ export function CountInButton({
   now,
   playable,
   playing,
+  countIn,
+  starting,
   send,
 }: {
   song: Song | undefined;
   now: NowPlaying | null;
   playable: boolean;
   playing: boolean;
+  countIn: boolean;
+  starting: boolean;
   send(command: Command): void;
 }) {
-  // Count in starts from stopped, with the playhead in this song, on a section the server counts in
-  // to (count-in.ts), which End, between songs, is not.
+  // Count in starts from stopped, with no start on its way to Live, as Play does, with the playhead in
+  // this song, on a section the server counts in to (count-in.ts), which End, between songs, is not.
   const counts =
-    playable && !playing && song !== undefined && now?.song === song.number && countInFor(song, now.section).kind !== 'refused';
+    playable && !playing && !countIn && !starting && song !== undefined && now?.song === song.number && countInFor(song, now.section).kind !== 'refused';
 
   return (
     <button

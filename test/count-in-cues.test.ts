@@ -593,7 +593,8 @@ describe("the start's report on the locator the count-in jumped to", () => {
   ];
   const SONG_2_COUNT_OFF_CUE = 2;
 
-  function countingIn() {
+  // Count in pressed with Live stopped at 16, before any report of its jump.
+  function pressed() {
     const words: { ms: number; countIn: boolean | undefined }[] = [];
     const moves: number[] = [];
     const jumps: number[] = [];
@@ -632,11 +633,30 @@ describe("the start's report on the locator the count-in jumped to", () => {
     // The start, the set and the word wait for Live's report of the jump.
     expect(moves).toEqual([]);
     expect(words).toEqual([]);
+    return { played, words, jumps, moves };
+  }
+
+  function countingIn() {
+    const { played, words, jumps, moves } = pressed();
     played.fromLive({ kind: 'position', beats: 64 });
     expect(moves).toEqual([68]);
     expect(words).toEqual([{ ms: 4000, countIn: true }]);
     return { played, words, jumps };
   }
+
+  // A stopped report anywhere else is a move Live made before the press, a tap's on its way, and may
+  // share the jump's tick, where Live may lose the set (setlist-controller#213).
+  it("a count-in's waiting start ignores a stopped report off its landing", () => {
+    const { played, moves, words } = pressed();
+
+    played.fromLive({ kind: 'position', beats: 40 });
+    expect(moves).toEqual([]);
+    expect(words).toEqual([]);
+
+    played.fromLive({ kind: 'position', beats: 64 });
+    expect(moves).toEqual([68]);
+    expect(words).toEqual([{ ms: 4000, countIn: true }]);
+  });
 
   it('holds the count-in through a report on the landing while playing, and the count lands on the target by playback', () => {
     const { played, words, jumps } = countingIn();
@@ -657,6 +677,35 @@ describe("the start's report on the locator the count-in jumped to", () => {
     expect(jumps).toEqual([SONG_2_COUNT_OFF_CUE]);
   });
 
+  // If Live reports the set's beat before the start's landing, an order not yet seen on real Live, the
+  // landing report is late, not a move out of the count: Live is still playing the count.
+  it('holds the count-in through a report on the landing that comes after the first report in the count', () => {
+    const { played } = countingIn();
+
+    played.fromLive({ kind: 'playing', playing: true });
+    played.fromLive({ kind: 'position', beats: 68 });
+    expect(played.snapshot()).toMatchObject({ countIn: true, jump: { song: 2, section: 2 } });
+    played.fromLive({ kind: 'position', beats: 64 });
+
+    expect(played.snapshot()).toMatchObject({ countIn: true, jump: { song: 2, section: 2 } });
+    for (let beats = 69; beats < 76; beats += 1) played.fromLive({ kind: 'position', beats });
+    expect(played.snapshot()).toMatchObject({ countIn: true, jump: { song: 2, section: 2 } });
+    played.fromLive({ kind: 'position', beats: 76.5 });
+    expect(played.snapshot()).toMatchObject({ countIn: false, jump: null, now: { song: 2, section: 2 } });
+  });
+
+  it('ends the count-in when the playhead moved back onto the landing during the count plays on from there', () => {
+    const { played } = countingIn();
+
+    played.fromLive({ kind: 'playing', playing: true });
+    played.fromLive({ kind: 'position', beats: 68 });
+    played.fromLive({ kind: 'position', beats: 70 });
+    played.fromLive({ kind: 'position', beats: 64 });
+    played.fromLive({ kind: 'position', beats: 64.1 });
+
+    expect(played.snapshot()).toMatchObject({ countIn: false, jump: null });
+  });
+
   // A lost set leaves Live playing on from the landing, so the first report past it, short of the
   // count, is proof, and the count-in ends.
   it('ends the count-in on a report past the landing while playing, before any report in the count', () => {
@@ -667,5 +716,69 @@ describe("the start's report on the locator the count-in jumped to", () => {
     played.fromLive({ kind: 'position', beats: 65 });
 
     expect(played.snapshot()).toMatchObject({ countIn: false, jump: null });
+  });
+});
+
+// Song 1's End shares beat 16 with song 2's Count Off, the overlap the set builder writes, so the landing of a count-in
+// to song 2 sits on song 1's End. The set into the count is lost, so Live plays on from the landing. That move is Live's
+// start, not playback carrying song 1 to its End. Live reports no stopped move for the jump, so the start goes once
+// COUNT_IN_LANDING_MS passes; the fake Live always reports one, so this drives the controller directly.
+describe('a lost count-in set where the song before ends on the landing', () => {
+  const SHARED_END_SET: CuePoint[] = [
+    { name: '1 - Intro', time: 0 },
+    { name: '1 - End', time: 16 },
+    { name: '2 - Count Off', time: 16 },
+    { name: '2 - Intro', time: 32 },
+    { name: '2 - Verse', time: 36 },
+    { name: '2 - End', time: 52 },
+  ];
+
+  it.each([
+    { what: 'on the landing', first: 16 },
+    { what: 'a hair past the landing', first: 16.004 },
+  ])("never stops Live at the song before's End, with Live's first report $what", ({ first }) => {
+    const sent: string[] = [];
+    const noop = () => {};
+    const clock = manualClock();
+    const played = startPlaybackController(
+      {
+        onChange: noop,
+        jump: (cue) => sent.push(`jump ${cue}`),
+        continuePlaying: () => sent.push('continue'),
+        startPlaying: () => sent.push('start'),
+        stopPlaying: () => sent.push('stop'),
+        setSongTime: (beat) => sent.push(`set ${beat}`),
+        loopOn: noop,
+        loopOff: noop,
+        setMetronome: noop,
+        requestCuePoints: noop,
+        renameCuePoint: noop,
+        fadeOut: noop,
+        fadeIn: noop,
+        countOff: noop,
+        fireCue: noop,
+        requestClipNames: noop,
+        muteGuide: noop,
+      },
+      clock,
+    );
+    played.fromLive({ kind: 'connection', connected: true });
+    played.fromLive({ kind: 'cue-points', cuePoints: SHARED_END_SET });
+    played.fromLive({ kind: 'playing', playing: false });
+    // Stopped by hand in song 1's last bar.
+    played.fromLive({ kind: 'position', beats: 14 });
+    played.fromLive({ kind: 'count-in-length', bars: 2 });
+    played.command({ kind: 'set-end-toggle', song: 1, toggle: 'stop' });
+    played.command({ kind: 'count-in', song: 2, section: 2 });
+    clock.advance(COUNT_IN_LANDING_MS);
+    expect(sent).toEqual(['jump 2', 'start', 'set 28']);
+
+    // The landing, reported for the first time while playing, then playback on from it, short of the count.
+    played.fromLive({ kind: 'playing', playing: true });
+    played.fromLive({ kind: 'position', beats: first });
+    played.fromLive({ kind: 'position', beats: 17 });
+
+    expect(played.snapshot()).toMatchObject({ playing: true, countIn: false, jump: null });
+    expect(sent).toEqual(['jump 2', 'start', 'set 28']);
   });
 });

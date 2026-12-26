@@ -719,6 +719,20 @@ describe('a refused count-in', () => {
     await sentNothingBefore(leader);
   });
 
+  // Live acts on the Play, but its report of the start waits, so the server still sees a stopped Live.
+  it('is refused while a Play waits for Live to report its start', async () => {
+    rig = await startRig(SET, { playing: false, position: 40 });
+    const leader = await rig.connectLeader();
+    await leader.snapshot(at(40));
+    rig.live.holdReplies();
+
+    leader.send({ kind: 'play' });
+    leader.send(countIn(BRIDGE));
+    await liveHasAllSent(leader);
+
+    expect(transport().map(({ address }) => address)).toEqual([CONTINUE]);
+  });
+
   it.each([
     { what: 'End', command: { kind: 'count-in', song: 1, section: 'end' } },
     { what: 'an index past the last section', command: { kind: 'count-in', song: 1, section: 5 } },
@@ -814,6 +828,45 @@ describe('a count-in to the top of the song', () => {
       { address: JUMP, args: [SONG_2_VERSE_CUE] },
     ]);
     expect(counted.snapshots.some((snapshot) => snapshot.countIn || snapshot.jump?.song === 1)).toBe(false);
+  });
+
+  // No count-in is held here, so only the start Live has not reported yet can refuse the second press.
+  // Read at the controller's outputs, with no report from Live between the presses.
+  it('sends Live nothing for a second Count in before Live reports the start the first one sent', () => {
+    const sent: string[] = [];
+    const noop = () => {};
+    const controller = startPlaybackController(
+      {
+        onChange: noop,
+        jump: (cue) => sent.push(`jump ${cue}`),
+        continuePlaying: () => sent.push('continue'),
+        startPlaying: () => sent.push('start'),
+        stopPlaying: () => sent.push('stop'),
+        setSongTime: (beats) => sent.push(`set time ${beats}`),
+        loopOn: noop,
+        loopOff: noop,
+        setMetronome: noop,
+        requestCuePoints: noop,
+        renameCuePoint: noop,
+        fadeOut: noop,
+        fadeIn: noop,
+        countOff: noop,
+        fireCue: noop,
+        requestClipNames: noop,
+        muteGuide: noop,
+      },
+      manualClock(),
+    );
+    controller.fromLive({ kind: 'connection', connected: true });
+    controller.fromLive({ kind: 'cue-points', cuePoints: SET });
+    controller.fromLive({ kind: 'playing', playing: false });
+    controller.fromLive({ kind: 'position', beats: 8 });
+
+    controller.command({ kind: 'count-in', song: 1, section: INTRO });
+    expect(controller.snapshot()).toMatchObject({ playing: false, starting: true });
+    controller.command({ kind: 'count-in', song: 1, section: INTRO });
+
+    expect(sent).toEqual([`jump ${COUNT_OFF_CUE}`, 'start']);
   });
 });
 

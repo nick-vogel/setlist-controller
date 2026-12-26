@@ -31,8 +31,9 @@ import { plannedNext } from '../shared/planned-order.ts';
 export type PlaybackController = {
   fromLive(event: LiveEvent): void;
   command(command: Command): void;
-  // Whether Safe Mode refuses this command while Live plays, so the server drops it before the cue
-  // engine or connection schedule reacts to it.
+  // Whether Safe Mode refuses this command while Live plays, or it is a Count in that comes while Live
+  // plays or a start is on its way, so the server drops it before the cue engine or connection schedule
+  // reacts to it.
   refuses(command: Command): boolean;
   snapshot(): PlaybackState;
   // The clock time the beat is due, or was: the playhead's last reported position at the clock time
@@ -498,7 +499,13 @@ export function startPlaybackController(
   // from Timeline view or the pedal that would cross into another song. A held count-in keeps Previous and Next
   // inside its song, so they are never refused then. Play from start after a Stop whose report has
   // not arrived yet starts Live from stopped rather than jumping while playing, so it is not guarded.
+  // Whatever Safe Mode, a Count in is refused unless Live is stopped with no start on its way, as Play
+  // is: a second start's jump could reach a Live that plays by then (setlist-controller#167,
+  // setlist-controller#175). A stop sent but not yet reported counts as playing still, since its report
+  // would end the count-in at once. A held count-in refuses one too, before its start goes: a second
+  // start could go on the first jump's report while its own jump is still in Live's tick.
   const refuses = (command: Command): boolean => {
+    if (command.kind === 'count-in') return playing || countIn !== null || startSent();
     if (!safeMode || !playing) return false;
     const song = activeSong(countIn !== null, waitingJump, now(shown()));
     if (command.kind === 'jump') return command.song !== song;
@@ -728,8 +735,10 @@ export function startPlaybackController(
   // press, a tap's report still on its way. Once a report has put the playhead in the count, the move
   // was made, and a report in the bar after it, outside a target the leader moved the count-in to, is
   // Live playing out of the count with no report in its last bar: the count-in holds, and sendCountIn
-  // sends its jump late. A report anywhere else but the target is the playhead moved away, and the
-  // count-in ends.
+  // sends its jump late. A report on the landing is no proof there either: Live may report the start's
+  // landing after the set's beat, an order not seen on real Live, and a playhead moved there by hand
+  // plays on past it, which the next report shows (setlist-controller#171). A report anywhere else but
+  // the target is the playhead moved away, and the count-in ends.
   // The stopped lost timer must never clear a count-in that is counting, and a stopped Live sends no
   // report, so startWait ends a count-in whose start Live never reported.
   const countLost = (after: number) => {
@@ -740,7 +749,8 @@ export function startPlaybackController(
       return false;
     }
     if (!playing) return false;
-    if (!countIn.reached) return !near(after, countIn.landing);
+    if (near(after, countIn.landing)) return false;
+    if (!countIn.reached) return true;
     return !inTarget(after) && (after < time - EPSILON || after >= end + barLength() - EPSILON);
   };
 
@@ -1489,7 +1499,10 @@ export function startPlaybackController(
           // Judged on the jump still waiting, before this report lands it.
           const wrapping = onBraceEnd(event.beats);
           // A jump the report shows lost clears first, so the stop at End sees no jump waiting.
-          const end = endReached(position, event.beats);
+          // Before the first report in a count-in's count, the move is its jump and its start, never playback
+          // that carries a song to its End, which the landing may share (setlist-controller#173).
+          const beforeCount = countIn !== null && !countIn.sent && !countIn.reached;
+          const end = beforeCount ? null : endReached(position, event.beats);
           const jumpLost = lost(event.beats, end);
           if (jumpLost || countLost(event.beats)) clearJump();
           const reached = reachedEnd(end);
@@ -1720,12 +1733,8 @@ export function startPlaybackController(
           break;
         }
         case 'count-in': {
-          // Only from stopped, and a stop sent but not yet reported counts as playing still: the
-          // stop's report would end the count-in at once. Nor while a count-in is held whose start Live
-          // has not reported: a second start could go on the first jump's report while its own jump is
-          // still in Live's tick, as Play waits for a start too. A song that is not in the set is
+          // Only from stopped, with no start on its way (refuses). A song that is not in the set is
           // ignored, and so is a section countInFor refuses.
-          if (playing || countIn) return;
           const song = set?.songs.find((candidate) => candidate.number === command.song);
           const first = song?.sections[0];
           if (!song || !first) return;

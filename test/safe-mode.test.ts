@@ -143,7 +143,7 @@ describe('safe mode (server rig)', () => {
     expect((await viewer.snapshot((s) => s.jump?.song === 1 && s.jump.section === 0)).jump).toEqual({ song: 1, section: 0 });
   });
 
-  it('keeps the slide change a target with a lead has scheduled when Safe Mode refuses a cross-song jump or Play from start', async () => {
+  it('keeps the slide change a target with a lead has scheduled when Safe Mode refuses a cross-song jump or Play from start, and when a Count in comes while Live plays', async () => {
     const lead = 2;
     const introChange = 16;
     const target: FakeTarget = {
@@ -164,6 +164,7 @@ describe('safe mode (server rig)', () => {
 
     leader.send({ kind: 'jump', song: 2, section: 0 });
     leader.send({ kind: 'play-from-start', song: 2 });
+    leader.send({ kind: 'count-in', song: 1, section: 2 });
     leader.send({ kind: 'set-end-toggle', song: 2, toggle: 'continue' });
     const after = await leader.snapshot((s) => s.endToggles[2] === 'continue');
     expect(after.jump).toBeNull();
