@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { firstSection, lastSection, stepTarget } from '../src/shared/section-step.ts';
+import { countInStep, firstSection, lastSection, stepTarget } from '../src/shared/section-step.ts';
 import type { Section, SetList, Song } from '../src/shared/snapshot.ts';
 
 // Builds a song from its section names and start beats, with each section ending on the next one, and
@@ -147,6 +147,15 @@ describe('Previous and Next over skipped sections', () => {
 
   it('Next passes over the Pad from the last section that is not skipped', () => {
     expect(stepTarget(skipping([1, 3]), { ...at(1, 2), next: 4 }, 30, 'next', true)).toEqual({ song: 1, section: 'end' });
+  });
+});
+
+describe("a held count-in's step", () => {
+  it('Next passes over a planned jump to a skipped section, to the next section after it that is not', () => {
+    const jumping: Song = { ...SONG_1, sections: SONG_1.sections.map((section, index) => (index === 2 ? { ...section, jump: 1 } : section)) };
+    expect(countInStep(jumping, 2, 'next')).toBe(1);
+    const skipped: Song = { ...jumping, sections: jumping.sections.map((section, index) => (index === 1 ? { ...section, skip: true } : section)) };
+    expect(countInStep(skipped, 2, 'next')).toBe(3);
   });
 });
 
