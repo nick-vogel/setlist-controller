@@ -271,6 +271,9 @@ describe('leader view switcher and Timeline markup', () => {
     expect(sectionButton(2)).toContain('<span class="timeline-section-badge jump">to Chorus</span>');
     expect(sectionButton(2)).not.toContain('disabled');
     expect(sectionButton(1)).not.toContain('timeline-section-badge jump');
+    // A jump to a skipped section is not made, so it has no mark.
+    const skipped = { songs: set.songs.map((song) => ({ ...song, sections: song.sections.map((section, index) => (index === 1 ? { ...section, skip: true as const } : section)) })), warnings: [] };
+    expect(render('leader', 'timeline', { ...SNAPSHOT, set: skipped, songMeters: { 1: 4 } })).not.toContain('timeline-section-badge jump');
     expect(stylesheet.value([{ tag: 'span', classes: ['timeline-section-badge', 'jump'] }], 'border')).toBe('1px solid currentColor');
   });
 

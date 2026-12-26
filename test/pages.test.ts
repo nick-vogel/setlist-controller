@@ -8,6 +8,7 @@ import { activeSong } from '../src/shared/safe-mode.ts';
 import type { ConnectionsStatus, FlagsStatus, PedalStatus } from '../src/shared/setup.ts';
 import type { Connection, ProducerSnapshot, SetList, Snapshot } from '../src/shared/snapshot.ts';
 import { Page } from '../web/src/App.tsx';
+import { chartBlocks } from '../web/src/chart-blocks.ts';
 import { PARTS, type Part } from '../web/src/device-settings.ts';
 import { ConnectionsPanel } from '../web/src/ConnectionsPanel.tsx';
 import { ConnectionsSetup } from '../web/src/ConnectionsSetup.tsx';
@@ -21,7 +22,7 @@ import { PlayButton } from '../web/src/PlayButton.tsx';
 import { PlayFromStartButton } from '../web/src/PlayFromStartButton.tsx';
 import { RefreshButton } from '../web/src/RefreshButton.tsx';
 import { SectionControls } from '../web/src/SectionControls.tsx';
-import { sectionState } from '../web/src/section-state.ts';
+import { marksOf, sectionState } from '../web/src/section-state.ts';
 import { Setup } from '../web/src/Setup.tsx';
 import { SongHeading } from '../web/src/SongHeading.tsx';
 import { SongStepButton } from '../web/src/SongStepButton.tsx';
@@ -2276,6 +2277,13 @@ describe('a skipped section and a planned jump', () => {
       ]);
       expect(targets[1]?.classes, role).toContain('skipped');
     }
+  });
+
+  it('shows no mark for a planned jump whose target is skipped, since it is not made', () => {
+    const [song] = FLAGGED_SET.songs;
+    const sections = song!.sections.map((section) => (section.name === 'Chorus' ? { ...section, skip: true as const } : section));
+    expect(marksOf(sections, 3)).toEqual([]);
+    expect(chartBlocks({ songs: [{ ...song!, sections }], warnings: [] }, 1).map(({ jump }) => jump)).toEqual([undefined, undefined, undefined, undefined, undefined]);
   });
 
   // The band comes in on a count-in's target, and from it the playhead goes where the flags send it.

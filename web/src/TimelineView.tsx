@@ -3,6 +3,7 @@ import { barStartAt, nearestBarLine, type BarLine } from '../../src/shared/bar-g
 import type { Command } from '../../src/shared/command.ts';
 import { countInLandsOn } from '../../src/shared/count-in.ts';
 import { activeSong } from '../../src/shared/safe-mode.ts';
+import { plannedJump } from '../../src/shared/planned-order.ts';
 import { skipChange } from '../../src/shared/section-skip.ts';
 import { sectionAt, songTitle, type SetList, type Snapshot } from '../../src/shared/snapshot.ts';
 import { morePasses } from './chart-strip.ts';
@@ -527,7 +528,7 @@ export function TimelineView({
                   const enabled = liveReady && (!heldInSong || (song !== undefined && countInLandsOn(song, block.section)));
                   const isCountInTarget = countIn && waiting;
                   // Where the section's planned jump goes when it ends, as the setlist's "to <name>" mark.
-                  const jumpIndex = song?.sections[block.section]?.jump;
+                  const jumpIndex = song && plannedJump(song.sections, block.section);
                   const jumpTo = jumpIndex === undefined ? undefined : song?.sections[jumpIndex]?.name;
                   const title = song ? songTitle(song) : `Song ${block.song}`;
                   // In Edit mode, what a tap does to the section, by the rule the server keeps: null for a protected one.

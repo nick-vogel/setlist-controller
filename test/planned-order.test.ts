@@ -25,6 +25,11 @@ describe('the planned next section', () => {
     expect(plannedNext(sections, 2, new Set([2]))).toBe(3);
   });
 
+  it('is the next section in the file that is not skipped, or End, after a jump whose target is skipped', () => {
+    expect(plannedNext([{}, { skip: true }, { jump: 1 }, { skip: true }, {}], 2, NONE)).toBe(4);
+    expect(plannedNext([{}, { skip: true }, { jump: 1 }], 2, NONE)).toBe('end');
+  });
+
   it('is the planned next of a skipped section the leader tapped, its jump included', () => {
     expect(plannedNext([{}, { skip: true }, {}], 1, NONE)).toBe(2);
     expect(plannedNext([{}, {}, { skip: true, jump: 0 }, {}], 2, NONE)).toBe(0);
@@ -50,6 +55,10 @@ describe('the played path', () => {
     expect(playedPath([{}, {}, { jump: 1 }, {}])).toEqual([0, 1, 2, 1, 2, 3]);
     // Intro, Chorus, Bridge, Chorus >>> Bridge on the last Chorus: Intro, Chorus, Bridge, Chorus, Bridge, Chorus.
     expect(playedPath([{}, {}, {}, { jump: 2 }])).toEqual([0, 1, 2, 3, 2, 3]);
+  });
+
+  it('makes no planned jump to a skipped section', () => {
+    expect(playedPath([{}, { skip: true }, { jump: 1 }, {}])).toEqual([0, 2, 3]);
   });
 
   it("repeats a counted loop's section its passes on every visit, and an open loop's once", () => {

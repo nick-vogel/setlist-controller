@@ -1,3 +1,4 @@
+import { plannedJump } from '../../src/shared/planned-order.ts';
 import { activeSong } from '../../src/shared/safe-mode.ts';
 import { countInStep, stepTarget } from '../../src/shared/section-step.ts';
 import { sameSection, sectionAt, type Section, type SectionAddress, type SetList, type Snapshot } from '../../src/shared/snapshot.ts';
@@ -66,5 +67,6 @@ export function sectionMarks(skip: boolean, jumpTo: string | undefined): string[
 export function marksOf(sections: readonly Section[], index: number): string[] {
   const section = sections[index];
   if (!section) return [];
-  return sectionMarks(section.skip === true, section.jump === undefined ? undefined : sections[section.jump]?.name);
+  const jump = plannedJump(sections, index);
+  return sectionMarks(section.skip === true, jump === undefined ? undefined : sections[jump]?.name);
 }
