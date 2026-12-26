@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import type { PageCommand } from '../../src/shared/command.ts';
 import type { Connection, ConnectionLateness, ConnectionPick, PauseReason } from '../../src/shared/snapshot.ts';
 import { useHold } from './hold.ts';
+import { onChoice, openQuestion } from './pick-question.ts';
 import { CheckResult } from './PreServiceCheck.tsx';
 
 // The producer's view of the connection targets, such as ProPresenter, on the producer page only.
@@ -157,10 +158,12 @@ const latenessLine = (lead: string, last: number, median: number | null) =>
 // on a prompt while nothing is picked, and a line naming the pick, or, while no set is known, saying
 // the pick waits for one, which a pick that does not depend on the set never says. A pick the target
 // no longer offers still shows as picked. A choice that carries a question, such as each of the
-// lights' Macs, is sent only once the producer confirms the browser's question; on cancel nothing is
-// sent and the select shows the pick unchanged. Any other choice is sent at once.
+// lights' Macs, asks it on the row first (PickQuestion): Move the lights sends it, and Cancel or Escape
+// sends nothing. The select shows the pick unchanged while the question is open, and takes the focus back
+// on either answer. Another choice made meanwhile takes the question's place. Any other choice is sent at
+// once.
 function PickField({
-  pick: { label, options, picked, anyTime },
+  pick,
   enabled,
   setKnown,
   onPick,
@@ -170,18 +173,32 @@ function PickField({
   setKnown: boolean;
   onPick(choice: string): void;
 }) {
+  const { label, options, picked, anyTime } = pick;
+  const select = useRef<HTMLSelectElement>(null);
+  // The choice whose question is open, an object of its own for each time it is made, so the same
+  // choice made again takes the focus to its question again.
+  const [asking, setAsking] = useState<{ choice: string } | null>(null);
+  const question = openQuestion(pick, asking?.choice ?? null);
+  // A question with nothing left to ask closes for good, so it never opens again by itself.
+  if (asking && question === null) setAsking(null);
+  const answer = (choice: string | null) => {
+    setAsking(null);
+    if (choice !== null) onPick(choice);
+    focusAfterTap(select.current);
+  };
   const noun = label.toLowerCase();
   const shown = picked && !options.some(({ id }) => id === picked.id) ? [...options, picked] : options;
   const choose = (choice: string) => {
-    if (!choice) return;
-    const question = options.find(({ id }) => id === choice)?.question;
-    if (question === undefined || window.confirm(question)) onPick(choice);
+    const next = onChoice(options, choice);
+    if (next === 'nothing') return;
+    setAsking(next === 'ask' ? { choice } : null);
+    if (next === 'send') onPick(choice);
   };
   return (
     <>
       <label className="connection-pick">
         <span className="connection-pick-label">{label}</span>
-        <select className={enabled ? 'connection-pick-select' : 'connection-pick-select unavailable'} value={picked?.id ?? ''} disabled={!enabled} onChange={(event) => choose(event.target.value)}>
+        <select ref={select} className={enabled ? 'connection-pick-select' : 'connection-pick-select unavailable'} value={picked?.id ?? ''} disabled={!enabled} onChange={(event) => choose(event.target.value)}>
           <option value="" disabled>
             {`Pick a ${noun}`}
           </option>
@@ -193,7 +210,70 @@ function PickField({
         </select>
       </label>
       <p className="connection-picked">{!setKnown && !anyTime ? `No ${noun} can be picked until the set is read from Live.` : picked ? `${label}: ${picked.label}` : `No ${noun} picked`}</p>
+      {asking && question !== null && (
+        <PickQuestion asking={asking} question={question} enabled={enabled} select={select} onConfirm={() => answer(asking.choice)} onCancel={() => answer(null)} />
+      )}
     </>
+  );
+}
+
+// Focuses a select once the tap that asked for it is over. Safari on an iPad or iPhone opens the menu of a
+// select focused during a tap, which would put the Macs back over the row the producer just answered.
+function focusAfterTap(select: HTMLSelectElement | null) {
+  setTimeout(() => select?.focus());
+}
+
+// The question a choice asks before it is sent, on the row under its pick, and not in the browser's own
+// box, which stops the page: the page keeps hearing the server while it is open. It is no <dialog>, which
+// Safari before iPadOS 15.4 does not have. The words are the server's. The focus goes to Cancel, so a
+// screen reader reads the question and a stray press sends nothing. Escape cancels wherever the focus is,
+// since a tap in Safari leaves it on no button. Move the lights is off while the pick cannot be made, as
+// while the page is not connected, when the choice would be lost. A question that closes by itself with
+// the focus in it gives the focus back to the select. The lights' Macs are the only choices that ask, so
+// the button names their move.
+export function PickQuestion({
+  asking,
+  question,
+  enabled,
+  select,
+  onConfirm,
+  onCancel,
+}: {
+  asking: { choice: string };
+  question: string;
+  enabled: boolean;
+  select: RefObject<HTMLSelectElement | null>;
+  onConfirm(): void;
+  onCancel(): void;
+}) {
+  const id = useId();
+  const box = useRef<HTMLDivElement>(null);
+  const cancel = useRef<HTMLButtonElement>(null);
+  useEffect(() => cancel.current?.focus(), [asking]);
+  useLayoutEffect(() => {
+    const element = box.current;
+    const back = select.current;
+    return () => {
+      if (element?.contains(document.activeElement)) focusAfterTap(back);
+    };
+  }, [select]);
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') onCancel();
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [onCancel]);
+  return (
+    <div ref={box} className="connection-question" role="dialog" aria-labelledby={id}>
+      <p id={id} className="connection-question-text">
+        {question}
+      </p>
+      <button ref={cancel} type="button" className="connection-button" onClick={onCancel}>
+        Cancel
+      </button>
+      <RowButton label="Move the lights" enabled={enabled} onClick={onConfirm} />
+    </div>
   );
 }
 

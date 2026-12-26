@@ -1,7 +1,7 @@
 import { resolve } from 'node:path';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import type { Command, PageCommand } from '../src/shared/command.ts';
 import { MESSAGE_PRESETS } from '../src/shared/messages.ts';
 import { controls, leaderPagePath, leaderSocketPath, pageRole, producerPagePath, producerSocketPath, type Role } from '../src/shared/routes.ts';
@@ -11,7 +11,7 @@ import type { Connection, ProducerSnapshot, SetList, Snapshot } from '../src/sha
 import { Page } from '../web/src/App.tsx';
 import { chartBlocks } from '../web/src/chart-blocks.ts';
 import { PARTS, type Part } from '../web/src/device-settings.ts';
-import { ConnectionsPanel } from '../web/src/ConnectionsPanel.tsx';
+import { ConnectionsPanel, PickQuestion } from '../web/src/ConnectionsPanel.tsx';
 import { ConnectionsSetup } from '../web/src/ConnectionsSetup.tsx';
 import { AUTO_LOCK_TIP } from '../web/src/AutoLockTip.tsx';
 import { CountInButton } from '../web/src/CountInButton.tsx';
@@ -19,6 +19,7 @@ import { FadeOutButton } from '../web/src/FadeOutButton.tsx';
 import { FlagsSetup } from '../web/src/FlagsSetup.tsx';
 import { NowPlaying } from '../web/src/NowPlaying.tsx';
 import { PedalSetup } from '../web/src/PedalSetup.tsx';
+import { onChoice, openQuestion } from '../web/src/pick-question.ts';
 import { PlayButton } from '../web/src/PlayButton.tsx';
 import { PlayFromStartButton } from '../web/src/PlayFromStartButton.tsx';
 import { RefreshButton } from '../web/src/RefreshButton.tsx';
@@ -1836,22 +1837,31 @@ describe('the producer page', () => {
     expect(selectOf(producerPage(SNAPSHOT.set))?.disabled).toBe(false);
   });
 
-  it('sends the pick by the target name and the choice id when the producer chooses one', () => {
+  // Chooses on the row's select, and returns what the page sent. The select is found in the rendered tree
+  // without a browser, inside a render of its own, since the pick keeps state.
+  type PickSelect = { props: { onChange?: (event: { target: { value: string } }) => void } };
+  const choose = (row: Connection, choice: string) => {
     const sent: PageCommand[] = [];
-    const element = panel([WITH_PICK], true, (command) => sent.push(command));
-    // The panel's select, found in the rendered tree without a browser.
-    const selectsIn = (node: unknown): { props: { onChange?: (event: { target: { value: string } }) => void } }[] => {
+    const selectsIn = (node: unknown): PickSelect[] => {
       if (!node || typeof node !== 'object') return [];
       if (Array.isArray(node)) return node.flatMap(selectsIn);
       const { type, props } = node as { type: unknown; props: { children?: unknown } };
       if (typeof type === 'function') return selectsIn((type as (props: unknown) => unknown)(props));
-      return type === 'select' ? [node as { props: { onChange?: (event: { target: { value: string } }) => void } }] : selectsIn(props?.children);
+      return type === 'select' ? [node as PickSelect] : selectsIn(props?.children);
     };
+    let selects: PickSelect[] = [];
+    const Probe = () => {
+      selects = selectsIn(panel([row], true, (command) => sent.push(command)));
+      return null;
+    };
+    renderToStaticMarkup(createElement(Probe));
+    expect(selects).toHaveLength(1);
+    selects[0]?.props.onChange?.({ target: { value: choice } });
+    return sent;
+  };
 
-    const [select] = selectsIn(element);
-    select?.props.onChange?.({ target: { value: 'p2' } });
-
-    expect(sent).toEqual([{ kind: 'pick', target: 'propresenter', choice: 'p2' }]);
+  it('sends the pick by the target name and the choice id when the producer chooses one', () => {
+    expect(choose(WITH_PICK, 'p2')).toEqual([{ kind: 'pick', target: 'propresenter', choice: 'p2' }]);
   });
 
   // A pick that does not depend on the set, such as the lights' Mac, on an offline row.
@@ -1870,59 +1880,51 @@ describe('the producer page', () => {
     expect(selectOf(rowOf(LIGHTS_PICK, false))?.disabled).toBe(true);
   });
 
-  // A pick whose choices carry the question the page asks before it sends one, as the lights' Macs do.
-  const ASKING_MACS = [
-    { id: 'iMac', label: 'iMac', question: 'Move the lights to iMac? Move the Gadget II and open the show file there first.' },
-    { id: 'Production Mac', label: 'Production Mac', question: 'Move the lights to Production Mac? Move the Gadget II and open the show file there first.' },
-  ];
-  const ASKING_PICK: Connection = { ...LIGHTS_PICK, connection: 'online', pick: { label: 'Mac', options: ASKING_MACS, picked: { id: 'iMac', label: 'iMac' }, anyTime: true } };
-  type PickSelect = { props: { onChange?: (event: { target: { value: string } }) => void } };
-  // The panel's selects, found in the rendered tree without a browser.
-  const pickSelectsIn = (node: unknown): PickSelect[] => {
-    if (!node || typeof node !== 'object') return [];
-    if (Array.isArray(node)) return node.flatMap(pickSelectsIn);
-    const { type, props } = node as { type: unknown; props: { children?: unknown } };
-    if (typeof type === 'function') return pickSelectsIn((type as (props: unknown) => unknown)(props));
-    return type === 'select' ? [node as PickSelect] : pickSelectsIn(props?.children);
+  // A pick whose choices carry the question the row asks before it sends one, as the lights' Macs do. What the
+  // buttons, Escape and the focus do is in e2e/lights-failover.spec.ts, since only a browser can press them.
+  const MOVE = 'Move the lights to Production Mac? Move the Gadget II and open the show file there first.';
+  const ASKING_PICK = {
+    label: 'Mac',
+    options: [
+      { id: 'iMac', label: 'iMac', question: 'Move the lights to iMac? Move the Gadget II and open the show file there first.' },
+      { id: 'Production Mac', label: 'Production Mac', question: MOVE },
+    ],
+    picked: { id: 'iMac', label: 'iMac' },
+    anyTime: true,
   };
-  // Picks each choice on its row's select, in the rows' order, with the browser's question answered
-  // as answer, and returns what the page sent and every question it asked.
-  const pickWith = (rows: Connection[], choices: string[], answer: boolean) => {
-    const sent: PageCommand[] = [];
-    const asked: string[] = [];
-    vi.stubGlobal('window', {
-      confirm: (question: string) => {
-        asked.push(question);
-        return answer;
-      },
-    });
-    const selects = pickSelectsIn(panel(rows, true, (command) => sent.push(command)));
-    choices.forEach((choice, index) => selects[index]?.props.onChange?.({ target: { value: choice } }));
-    return { sent, asked };
-  };
-  afterEach(() => {
-    vi.unstubAllGlobals();
+
+  it('asks before it sends a choice that carries a question, and sends any other choice at once', () => {
+    expect(onChoice(ASKING_PICK.options, 'Production Mac')).toBe('ask');
+    expect(onChoice(WITH_PICK.pick!.options, 'p2')).toBe('send');
+    expect(onChoice(ASKING_PICK.options, '')).toBe('nothing');
+    expect(choose({ ...LIGHTS_PICK, pick: ASKING_PICK }, 'Production Mac')).toEqual([]);
+    expect(choose(LIGHTS_PICK, 'Production Mac')).toEqual([{ kind: 'pick', target: 'eos', choice: 'Production Mac' }]);
   });
 
-  it('asks the question a choice carries before it sends it, and sends the pick once the producer confirms', () => {
-    const { sent, asked } = pickWith([ASKING_PICK], ['Production Mac'], true);
-
-    expect(asked).toEqual(['Move the lights to Production Mac? Move the Gadget II and open the show file there first.']);
-    expect(sent).toEqual([{ kind: 'pick', target: 'eos', choice: 'Production Mac' }]);
+  it("shows the question in the server's words while there is something to ask, and none once the choice is gone or picked", () => {
+    expect(openQuestion(ASKING_PICK, null)).toBeNull();
+    expect(openQuestion(ASKING_PICK, 'Production Mac')).toBe(MOVE);
+    const reworded = { ...ASKING_PICK, options: [{ id: 'Production Mac', label: 'Production Mac', question: 'Move them?' }] };
+    expect(openQuestion(reworded, 'Production Mac')).toBe('Move them?');
+    expect(openQuestion({ ...ASKING_PICK, options: ASKING_PICK.options.slice(0, 1) }, 'Production Mac')).toBeNull();
+    expect(openQuestion({ ...ASKING_PICK, picked: { id: 'Production Mac', label: 'Production Mac' } }, 'Production Mac')).toBeNull();
   });
 
-  it('sends nothing when the producer cancels the question', () => {
-    const { sent, asked } = pickWith([ASKING_PICK], ['Production Mac'], false);
-
-    expect(asked).toEqual(['Move the lights to Production Mac? Move the Gadget II and open the show file there first.']);
-    expect(sent).toEqual([]);
-  });
-
-  it("asks only for the lights' choice, and sends another row's choice that carries no question at once", () => {
-    const { sent, asked } = pickWith([WITH_PICK, ASKING_PICK], ['p2', 'Production Mac'], false);
-
-    expect(asked).toEqual(['Move the lights to Production Mac? Move the Gadget II and open the show file there first.']);
-    expect(sent).toEqual([{ kind: 'pick', target: 'propresenter', choice: 'p2' }]);
+  it('names the question for a screen reader, and turns Move the lights off, never Cancel, while the pick cannot be made', () => {
+    const question = (enabled: boolean) =>
+      renderToStaticMarkup(
+        createElement(PickQuestion, { asking: { choice: 'Production Mac' }, question: MOVE, enabled, select: { current: null }, onConfirm: () => {}, onCancel: () => {} }),
+      );
+    const [, id] = /role="dialog" aria-labelledby="([^"]+)"/.exec(question(true)) ?? [];
+    expect(question(true)).toContain(`<p id="${id}" class="connection-question-text">${MOVE}</p>`);
+    expect(rowButtons(question(true))).toEqual([
+      { label: 'Cancel', disabled: false },
+      { label: 'Move the lights', disabled: false },
+    ]);
+    expect(rowButtons(question(false))).toEqual([
+      { label: 'Cancel', disabled: false },
+      { label: 'Move the lights', disabled: true },
+    ]);
   });
 
   it('shows a row paused by a pick that moved it to another device, naming the device, with Arm to follow the set', () => {

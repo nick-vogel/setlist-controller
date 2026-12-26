@@ -1474,6 +1474,27 @@ main.leader-page {
   font-size: 1.125rem;
 }
 
+/* The question a choice asks before it is sent, under the pick: the server's words on a line of their
+   own, then Cancel and Move the lights, each a tap target. The amber of a waiting jump, since the pick
+   waits for the answer. */
+.connection-question {
+  display: flex;
+  flex-basis: 100%;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.75rem;
+  padding: 0.75rem;
+  border: 2px solid #f0b429;
+  border-radius: 0.75rem;
+  background: #1b1b1b;
+}
+
+.connection-question-text {
+  flex-basis: 100%;
+  margin: 0;
+  font-size: 1.125rem;
+}
+
 /* A target that cannot be reached, or that the connections config file disabled, in the red of Live
    not connected. */
 /* An online row turns red too while its target reports a problem, such as the ATEM's recording
