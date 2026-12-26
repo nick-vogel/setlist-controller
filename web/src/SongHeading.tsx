@@ -2,13 +2,14 @@ import type { Command } from '../../src/shared/command.ts';
 import { controls, type Role } from '../../src/shared/routes.ts';
 import { END_TOGGLES, songTitle, type EndToggle, type NowPlaying, type Song } from '../../src/shared/snapshot.ts';
 import { CountInButton } from './CountInButton.tsx';
-import { formatSeconds } from './durations.ts';
+import { formatSeconds, type Total } from './durations.ts';
 import { PlayFromStartButton } from './PlayFromStartButton.tsx';
 
 // A song's heading in the setlist: its title and what happens at its End, on every page. The leader
 // page can also play the song from its start, count in to the section the playhead is in, and change
 // its end toggle. A song with no End locator never stops on its own, so it shows that in place of a
-// toggle. Under the title, how long the song plays, when the page knows (durations.ts).
+// toggle. Under the title, how long the song plays, when the page knows, "at least" before it for a song with an
+// open planned loop (durations.ts).
 
 const TOGGLE_LABELS: Record<EndToggle, string> = {
   stop: 'Stop at end',
@@ -26,7 +27,7 @@ export function SongHeading({
   countIn,
   starting,
   now,
-  seconds,
+  total,
   safeMode,
   activeSong,
   send,
@@ -40,13 +41,13 @@ export function SongHeading({
   countIn: boolean;
   starting: boolean;
   now: NowPlaying | null;
-  seconds: number | null;
+  total: Total | null;
   safeMode: boolean;
   activeSong: number | null;
   send(command: Command): void;
 }) {
   const title = songTitle(song);
-  const duration = seconds !== null && <p className="song-duration">{formatSeconds(seconds)}</p>;
+  const duration = total !== null && <p className="song-duration">{`${total.atLeast ? 'at least ' : ''}${formatSeconds(total.seconds)}`}</p>;
   const canPlayFromStart = playable && (!safeMode || !playing || song.number === activeSong);
 
   if (!controls(role)) {

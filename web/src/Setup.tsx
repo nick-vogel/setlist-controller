@@ -43,7 +43,7 @@ export function Setup({
           <p className={`live-status ${snapshot.live}`}>
             {snapshot.live === 'connected' ? 'Live connected' : 'Live not connected'}
           </p>
-          <NowPlaying live={snapshot.live} set={snapshot.set} now={snapshot.now} jump={snapshot.jump} countIn={snapshot.countIn} countInNext={snapshot.countInNext} loop={snapshot.loop} timings={snapshot.songTimings} position={snapshot.position} playing={snapshot.playing} jumpsMade={snapshot.jumpsMade} jumpMakes={snapshot.jumpMakes} countInBeats={snapshot.countInBeats} />
+          <NowPlaying live={snapshot.live} set={snapshot.set} now={snapshot.now} jump={snapshot.jump} countIn={snapshot.countIn} countInNext={snapshot.countInNext} loop={snapshot.loop} timings={snapshot.songTimings} position={snapshot.position} playing={snapshot.playing} jumpsMade={snapshot.jumpsMade} jumpMakes={snapshot.jumpMakes} countInBeats={snapshot.countInBeats} passesLeft={snapshot.passesLeft} />
           <section className="set-actions" aria-label="Set">
             <RefreshButton live={snapshot.live} playing={snapshot.playing} available={connected} send={refreshFromLaptop} />
           </section>

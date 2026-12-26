@@ -323,6 +323,11 @@ main.leader-page {
   text-overflow: ellipsis;
 }
 
+/* The longest line, with both times a minimum. The line around it keeps its own height. */
+.now-time-left-long {
+  font-size: clamp(0.6875rem, 2.9vw, 1.125rem);
+}
+
 .between {
   font-size: 1.25rem;
   color: #aaa;

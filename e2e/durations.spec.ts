@@ -44,7 +44,7 @@ async function expectWhole(line: Locator) {
   const shown = await line.evaluate((element) => {
     const range = document.createRange();
     range.selectNodeContents(element);
-    return { cut: element.scrollWidth > element.clientWidth, lines: range.getClientRects().length };
+    return { cut: element.scrollWidth > element.clientWidth, lines: new Set([...range.getClientRects()].map(({ top }) => Math.round(top))).size };
   });
   expect(shown).toEqual({ cut: false, lines: 1 });
 }
@@ -83,6 +83,31 @@ test('the time left shows whole on one line with a loop on and a song not timed,
 
   await expect(timeLeft(page)).toHaveText('~3:12 left in song · at least ~38:44 left in set');
   await expectWhole(timeLeft(page));
+});
+
+// The longest line of all: an open planned loop makes the song's time a minimum too.
+test('the time left shows whole on one line in a song with an open planned loop, on the iPad and the phone', async ({ page }) => {
+  const set = SET.slice(0, 8).map((cue) => (cue.name === '1 - Verse' ? { ...cue, name: '1 - Verse +LOOP' } : cue));
+  const long: ManifestSong[] = [
+    { title: 'Long Song Title Number 1', stemsKey: 'G', durations: { sections: [span(8, 4), span(16, 100), span(16, 92)], gap: span(8, 4) } },
+    { title: 'Long Song Title Number 2', stemsKey: 'D', durations: { sections: [span(8, 4), span(16, 1062), span(16, 1062)], gap: null } },
+  ];
+  e2e = await startE2eRig({ playing: true, position: 4, loop: { on: true, start: 8, length: 16 } }, set, { setManifest: await writeManifestFile(long) });
+  const watcher = await e2e.rig.connectViewer();
+  await watcher.snapshot((snapshot) => loaded(snapshot) && snapshot.position === 4);
+  await page.goto(e2e.leaderUrl);
+
+  await expect(songDurations(page)).toHaveText(['at least 3:16', '35:28']);
+  e2e.rig.live.setPosition(8);
+  await expect(timeLeft(page)).toHaveText('at least ~3:12 left in song · at least ~38:44 left in set');
+  await expectWhole(timeLeft(page));
+
+  // The buttons under the line stay where they are once the leader releases the loop and the line gets shorter.
+  const height = () => timeLeft(page).evaluate((element) => element.getBoundingClientRect().height);
+  const before = await height();
+  e2e.rig.live.setLoop({ on: false });
+  await expect(timeLeft(page)).toHaveText('3:12 left in song · 38:44 left in set');
+  expect(await height()).toBe(before);
 });
 
 test("a set the build did not time shows a song's duration once Live plays in it, by Live's tempo, and the set's as a minimum", async ({ page }) => {

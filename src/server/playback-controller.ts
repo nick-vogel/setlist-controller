@@ -519,6 +519,7 @@ export function startPlaybackController(
     ...countInNext(),
     ...jumpsMade(),
     ...(waitingJump && waitingSpend && { jumpMakes: waitingSpend }),
+    ...passesLeft(),
     starting: startSent(),
     ...(renameWaiting && { renaming: true as const }),
     endToggles,
@@ -651,6 +652,20 @@ export function startPlaybackController(
     if (!shown || !visit?.counting || !sameSection(shown.section, visit.section)) return shown;
     const passes = sectionAt(set, visit.section)?.plannedLoop?.passes ?? null;
     return passes === null || passes - visit.pass < 1 ? shown : { ...shown, left: passes - visit.pass };
+  };
+
+  // The passes the planned loop of the section playing still has to come, as the snapshot carries them: by its visit
+  // while its count runs, and all but the first with no visit yet, as for a stopped playhead (followPlannedLoop).
+  const passesLeft = (): Pick<PlaybackState, 'passesLeft'> => {
+    const here = now(shown());
+    const section = here && sectionAt(set, here);
+    if (!section?.plannedLoop || section.end === null) return {};
+    const visited = visit !== null && sameSection(here, visit.section) ? visit : null;
+    if (visited && !(visited.counting && sameSection(intended()?.section, visited.section))) return {};
+    const { passes } = section.plannedLoop;
+    if (passes === null) return { passesLeft: 'open' };
+    const left = passes - (visited?.pass ?? 1);
+    return left > 0 ? { passesLeft: left } : {};
   };
 
   // The loop while it is on, and the section its brace matches.

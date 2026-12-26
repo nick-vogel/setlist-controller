@@ -150,6 +150,11 @@ export type PlaybackState = {
   // Present while the waiting jump is a planned one: the section that carries it, whose jump is made once this one lands.
   // A tap on the same target makes no planned jump, and the two look alike without this (setlist-controller#161).
   jumpMakes?: SectionAddress;
+  // Present while the section playing is a planned loop with passes to come: how many it still plays after the one
+  // playing, or 'open' for one that holds until released. Absent on its last pass and once the leader releases it. A
+  // stopped playhead in it has them all to come. The loop's own `left` counts a loop only once Live reports it on, and
+  // says nothing of an open one (setlist-controller#159).
+  passesLeft?: number | 'open';
   // Whether a start the server sent while Live was stopped (Play, Play from start or Count in) waits
   // for Live to report it. The leader's Play is off until it does, or until the start counts as lost.
   starting: boolean;
