@@ -735,8 +735,10 @@ export function startPlaybackController(
   // press, a tap's report still on its way. Once a report has put the playhead in the count, the move
   // was made, and a report in the bar after it, outside a target the leader moved the count-in to, is
   // Live playing out of the count with no report in its last bar: the count-in holds, and sendCountIn
-  // sends its jump late. A report anywhere else but the target is the playhead moved away, and the
-  // count-in ends.
+  // sends its jump late. A report on the landing is no proof there either: Live may report the start's
+  // landing after the set's beat, an order not seen on real Live, and a playhead moved there by hand
+  // plays on past it, which the next report shows (setlist-controller#171). A report anywhere else but
+  // the target is the playhead moved away, and the count-in ends.
   // The stopped lost timer must never clear a count-in that is counting, and a stopped Live sends no
   // report, so startWait ends a count-in whose start Live never reported.
   const countLost = (after: number) => {
@@ -747,7 +749,8 @@ export function startPlaybackController(
       return false;
     }
     if (!playing) return false;
-    if (!countIn.reached) return !near(after, countIn.landing);
+    if (near(after, countIn.landing)) return false;
+    if (!countIn.reached) return true;
     return !inTarget(after) && (after < time - EPSILON || after >= end + barLength() - EPSILON);
   };
 

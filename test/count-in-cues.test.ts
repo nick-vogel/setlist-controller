@@ -657,6 +657,35 @@ describe("the start's report on the locator the count-in jumped to", () => {
     expect(jumps).toEqual([SONG_2_COUNT_OFF_CUE]);
   });
 
+  // If Live reports the set's beat before the start's landing, an order not yet seen on real Live, the
+  // landing report is late, not a move out of the count: Live is still playing the count.
+  it('holds the count-in through a report on the landing that comes after the first report in the count', () => {
+    const { played } = countingIn();
+
+    played.fromLive({ kind: 'playing', playing: true });
+    played.fromLive({ kind: 'position', beats: 68 });
+    expect(played.snapshot()).toMatchObject({ countIn: true, jump: { song: 2, section: 2 } });
+    played.fromLive({ kind: 'position', beats: 64 });
+
+    expect(played.snapshot()).toMatchObject({ countIn: true, jump: { song: 2, section: 2 } });
+    for (let beats = 69; beats < 76; beats += 1) played.fromLive({ kind: 'position', beats });
+    expect(played.snapshot()).toMatchObject({ countIn: true, jump: { song: 2, section: 2 } });
+    played.fromLive({ kind: 'position', beats: 76.5 });
+    expect(played.snapshot()).toMatchObject({ countIn: false, jump: null, now: { song: 2, section: 2 } });
+  });
+
+  it('ends the count-in when the playhead moved back onto the landing during the count plays on from there', () => {
+    const { played } = countingIn();
+
+    played.fromLive({ kind: 'playing', playing: true });
+    played.fromLive({ kind: 'position', beats: 68 });
+    played.fromLive({ kind: 'position', beats: 70 });
+    played.fromLive({ kind: 'position', beats: 64 });
+    played.fromLive({ kind: 'position', beats: 64.1 });
+
+    expect(played.snapshot()).toMatchObject({ countIn: false, jump: null });
+  });
+
   // A lost set leaves Live playing on from the landing, so the first report past it, short of the
   // count, is proof, and the count-in ends.
   it('ends the count-in on a report past the landing while playing, before any report in the count', () => {
