@@ -75,8 +75,8 @@ async function jumpsBefore(leader: Client, song: number, section: number, cue: n
   return jumps().slice(0, -1);
 }
 
-async function playingAt(position: number, safeMode: boolean) {
-  rig = await startRig(SET, { playing: true, position });
+async function playingAt(position: number, safeMode: boolean, set = SET) {
+  rig = await startRig(set, { playing: true, position });
   const leader = await rig.connectLeader();
   await leader.snapshot((snapshot) => at(position)(snapshot) && snapshot.playing);
   if (!safeMode) {
@@ -142,6 +142,26 @@ describe('across, playing with Safe Mode off', () => {
 
     await liveHasJumps(1);
     expect(jumps()).toEqual([CUES.songOneEnding]);
+  });
+});
+
+describe('across, on a song that ends on a Pad Out with no End cue', () => {
+  it("Next from the Ending passes over the Pad Out and jumps to the next song's Intro at once (setlist-controller#94)", async () => {
+    const set: CuePoint[] = [
+      { name: '1 - Count Off', time: 0 },
+      { name: '1 - Intro', time: 8 },
+      { name: '1 - Ending', time: 24 },
+      { name: '1 - Pad Out', time: 40 },
+      { name: '2 - Count Off', time: 56 },
+      { name: '2 - Intro', time: 64 },
+      { name: '2 - End', time: 80 },
+    ];
+    const { leader } = await playingAt(28, false, set);
+
+    leader.send(across('next'));
+
+    await liveHasJumps(1);
+    expect((await leader.snapshot((snapshot) => snapshot.jump !== null)).jump).toEqual({ song: 2, section: 1 });
   });
 });
 

@@ -6,10 +6,13 @@ import { gapAfter, type JumpTarget, type SectionAddress, type SetList, type Song
 //
 // Inside a song both step one section, counted from the section playing: Next to the section the
 // locator flags play next (planned-order.ts), a Pad included, and from the song's last section to its
-// End when it has an End cue, and Previous back one section, or on section 0 back to its own start. Timeline view's buttons send `across`, which lets a step leave the song:
-// Next from the last section of a song with no End cue, or from a song's End, goes to the next song's
-// first section; Previous on a song's first section or anything before it, the Count Off included,
-// goes to the previous song's last section, and from a song's End back to that song's last section.
+// End when it has an End cue, and Previous back one section, or on section 0 back to its own start.
+// Timeline view's buttons send `across`, which lets a step leave the song: Next from the last section of
+// a song with no End cue, or from a song's End, goes to the next song's first section; Previous on a
+// song's first section or anything before it, the Count Off included, goes to the previous song's last
+// section, and from a song's End back to that song's last section. A Pad after the last section is not
+// part of it, so an `across` Next from the last section passes over the Pad, to the End or into the next
+// song at once (setlist-controller#94), but steps onto it where there is no End and no song to cross to.
 // Only the adjacent song counts, and one with no section to land on refuses the step. A held
 // count-in is not this rule's business: its callers keep it inside the held song.
 
@@ -63,15 +66,23 @@ export function stepTarget(
 
   if (direction === 'next') {
     const next = now.next ?? (now.section + 1 < song.sections.length ? now.section + 1 : 'end');
-    if (next !== 'end') return { song: song.number, section: next };
+    const inSong = next === 'end' ? null : { song: song.number, section: next };
+    if (inSong && !(across && endsOnPad(song, now.section, inSong.section))) return inSong;
     // The End cue keeps the ending: from the last section to the song's End, where the end toggle decides.
     if (song.endCue !== null && song.end !== null) return { song: song.number, section: 'end' };
-    return across ? landing(songs[index + 1], firstSection) : null;
+    return across ? (landing(songs[index + 1], firstSection) ?? inSong) : null;
   }
 
   const first = firstSection(song);
   if (!across || first === null || now.section > first) return { song: song.number, section: Math.max(0, now.section - 1) };
   return landing(songs[index - 1], lastSection);
+}
+
+// Whether a step from the section at `from` to the one at `to` goes from the song's music onto the Pad
+// that follows its last section.
+function endsOnPad(song: Song, from: number, to: number): boolean {
+  const last = lastSection(song);
+  return last !== null && to > last && !isPad(song.sections[from]?.name ?? '');
 }
 
 // The address of the section `pick` finds in the song, or null when there is no song or no such section.

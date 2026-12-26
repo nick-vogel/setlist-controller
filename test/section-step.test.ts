@@ -49,12 +49,41 @@ describe('a step inside the song', () => {
     for (const across of [false, true]) {
       expect(stepTarget(SET, at(1, 2), 30, 'next', across), `across=${across}`).toEqual(at(1, 3));
       expect(stepTarget(SET, at(1, 2), 30, 'previous', across), `across=${across}`).toEqual(at(1, 1));
-      // Next onto the Pad, and from the Pad to the song's End.
-      expect(stepTarget(SET, at(1, 3), 44, 'next', across), `across=${across}`).toEqual(at(1, 4));
+      // Next from the Pad to the song's End.
       expect(stepTarget(SET, at(1, 4), 58, 'next', across), `across=${across}`).toEqual({ song: 1, section: 'end' });
       // Previous from the Pad to the Ending.
       expect(stepTarget(SET, at(1, 4), 58, 'previous', across), `across=${across}`).toEqual(at(1, 3));
     }
+  });
+});
+
+describe("Next from a song's last section, with a Pad after it", () => {
+  const PAD_OUT = song(2, [['Count Off', 72], ['Intro', 80], ['Ending', 96], ['Pad Out', 104]], null, 6);
+
+  it("passes over the Pad to the song's End with across, and steps onto the Pad without", () => {
+    expect(stepTarget(SET, at(1, 3), 44, 'next', true)).toEqual({ song: 1, section: 'end' });
+    expect(stepTarget(SET, at(1, 3), 44, 'next', false)).toEqual(at(1, 4));
+  });
+
+  it("passes over the Pad into the next song in a song with no End cue, and steps onto it in the set's last song", () => {
+    const set: SetList = { songs: [SONG_1, PAD_OUT, SONG_3], warnings: [] };
+    expect(stepTarget(set, at(2, 2), 98, 'next', true)).toEqual(at(3, 1));
+    expect(stepTarget(set, at(2, 2), 98, 'next', false)).toEqual(at(2, 3));
+    // Nothing to cross to: the press still does what it did.
+    expect(stepTarget({ songs: [SONG_1, PAD_OUT], warnings: [] }, at(2, 2), 98, 'next', true)).toEqual(at(2, 3));
+  });
+
+  it('steps through a Pad between two sections, and from a Pad onto the Pad Out after it', () => {
+    const pads = song(1, [['Count Off', 0], ['Verse', 8], ['Pad', 24], ['Ending', 40], ['Pad', 48], ['Pad Out', 56]], 64, 0);
+    const set: SetList = { songs: [pads, SONG_2], warnings: [] };
+    expect(stepTarget(set, at(1, 1), 10, 'next', true)).toEqual(at(1, 2));
+    expect(stepTarget(set, at(1, 2), 26, 'next', true)).toEqual(at(1, 3));
+    expect(stepTarget(set, at(1, 3), 42, 'next', true)).toEqual({ song: 1, section: 'end' });
+    expect(stepTarget(set, at(1, 4), 50, 'next', true)).toEqual(at(1, 5));
+  });
+
+  it("goes to a planned jump's target from the last section, with and without across", () => {
+    for (const across of [false, true]) expect(stepTarget(SET, { ...at(1, 3), next: 1 }, 44, 'next', across)).toEqual(at(1, 1));
   });
 });
 
