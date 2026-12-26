@@ -27,7 +27,7 @@ export function chartsTarget({ path, manifest }: { path: string; manifest: SetMa
     name: 'charts',
     label: 'Charts',
     pausesOnFade: false,
-    actsOn: () => false,
+    actsOn: false,
     buttons: [],
     start(given) {
       report = given;

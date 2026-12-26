@@ -70,8 +70,8 @@ export type Target = {
   // Whether the target acts on the cue, such as the ATEM on a Count Off alone. A cue it does not act
   // on is still handed to it through cue(), but never measured: it changes neither the row's lateness
   // nor the log, and it leaves the line of an earlier cue still waiting on its acted-on report alone.
-  // Every cue counts when left out.
-  actsOn?(cue: Cue): boolean;
+  // Every cue counts when left out. A target that follows no cue declares false.
+  actsOn?: false | ((cue: Cue) => boolean);
   // Called once the server listens. The target reports its status through report from then on.
   start(report: TargetReport): void | Promise<void>;
   stop(): Promise<void>;
