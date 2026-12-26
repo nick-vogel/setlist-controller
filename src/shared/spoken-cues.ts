@@ -1,4 +1,5 @@
 import { COUNT_OFF, isPad } from './count-in.ts';
+import type { SetList, Song } from './snapshot.ts';
 
 // The layout and the names of the spoken cues: the set builder lays the clips out by cueSlots and names each by
 // cueClipName, and the controller finds each call by that name on the CUES track, so the two never disagree on which
@@ -60,4 +61,18 @@ export function checkCueClips(songs: readonly SongNames[], clips: readonly (stri
   const present = new Set(clips.filter((clip): clip is string => clip !== null));
   const unused = [...present].filter((clip) => /^\d+ - /.test(clip) && !wanted.includes(clip));
   return { missing: wanted.filter((name) => !present.has(name)), unused };
+}
+
+// The songs whose numbers are out of order on the timeline, in timeline order, while the CUES track holds cue clips.
+// A build numbers the songs in order, so their numbers were swapped in Live after it, and a section name they share
+// finds the clip made for another of them, which checkCueClips cannot see. A song that overlaps another is left out:
+// a locator with a mistyped number moves where its song starts, and the set's own warning names that one.
+export function songsOutOfOrder({ songs, warnings }: SetList, { missing, unused }: CueClipCheck): Song[] {
+  const noClips = unused.length === 0 && missing.length === cueSlots(songs).list.length;
+  if (noClips) return [];
+  const overlapping = new Set(warnings.flatMap((warning) => (warning.kind === 'overlapping-songs' ? [warning.song, warning.other] : [])));
+  const placed = songs.filter(({ number }) => !overlapping.has(number));
+  const start = (song: Song) => song.sections[0]?.time ?? song.end ?? 0;
+  const byNumber = [...placed].sort((a, b) => a.number - b.number);
+  return [...placed].sort((a, b) => start(a) - start(b)).filter((song, index) => song !== byNumber[index]);
 }
