@@ -3,7 +3,8 @@ import type { Device } from '../../src/shared/devices.ts';
 import { SETUP_API, SETUP_CONNECTIONS_API, SETUP_DEVICES_API, SETUP_FLAGS_API, SETUP_PEDAL_API, SETUP_REFRESH_API, SETUP_REFUSED } from '../../src/shared/routes.ts';
 import type { ConnectionsStatus, FlagsStatus, JoinLink, PedalStatus, SetupInfo } from '../../src/shared/setup.ts';
 import { powerWarning, type PowerWarningLevel } from '../../src/shared/power.ts';
-import type { Snapshot } from '../../src/shared/snapshot.ts';
+import { songTitle, type Snapshot, type Song } from '../../src/shared/snapshot.ts';
+import { songsOutOfOrder } from '../../src/shared/spoken-cues.ts';
 import { NowPlaying, Reconnecting } from './NowPlaying.tsx';
 import { ConnectionsSetup } from './ConnectionsSetup.tsx';
 import { DevicesPanel } from './DevicesPanel.tsx';
@@ -75,8 +76,9 @@ const NO_GUIDE_TRACK = 'The set in Live has no GUIDE track, so the guide cannot 
 const CUE_CLIPS_UNREAD = 'Live did not send the names of the clips on the CUES track, so no spoken cue plays. The server asks again while Live is stopped.';
 
 // The line the Warnings list adds while the clips on the CUES track do not match the locators, as a locator added,
-// renamed or deleted in Live after the build leaves them, or none while they match.
-function cueClipsWarning(cueClips: Snapshot['cueClips']): string[] {
+// renamed or deleted in Live after the build leaves them, or none while they match. With songs numbered out of order it
+// says nothing of an edit, which would make the cues again at the wrong song's tempo: the line for those says what to do.
+function cueClipsWarning(cueClips: Snapshot['cueClips'], outOfOrder: boolean): string[] {
   if (cueClips === 'failed') return [CUE_CLIPS_UNREAD];
   if (!cueClips || (cueClips.missing.length === 0 && cueClips.unused.length === 0)) return [];
   const { missing, unused } = cueClips;
@@ -85,19 +87,26 @@ function cueClipsWarning(cueClips: Snapshot['cueClips']): string[] {
       'The cue clips on the CUES track do not match the locators.',
       ...(missing.length > 0 ? [`No cue clip for ${listed(missing)}, so ${missing.length === 1 ? 'it plays' : 'they play'} no spoken cue.`] : []),
       ...(unused.length > 0 ? [`No locator for the cue ${unused.length === 1 ? 'clip' : 'clips'} ${listed(unused)}.`] : []),
-      'Save and close the set in Live, then run pnpm build-set edit --cues to make the spoken cues again.',
+      ...(outOfOrder ? [] : ['Save and close the set in Live, then run pnpm build-set edit --cues to make the spoken cues again.']),
     ].join(' '),
   ];
 }
+
+// The line the Warnings list adds while songs are numbered out of order in Live, as two songs' numbers swapped after the
+// build leave them, or none while they are not.
+const outOfOrderWarning = (songs: Song[]): string[] =>
+  songs.length === 0 ? [] : [`${listed(songs.map(songTitle))} are numbered out of order in Live, so a spoken cue can play at another song's tempo. Build the set again in the new order.`];
 
 // Names in a sentence: "a", "a and b", "a, b and c".
 const listed = (names: string[]) => (names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`);
 
 function Warnings({ set, cuesTrack, cueClips, guideMissing = false }: Pick<Snapshot, 'set' | 'cuesTrack' | 'cueClips' | 'guideMissing'>) {
+  const outOfOrder = set && cueClips && cueClips !== 'failed' ? songsOutOfOrder(set, cueClips) : [];
   const warnings = [
     ...(set?.warnings.map((warning) => warning.message) ?? []),
     ...(cuesTrack === 'missing' ? [NO_CUES_TRACK] : []),
-    ...cueClipsWarning(cueClips),
+    ...cueClipsWarning(cueClips, outOfOrder.length > 0),
+    ...outOfOrderWarning(outOfOrder),
     ...(guideMissing ? [NO_GUIDE_TRACK] : []),
   ];
   return (
