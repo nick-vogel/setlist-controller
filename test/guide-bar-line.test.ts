@@ -22,6 +22,8 @@ const SET: CuePoint[] = [
 
 function playing(cuePoints = SET, clips = ['Intro', 'Verse', 'Verse 2', 'Chorus', 'Bridge', 'Tag', 'Vamp']) {
   const mutes: boolean[] = [];
+  // The reads of the guide's mute Live has not answered. It answers them before its next report.
+  const reads: boolean[] = [];
   const noop = () => {};
   const clock = manualClock();
   const controller = startPlaybackController(
@@ -43,7 +45,10 @@ function playing(cuePoints = SET, clips = ['Intro', 'Verse', 'Verse 2', 'Chorus'
       fireCue: noop,
       stopCue: noop,
       requestClipNames: noop,
-      muteGuide: (_track, muted) => mutes.push(muted),
+      muteGuide: (_track, muted) => {
+        mutes.push(muted);
+        reads.push(muted);
+      },
     },
     clock,
   );
@@ -64,6 +69,7 @@ function playing(cuePoints = SET, clips = ['Intro', 'Verse', 'Verse 2', 'Chorus'
       for (const beat of beats) {
         if (last !== undefined && beat > last) clock.advance((beat - last) * 500);
         last = beat;
+        for (const muted of reads.splice(0)) controller.fromLive({ kind: 'track-mute', track: 0, muted });
         controller.fromLive({ kind: 'position', beats: beat });
       }
     },

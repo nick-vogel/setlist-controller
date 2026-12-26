@@ -135,8 +135,9 @@ export type ControllerOutput = {
   // Asks Live for the names of the clips on that track, the CUES track, which come back as a
   // clip-names event.
   requestClipNames(track: number): void;
-  // Mutes or unmutes the GUIDE track, at that index in Live's track list. Live sends no reply. Only
-  // GUIDE's index is ever passed, so the click and the CUES track are never muted.
+  // Mutes or unmutes the GUIDE track, at that index in Live's track list, and asks Live for its mute,
+  // which comes back as a track-mute event. Only GUIDE's index is ever passed, so the click and the CUES
+  // track are never muted.
   muteGuide(track: number, muted: boolean): void;
 };
 
@@ -157,6 +158,12 @@ export const LOST_WHILE_STOPPED_MS = 1000;
 // Live reports a change to its loop within a listener interval, so a loop the controller asked for
 // that Live has not reported this long after was lost on its way to Live.
 export const LOOP_REPORT_MS = 1000;
+
+// Live answers the read of the guide's mute on AbletonOSC's next tick, so a mute with no answer this long
+// after may be lost, and goes out again. The controller stops after GUIDE_TRIES, for a Live that never
+// answers or never takes it (setlist-controller#181).
+const GUIDE_READ_MS = 1500;
+const GUIDE_TRIES = 5;
 
 // Live answers a read of a track's clip names on AbletonOSC's next tick, so a read with no answer
 // this long after was lost, or asked for a track Live does not have.
@@ -357,9 +364,20 @@ export function startPlaybackController(
   let clockedLine: number | null = null;
   // Stops the timer that waits for that bar line, while one runs.
   let stopLineTimer: (() => void) | null = null;
+  // The mutes sent whose read Live has not answered yet, how often the last one went out, and what stops
+  // the timer that waits for the answer, while one runs.
+  let guideReads = 0;
+  let guideTries = 0;
+  let stopGuideTimer: (() => void) | null = null;
+  const forgetGuideReads = () => {
+    stopGuideTimer?.();
+    stopGuideTimer = null;
+    guideReads = 0;
+  };
   const forgetGuide = () => {
     guideTrack = 'unknown';
     guideSent = null;
+    forgetGuideReads();
   };
   // The looped section whose pass has had its spoken cue (loopPassCue), until the playhead leaves the
   // window it fires in or the loop wraps. Null while no pass has had one.
@@ -1484,7 +1502,23 @@ export function startPlaybackController(
     const wanted = guideMuted();
     if (wanted === guideSent) return;
     guideSent = wanted;
-    muteGuide(guideTrack, wanted);
+    guideTries = 0;
+    sendGuide();
+  };
+  // Sends the mute last wanted, again when Live's answer shows it lost or no answer comes. AbletonOSC
+  // takes it over UDP, and a lost unmute would leave the band with no guide until the next mute window.
+  // Only the answers to the controller's own messages are checked, so a mute the operator sets at the
+  // laptop stays.
+  const sendGuide = () => {
+    if (typeof guideTrack !== 'number' || guideSent === null || guideTries >= GUIDE_TRIES) return;
+    guideTries += 1;
+    guideReads += 1;
+    stopGuideTimer?.();
+    stopGuideTimer = clock.every(GUIDE_READ_MS, () => {
+      forgetGuideReads();
+      sendGuide();
+    });
+    muteGuide(guideTrack, guideSent);
   };
 
   // Asks Live for the names of the CUES track's clips, found at that index. A read Live never answers
@@ -1845,6 +1879,14 @@ export function startPlaybackController(
           clipNames = event.names;
           break;
         }
+        // The answer to an older read says nothing of the mute sent after it.
+        case 'track-mute':
+          if (event.track !== guideTrack || guideReads === 0) return unchanged();
+          guideReads -= 1;
+          if (guideReads > 0) return unchanged();
+          forgetGuideReads();
+          if (event.muted !== guideSent) sendGuide();
+          return unchanged();
         // The fade's reads, which change nothing on any page.
         case 'track-data':
         case 'track-volume':
@@ -2166,6 +2208,7 @@ export function startPlaybackController(
     close() {
       closed = true;
       stopLineTimer?.();
+      forgetGuideReads();
       dropMeter();
       forgetAskedLoop();
       forget(() => true);
@@ -2222,9 +2265,9 @@ const NONE_SPENT: ReadonlySet<number> = new Set();
 
 // The reports Live may send between a move of the playhead and the signature it moved into, in an order
 // not measured for a jump and a start sent together: the tempo and the signature, and the metronome and
-// the loop, which the messages beside that start change. Nor does the start's own report, that Live plays,
-// settle a song's meter, or a song started from stopped would take the song before's
-// (setlist-controller#314).
+// the loop, which the messages beside that start change, and the guide's mute, which a landing changes.
+// Nor does the start's own report, that Live plays, settle a song's meter, or a song started from stopped
+// would take the song before's (setlist-controller#314).
 const COMES_WITH_MOVE: ReadonlySet<LiveEvent['kind']> = new Set([
   'tempo',
   'signature-numerator',
@@ -2233,6 +2276,7 @@ const COMES_WITH_MOVE: ReadonlySet<LiveEvent['kind']> = new Set([
   'loop',
   'loop-start',
   'loop-length',
+  'track-mute',
 ]);
 
 // The commands a held Play goes to Live ahead of (holdPlay). Another start or a Stop takes its place, and

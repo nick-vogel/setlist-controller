@@ -498,6 +498,52 @@ describe('the mute window closing early', () => {
   });
 });
 
+describe('a guide message lost on its way to Live', () => {
+  const GET_MUTE = '/live/track/get/mute';
+
+  // On the landing at 24 the guide's unmute goes out. From there to the end no other mute window opens.
+  async function landing(lose: string): Promise<Client> {
+    const leader = await playingFrom(17);
+    leader.send(tap(BRIDGE));
+    await vi.waitFor(() => expect(guideMuted()).toBe(true));
+    await advance(leader, 3.25, 20.25);
+    await settled();
+    await advance(leader, 3.5, 23.75);
+    await settled();
+    rig?.live.loseNext(lose);
+    await advance(leader, 0.5, 48.25);
+    await vi.waitFor(() => expect(rig?.live.lost.map(({ address }) => address)).toEqual([lose]));
+    return leader;
+  }
+
+  it('sends a lost unmute again, so the guide comes back with no new mute window', async () => {
+    await landing(SET_MUTE);
+    await vi.waitFor(() => expect(guideMuted()).toBe(false));
+    onlyGuideMessaged();
+  });
+
+  it('sends the unmute again when Live never answers the read of it', async () => {
+    await landing(GET_MUTE);
+    const sent = muteMessages().length;
+    await settled();
+    expect(muteMessages()).toHaveLength(sent);
+    await settled();
+    await vi.waitFor(() => expect(muteMessages()).toHaveLength(sent + 1));
+    expect(guideMuted()).toBe(false);
+  });
+
+  // The controller checks its own message once, so a mute the operator sets at the laptop later stays.
+  it('leaves a mute the operator sets in Live alone', async () => {
+    await playingFrom(17);
+    await settled();
+    rig?.live.setMute(GUIDE, true);
+    await settled();
+    await settled();
+    expect(guideMuted()).toBe(true);
+    expect(muteMessages()).toEqual([[GUIDE, 0]]);
+  });
+});
+
 describe('the guide on connect and on set load', () => {
   it('unmutes a guide Live has muted when the server first connects', async () => {
     rig = await startRig(SET, { tracks: MUTED_GUIDE });

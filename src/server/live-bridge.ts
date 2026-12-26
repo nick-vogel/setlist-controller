@@ -7,6 +7,7 @@ import {
   LISTENED_PROPERTIES,
   STARTUP,
   TRACK_DATA,
+  TRACK_MUTE,
   TRACK_NAMES,
   TRACK_VOLUME,
   type ListenedProperty,
@@ -47,6 +48,8 @@ export type LiveEvent =
   | { kind: 'track-names'; names: string[] }
   // The answer to a track volume read: the mixer volume, 0 to 1.
   | { kind: 'track-volume'; track: number; volume: number }
+  // The answer to a read of a track's mute.
+  | { kind: 'track-mute'; track: number; muted: boolean }
   // The answer to a read of a track's clip names: the name of the clip in each Session slot, in slot
   // order, null for an empty slot.
   | { kind: 'clip-names'; track: number; names: (string | null)[] };
@@ -108,6 +111,8 @@ export type LiveBridge = {
   setTrackVolume(track: number, volume: number): void;
   // Mutes or unmutes a track. Live sends no reply.
   setTrackMute(track: number, muted: boolean): void;
+  // Asks Live for a track's mute, which comes back as a track-mute event.
+  requestTrackMute(track: number): void;
   close(): Promise<void>;
 };
 
@@ -215,6 +220,11 @@ export function startLiveBridge({ sendPort, receivePort, clock, onLiveEvent }: L
       if (Number.isInteger(track) && typeof volume === 'number') onLiveEvent({ kind: 'track-volume', track: track as number, volume });
       return;
     }
+    if (message.address === TRACK_MUTE) {
+      const [track, muted] = message.args;
+      if (Number.isInteger(track) && typeof muted === 'boolean') onLiveEvent({ kind: 'track-mute', track: track as number, muted });
+      return;
+    }
     const property = message.address.startsWith(LISTEN_REPLY_PREFIX) && message.address.slice(LISTEN_REPLY_PREFIX.length);
     const event = property && isListened(property) ? LISTENED[property](message.args[0]) : null;
     if (event) onLiveEvent(event);
@@ -250,6 +260,7 @@ export function startLiveBridge({ sendPort, receivePort, clock, onLiveEvent }: L
         requestTrackVolume: (track) => send(abletonosc.getTrackVolume(track)),
         setTrackVolume: (track, volume) => send(abletonosc.setTrackVolume(track, volume)),
         setTrackMute: (track, muted) => send(abletonosc.setTrackMute(track, muted)),
+        requestTrackMute: (track) => send(abletonosc.getTrackMute(track)),
         // The probe stops first: a probe sent on a closed socket throws.
         close: () =>
           new Promise((resolve) => {
