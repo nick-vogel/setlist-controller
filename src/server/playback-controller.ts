@@ -1036,12 +1036,15 @@ export function startPlaybackController(
   };
   // Whether what the waiting call calls still comes next: the jump that waits goes to its section, or,
   // with none waiting, the loop still braces the section for a pass's call. For a planned one's, the
-  // section it is planned from plays, or comes next, and still plays it next.
+  // section it is planned from plays, or comes next and is one bar long (callAhead), and still plays it
+  // next. A jump to a longer one, as a restart, takes the call back, for its window to fire it again.
   const callHolds = ({ target, reason }: Call) => {
     if (waitingJump && sameSection(waitingJump, target)) return true;
     if (reason.kind === 'plan') {
-      const playsFrom = (waitingJump === null && sameSection(now(position), reason.from)) || sameSection(comesNext(position)?.address, reason.from);
-      return playsFrom && plannedLeave(reason.from)?.next === target.section;
+      const leaving = plannedLeave(reason.from);
+      const plays = waitingJump === null && sameSection(now(position), reason.from);
+      const ahead = !!leaving && oneBar(leaving.section) && sameSection(comesNext(position)?.address, reason.from);
+      return (plays || ahead) && leaving?.next === target.section;
     }
     return waitingJump === null && reason.kind === 'pass' && sameSection(intended()?.section, target);
   };
@@ -1729,6 +1732,9 @@ export function startPlaybackController(
     return section === 'end' ? null : { address: { song: song.number, section }, line: end };
   };
 
+  // Whether the section is over within a bar, so its first bar is its last.
+  const oneBar = (section: Section) => section.end !== null && section.end - section.time <= barLength() + EPSILON;
+
   // A planned next out of a section of one bar: its call has only that bar to play in, so it goes to Live
   // from the last bar of what plays before it, once any call for that section itself has started
   // (setlist-controller#143). With no report there in time, the section's own first report fires it with
@@ -1740,7 +1746,7 @@ export function startPlaybackController(
     if (!coming || after < coming.line - bar - EPSILON || after >= coming.line - lateWindow() - EPSILON) return;
     const leaving = plannedLeave(coming.address);
     if (!leaving || leaving.next === 'end' || leaving.section.plannedLoop || sameSection(plannedCued, leaving.address)) return;
-    if (leaving.end - leaving.section.time > bar + EPSILON) return;
+    if (!oneBar(leaving.section)) return;
     const target = { song: leaving.song.number, section: leaving.next };
     const slot = cueSlotOf(target);
     if (slot === undefined || typeof cuesTrack !== 'number') return;

@@ -601,6 +601,34 @@ const ONE_BAR: CuePoint[] = [
   { name: '1 - End', time: 36 },
 ];
 
+// The Count Off plays on into Verse 1, whose call plays in its last bar, 4 to 8.
+describe('a restart of a section whose planned call waits', () => {
+  const FALSE_START: CuePoint[] = [
+    { name: '1 - Count Off (Song One)', time: 0 },
+    { name: '1 - Intro +SKIP', time: 8 },
+    { name: '1 - Verse 1', time: 16 },
+    { name: '1 - End', time: 32 },
+  ];
+  const VERSE_1_CALL = 1;
+
+  it('takes the call back, so it plays before the jump and not over the restart', async () => {
+    const leader = await playingFrom(0.25, FALSE_START);
+    await advance(leader, 1, 1.25);
+    await vi.waitFor(() => expect(fires()).toEqual([[CUES, VERSE_1_CALL]]));
+    leader.send({ kind: 'play-from-start', song: 1 });
+    await vi.waitFor(() => expect(rig?.received('/live/track/stop_all_clips')).toHaveLength(1));
+
+    await advance(leader, 3, 0.25);
+    expect(rig?.live.playingClip(CUES)).toBeUndefined();
+    await vi.waitFor(() => expect(fires()).toHaveLength(2));
+    await advance(leader, 4, 4.25);
+    expect(rig?.live.playingClip(CUES)).toBe(VERSE_1_CALL);
+    await vi.waitFor(() => expect(jumps()).toEqual([0, 2]));
+    expect((await advance(leader, 4, 16.25)).now?.section).toBe(2);
+    expect(fires()).toHaveLength(2);
+  });
+});
+
 describe('a one-bar section with a planned next', () => {
   // The slots of ONE_BAR's Tag and Chorus.
   const TAG_CALL = 1;
