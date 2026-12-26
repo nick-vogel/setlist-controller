@@ -180,3 +180,81 @@ describe('the chart strip while a jump waits for its bar line', () => {
     expect(lost.controller.snapshot()).not.toHaveProperty('jumpBars');
   });
 });
+
+// A count-in lands where its count ends, whatever sections the count plays through and wherever its target moves to. The
+// bars it counts are Live's count-in setting, 4 here.
+describe('the chart strip during a count-in', () => {
+  // Counting in from stopped at `from`, with Live's reports up to its first beat of the count.
+  function countingIn(section: number, { from = 60, landing, count, cuePoints = SHORT }: { from?: number; landing: number; count: number; cuePoints?: CuePoint[] }) {
+    const rig = playingFrom(from, { cuePoints });
+    rig.controller.fromLive({ kind: 'playing', playing: false });
+    rig.controller.fromLive({ kind: 'count-in-length', bars: 4 });
+    rig.controller.command({ kind: 'count-in', song: 1, section });
+    const pressed = rig.strip();
+    rig.controller.fromLive({ kind: 'position', beats: landing });
+    const landed = rig.strip();
+    rig.controller.fromLive({ kind: 'playing', playing: true });
+    const started = rig.strip();
+    return { ...rig, pressed, landed, started, first: rig.at(count) };
+  }
+  // The Turn before the Chorus is one bar, so 4 bars before the Chorus is in the Intro.
+  const SHORT: CuePoint[] = [
+    { name: '1 - Count Off (Song One)', time: 0 },
+    { name: '1 - Intro', time: 8 },
+    { name: '1 - Verse', time: 20 },
+    { name: '1 - Turn', time: 28 },
+    { name: '1 - Chorus', time: 32 },
+    { name: '1 - Bridge', time: 48 },
+    { name: '1 - End', time: 64 },
+  ];
+  const [TURN, SHORT_CHORUS, SHORT_BRIDGE] = [3, 4, 5];
+
+  it('counts the bars left of the count, across the sections it plays through', () => {
+    const { pressed, landed, started, first, at } = countingIn(SHORT_CHORUS, { landing: 8, count: 16 });
+    // The whole count from the press on, wherever Live stood and until it reports the count's first beat.
+    expect([pressed, landed, started, first]).toEqual(Array(4).fill(next('Chorus', 4)));
+    expect(at(19.9)).toEqual(next('Chorus', 4));
+    expect(at(20)).toEqual(next('Chorus', 3));
+    expect(at(24)).toEqual(next('Chorus', 2));
+    expect(at(28)).toEqual(next('Chorus', 1));
+    expect(at(31.9)).toEqual(next('Chorus', 1));
+    expect(at(32)).toEqual(next('Bridge', 4));
+  });
+
+  it("keeps counting to the count's end once its target moves to another section", () => {
+    const { tap, strip, at } = countingIn(SHORT_CHORUS, { landing: 8, count: 16 });
+    tap(SHORT_BRIDGE);
+    expect(strip()).toEqual(next('Bridge', 4));
+    expect(at(20)).toEqual(next('Bridge', 3));
+    expect(at(28)).toEqual(next('Bridge', 1));
+    // Live makes the jump where the count ends.
+    expect(at(48)).toEqual({ kind: 'next', song: null, section: 'End', bars: 4 });
+    const back = countingIn(SHORT_CHORUS, { landing: 8, count: 16 });
+    back.tap(TURN);
+    expect(back.strip()).toEqual(next('Turn', 4));
+    expect(back.at(24)).toEqual(next('Turn', 2));
+  });
+
+  it('counts only the bars there are before a target near the top of the song', () => {
+    const { first, at } = countingIn(2, { landing: 0, count: 4 });
+    expect(first).toEqual(next('Verse', 4));
+    expect(at(8)).toEqual(next('Verse', 3));
+    const top: CuePoint[] = [
+      { name: '1 - Count Off (Song One)', time: 0 },
+      { name: '1 - Intro', time: 4 },
+      { name: '1 - Verse', time: 8 },
+      { name: '1 - End', time: 24 },
+    ];
+    const short = countingIn(2, { from: 12, landing: 0, count: 0, cuePoints: top });
+    expect(short.pressed).toEqual(next('Verse', 2));
+    expect(short.at(4)).toEqual(next('Verse', 1));
+  });
+
+  it('counts to the bar line after when the count ended before the jump to a moved target went', () => {
+    const { tap, at } = countingIn(SHORT_CHORUS, { landing: 8, count: 16 });
+    tap(SHORT_BRIDGE);
+    expect(at(27)).toEqual(next('Bridge', 2));
+    expect(at(33)).toEqual(next('Bridge', 1));
+    expect(at(48)).toEqual(next('End', 4));
+  });
+});

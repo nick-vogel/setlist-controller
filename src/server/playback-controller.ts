@@ -547,9 +547,16 @@ export function startPlaybackController(
   // The bars left until the waiting jump lands, as the snapshot carries them, the one playing included. A jump sent to
   // Live lands on barLine, or a bar later for a tap that reached Live too late. One held for its spoken cue lands a bar
   // after the bar line it waits for, or two while that bar line only fires the cue. A loop that wraps on the way changes
-  // nothing, since it wraps on the bar line waited for. Nothing for a jump that waits for no bar line.
+  // nothing, since it wraps on the bar line waited for. A count-in lands where its count ends, whatever target the leader
+  // moved it to: all of the count until Live reports a beat of it, in its song's meter, since a stopped Live's playhead and
+  // signature say nothing of it. Nothing for a jump that waits for no bar line.
   const jumpBars = (): Pick<PlaybackState, 'jumpBars'> => {
     if (!waitingJump || position === null) return {};
+    if (countIn && !countIn.sent) {
+      const { time, end } = countIn.count;
+      const from = playing && countIn.reached ? Math.max(position, time) : time;
+      return { jumpBars: Math.max(1, Math.ceil((end - from) / (meters.get(waitingJump.song) ?? barLength()) - EPSILON)) };
+    }
     const line = cueWait?.at ?? barLine;
     if (line === null) return {};
     const after = cueWait ? (cueWait.fired ? 1 : 2) : 0;

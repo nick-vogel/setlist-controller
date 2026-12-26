@@ -125,9 +125,10 @@ export type PlaybackState = {
   // The jump the leader asked for that Live has not made yet: Live jumps on the next bar line while
   // playing. A section, or a song's End after Next on its last section. Null when no jump waits.
   jump: JumpTarget | null;
-  // Present while a jump waits for a bar line: the bars Live still plays before it makes the jump, the one playing
-  // included, so 1 in the last bar. Only the controller can tell, since a jump may wait for its spoken call first and
-  // its target says nothing of when it lands (setlist-controller#365). Absent for a jump while Live is stopped, which
+  // Present while a jump waits for a bar line, or a count-in for the end of its count: the bars Live still plays before
+  // it lands, the one playing included, so 1 in the last bar. Only the controller can tell, since a jump may wait for its
+  // spoken call first, a count-in's target may move while its count does not, and the target says nothing of when
+  // it lands (setlist-controller#365, setlist-controller#179). Absent for a jump while Live is stopped, which
   // Live makes at once. A page given none reads as it did before the field.
   jumpBars?: number;
   // Whether the waiting jump is a count-in's target: the leader pressed Count in while Live was
