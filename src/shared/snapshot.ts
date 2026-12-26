@@ -125,6 +125,12 @@ export type PlaybackState = {
   // The jump the leader asked for that Live has not made yet: Live jumps on the next bar line while
   // playing. A section, or a song's End after Next on its last section. Null when no jump waits.
   jump: JumpTarget | null;
+  // Present while a jump waits for a bar line, or a count-in for the end of its count: the bars Live still plays before
+  // it lands, the one playing included, so 1 in the last bar. Only the controller can tell, since a jump may wait for its
+  // spoken call first, a count-in's target may move while its count does not, and the target says nothing of when
+  // it lands (setlist-controller#365, setlist-controller#179). Absent for a jump while Live is stopped, which
+  // Live makes at once. A page given none reads as it did before the field.
+  jumpBars?: number;
   // Whether the waiting jump is a count-in's target: the leader pressed Count in while Live was
   // stopped, Live plays the song's Count Off, and the jump lands where the Count Off ends. False
   // whenever jump is null, and for a tap, Next, Previous or Play from start.
@@ -133,6 +139,10 @@ export type PlaybackState = {
   // sections, or 'end' for its End. It leaves out a planned jump already made in this play of the song, which the
   // pages cannot tell, so they name it as Next and never work it out (setlist-controller#141).
   countInNext?: number | 'end';
+  // Present once a planned jump has been made in this play of a song, until the song starts again or another one plays:
+  // the section that carries each jump made, which playback then passes in file order. The pages cannot tell, since
+  // Live's playhead says nothing of the way it came (setlist-controller#140).
+  jumpsMade?: SectionAddress[];
   // Whether a start the server sent while Live was stopped (Play, Play from start or Count in) waits
   // for Live to report it. The leader's Play is off until it does, or until the start counts as lost.
   starting: boolean;

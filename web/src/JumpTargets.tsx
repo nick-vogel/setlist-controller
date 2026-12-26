@@ -1,6 +1,7 @@
 import type { Command } from '../../src/shared/command.ts';
 import { countInLandsOn } from '../../src/shared/count-in.ts';
 import type { SetList, Snapshot } from '../../src/shared/snapshot.ts';
+import { jumpsMadeIn } from './section-names.ts';
 import { marksOf, sectionState } from './section-state.ts';
 
 // The leader's tap targets: every section of the current song. A tap asks Live to jump there on the
@@ -14,6 +15,7 @@ export function JumpTargets({
   set,
   now,
   jump,
+  jumpsMade,
   countIn,
   loop,
   available,
@@ -22,6 +24,7 @@ export function JumpTargets({
   set: SetList;
   now: Snapshot['now'];
   jump: Snapshot['jump'];
+  jumpsMade: Snapshot['jumpsMade'];
   countIn: Snapshot['countIn'];
   loop: Snapshot['loop'];
   available: boolean;
@@ -29,6 +32,7 @@ export function JumpTargets({
 }) {
   const song = now && set.songs.find((candidate) => candidate.number === now.song);
   if (!now || !song) return null;
+  const made = jumpsMadeIn(jumpsMade, song.number);
   const held = countIn && jump !== null && jump.song === song.number;
 
   return (
@@ -47,7 +51,7 @@ export function JumpTargets({
             onClick={() => send({ kind: 'jump', ...address })}
           >
             {section.name}
-            {marksOf(song.sections, index).map((mark) => (
+            {marksOf(song.sections, index, made).map((mark) => (
               <span key={mark} className="section-mark">
                 {mark}
               </span>

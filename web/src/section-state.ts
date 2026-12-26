@@ -1,7 +1,7 @@
-import { plannedJump } from '../../src/shared/planned-order.ts';
 import { activeSong } from '../../src/shared/safe-mode.ts';
 import { countInStep, stepTarget } from '../../src/shared/section-step.ts';
 import { sameSection, sectionAt, type Section, type SectionAddress, type SetList, type Snapshot } from '../../src/shared/snapshot.ts';
+import { plannedJumpName } from './section-names.ts';
 
 // Whether a jump waits for a section, and the classes that mark it as playing, as waiting, as
 // looping, and, given the section, as skipped, which shows it grey. The setlist, the leader's tap
@@ -59,15 +59,15 @@ export function sectionControlState(
 
 // The marks a section shows after its name, as the setlist, the tap targets and the chart view show
 // them: Skip for a section playback passes over, and to <name> for one whose planned jump goes to
-// another section of the song when it ends, AbleSet's arrow in words. None for any other section.
+// another section of the song when it ends (plannedJumpName), AbleSet's arrow in words. None for any other section.
 export function sectionMarks(skip: boolean, jumpTo: string | undefined): string[] {
   return [...(skip ? ['Skip'] : []), ...(jumpTo === undefined ? [] : [`to ${jumpTo}`])];
 }
 
-// The marks of the section at that index of a song's sections (sectionMarks).
-export function marksOf(sections: readonly Section[], index: number): string[] {
+// The marks of the section at that index of a song's sections (sectionMarks), given the planned jumps made in the song
+// (jumpsMadeIn).
+export function marksOf(sections: readonly Section[], index: number, made: ReadonlySet<number> = new Set()): string[] {
   const section = sections[index];
   if (!section) return [];
-  const jump = plannedJump(sections, index);
-  return sectionMarks(section.skip === true, jump === undefined ? undefined : sections[jump]?.name);
+  return sectionMarks(section.skip === true, plannedJumpName(sections, index, made));
 }

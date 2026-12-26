@@ -2349,6 +2349,41 @@ describe('a skipped section and a planned jump', () => {
     }
   });
 
+  it('names which of two sections of one name the planned jump goes to, on every page that marks it', () => {
+    const set = (jump: number): SetList => ({
+      songs: [
+        {
+          number: 1,
+          title: 'Build My Life',
+          sections: [
+            { name: 'Chorus', time: 0, end: 16, cue: 0 },
+            { name: 'Verse', time: 16, end: 32, cue: 1 },
+            { name: 'Chorus', time: 32, end: 48, cue: 2 },
+            { name: 'Bridge', time: 48, end: 64, cue: 3, jump },
+          ],
+          end: 64,
+          endCue: 4,
+        },
+      ],
+      warnings: [],
+    });
+    const mark = (view: 'setlist' | 'timeline' | 'chart', jump: number) => {
+      const snapshot = { ...SNAPSHOT, set: set(jump), songMeters: { 1: 4 }, endToggles: { 1: 'stop' as const }, now: { song: 1, section: 0, next: 1, bar: 1, bars: 4, fraction: 0 } };
+      const props = view === 'chart' ? { role: 'viewer' as const, part: 'Keys' as const } : { role: 'leader' as const, leaderView: view };
+      const markup = renderToStaticMarkup(createElement(Page, { snapshot, connected: true, send: () => {}, ...props }));
+      return [...markup.matchAll(/<span class="(?:section-mark|timeline-section-badge jump)">(to [^<]*)<\/span>/g)].map(([, found]) => found);
+    };
+
+    // The Setlist view marks the section twice: in the setlist and on its tap target.
+    expect(mark('setlist', 0)).toEqual(['to Chorus@1', 'to Chorus@1']);
+    expect(mark('setlist', 2)).toEqual(['to Chorus@2', 'to Chorus@2']);
+    for (const view of ['timeline', 'chart'] as const) {
+      expect(mark(view, 0), view).toEqual(['to Chorus@1']);
+      expect(mark(view, 2), view).toEqual(['to Chorus@2']);
+      expect(mark(view, 1), view).toEqual(['to Verse']);
+    }
+  });
+
   it('shows no mark for a planned jump whose target is skipped, since it is not made', () => {
     const [song] = FLAGGED_SET.songs;
     const sections = song!.sections.map((section) => (section.name === 'Chorus' ? { ...section, skip: true as const } : section));
