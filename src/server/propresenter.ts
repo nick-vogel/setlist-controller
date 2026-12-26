@@ -325,7 +325,8 @@ const OPENING_MS = 1000;
 // A cold read of There Is Freedom answered 500 at home on 2026-11-02 and the same read a minute later
 // 200, so a read that answers 5xx is asked again, twice at most, a second apart (readAgain). A
 // playlist's presentations are read in parallel, and so are the libraries, so each step of a check
-// that keeps failing adds about 2 s to it.
+// that keeps failing adds about 2 s to it. One that still answers 5xx after them is asked again at each
+// poll, POLL_MS apart, until it answers (askFailing).
 const READ_RETRIES = 2;
 const READ_RETRY_MS = 1000;
 // A command's own status/slide came 0.1 s to 0.4 s after its answer in the recordings, warm, so 1 s
@@ -398,6 +399,8 @@ type FailedRead = { title: string; status: number };
 
 const PICK_LABEL = 'Playlist';
 
+const presentationPath = (uuid: string): string => `/v1/presentation/${encodeURIComponent(uuid)}`;
+
 // The clear of the slide layer, which Clear slide sends, and a cue for a section with no group of its
 // name after the song's first section with one.
 const CLEAR_PATH = '/v1/clear/layer/slide';
@@ -455,6 +458,13 @@ function proPresenterTarget({
   let read: ReadPlaylist | null = null;
   let lists = 0;
   let reads = 0;
+  // The paths of the reads the latest check's answer lacks, since each still answered 5xx after its
+  // tries (readAgain). Each poll asks for them again (askFailing). The checks are counted, and those
+  // still out too, so a poll asks nothing while one is.
+  const failing = new Set<string>();
+  let checks = 0;
+  let checking = 0;
+  let asking = false;
   const picked = (): StoredPlaylist | null => (set ? store.get(set) : null);
   // The slide timing file as the latest check read it, counted as reads are, and the bar length and
   // the songs' meters last given by a plan, which a cue resolves the file's entries with, since the
@@ -724,13 +734,41 @@ function proPresenterTarget({
     }
     return answer;
   };
+  const noteFailing = (path: string, status: number | undefined) => {
+    if (status !== undefined && status >= 500 && status < 600) failing.add(path);
+  };
+  // Asks once more for each read that kept answering 5xx, at each poll while ProPresenter is online, and
+  // has the server run the check again, which reads everything afresh, once any of them answers
+  // otherwise. A ProPresenter that has just started again answers /version, which brings it online and
+  // runs the check, about 7 s before its reads stop answering 500 (2026-12-25), longer than the tries of
+  // one check last, and a song whose playlist or presentation is not read shows no slides
+  // (setlist-controller#351). A read that never answers stays named by the check, and holds up nothing,
+  // since only commands go out in line. Going offline ends the asking, and so does the next check, as
+  // after a pick, which starts its own.
+  const askFailing = async () => {
+    if (asking || checking > 0 || !online || failing.size === 0) return;
+    asking = true;
+    const run = checks;
+    try {
+      const paths = [...failing];
+      const answers = await Promise.all(paths.map((path) => request(path)));
+      if (run !== checks || answers.includes(null)) return;
+      const answered = paths.filter((_, at) => answers[at]!.status < 500 || answers[at]!.status >= 600);
+      for (const path of answered) failing.delete(path);
+      if (answered.length > 0) report?.fileChanged();
+    } finally {
+      asking = false;
+    }
+  };
   // Lists the playlists, and reports them as the pick's options. A list that gets no list keeps the
   // last one.
   const list = async () => {
     lists += 1;
     const run = lists;
     const answer = await readAgain('/v1/playlists');
-    if (run !== lists || answer?.status !== 200 || !Array.isArray(answer.body)) return;
+    if (run !== lists) return;
+    noteFailing('/v1/playlists', answer?.status);
+    if (answer?.status !== 200 || !Array.isArray(answer.body)) return;
     playlists = playlistsIn(answer.body);
     reportPick();
   };
@@ -748,8 +786,10 @@ function proPresenterTarget({
       return;
     }
     if (read?.id !== playlist.id) read = null;
-    const answer = await readAgain(`/v1/playlist/${encodeURIComponent(playlist.id)}`);
+    const path = `/v1/playlist/${encodeURIComponent(playlist.id)}`;
+    const answer = await readAgain(path);
     if (run !== reads) return;
+    noteFailing(path, answer?.status);
     if (answer?.status !== 200) {
       if (answer) read = null;
       return;
@@ -757,6 +797,9 @@ function proPresenterTarget({
     const items = presentationsIn(answer.body);
     const answers = await Promise.all(items.map(({ uuid, arrangement, name }) => readPresentation(uuid, arrangement, name)));
     if (run !== reads || given.aborted) return;
+    answers.forEach((answer, at) => {
+      if (answer !== null && 'status' in answer) noteFailing(presentationPath(items[at]!.uuid), answer.status);
+    });
     read = {
       id: playlist.id,
       presentations: answers.flatMap((answer) => (answer !== null && 'presentation' in answer ? [answer.presentation] : [])),
@@ -778,23 +821,29 @@ function proPresenterTarget({
   const titleProblems = async (given: SetList, file: SlideTiming): Promise<string[]> => {
     const outside = [...file.songs.values()].map(({ title }) => title).filter((title) => !given.songs.some((song) => song.title !== null && namesMatch(song.title, title)));
     if (outside.length === 0) return [];
-    const names = await libraryNames();
+    const run = checks;
+    const names = await libraryNames((path, status) => run === checks && noteFailing(path, status));
     if (names === null) return [`slide timing ${outside.join(', ')}: not checked, ProPresenter's libraries could not be read`];
     return outside.filter((title) => !names.has(nameKey(title))).map((title) => `${title}: slide timing for no song in the set or in ProPresenter's libraries`);
   };
   // The name keys of every presentation in ProPresenter's libraries, or null when the list or any
   // library in it gets no 200. A library is asked for by its name, as the API asks.
-  const libraryNames = async (): Promise<Set<string> | null> => {
-    const listed = await readAgain('/v1/libraries');
+  const libraryNames = async (note: (path: string, status: number | undefined) => void): Promise<Set<string> | null> => {
+    const read = async (path: string) => {
+      const answer = await readAgain(path);
+      note(path, answer?.status);
+      return answer;
+    };
+    const listed = await read('/v1/libraries');
     if (listed?.status !== 200 || !Array.isArray(listed.body)) return null;
-    const libraries = await Promise.all(librariesIn(listed.body).map((name) => readAgain(`/v1/library/${encodeURIComponent(name)}`)));
+    const libraries = await Promise.all(librariesIn(listed.body).map((name) => read(`/v1/library/${encodeURIComponent(name)}`)));
     if (libraries.some((answer) => answer?.status !== 200)) return null;
     return new Set(libraries.flatMap((answer) => itemNamesIn(answer?.body)).map(nameKey));
   };
   // Reads one presentation (readAgain). It resolves with the presentation, or with the status of a read
   // that kept failing with a 5xx, or null for a read cut off, a 4xx, or a 200 with no presentation in it.
   const readPresentation = async (uuid: string, arrangement: string | null, item: string): Promise<{ presentation: Presentation } | { status: number } | null> => {
-    const answer = await readAgain(`/v1/presentation/${encodeURIComponent(uuid)}`);
+    const answer = await readAgain(presentationPath(uuid));
     if (answer === null) return null;
     if (answer.status >= 500 && answer.status < 600) return { status: answer.status };
     if (answer.status !== 200) return null;
@@ -1094,6 +1143,7 @@ function proPresenterTarget({
   // (probe).
   const tick = () => {
     writeDueNotes();
+    void askFailing();
     if (!stream) {
       void poll();
       return;
@@ -1444,23 +1494,30 @@ function proPresenterTarget({
       commandLine = buttonLineFor(button, answer.status);
       reportState();
     },
-    // Called on Refresh, when the set read from Live changes, when ProPresenter comes online, and
-    // after the producer's pick: the set's own pick, if any, and fresh reads of the playlists, the
-    // picked playlist and the slide timing file, then what keeps the set from being checked and what
-    // it cannot match in that playlist (checkLines), each song judged on bars by its own meter, then
-    // the file's titles that match no song in the set or in ProPresenter's libraries (titleProblems),
-    // with a playlist picked or not, and last what is wrong with the file itself, which then holds no
-    // titles.
+    // Called on Refresh, when the set read from Live changes, when ProPresenter comes online, when a read
+    // that kept answering 5xx answers (askFailing), and after the producer's pick: the set's own pick, if
+    // any, and fresh reads of the playlists, the picked playlist and the slide timing file, then what
+    // keeps the set from being checked and what it cannot match in that playlist (checkLines), each song
+    // judged on bars by its own meter, then the file's titles that match no song in the set or in
+    // ProPresenter's libraries (titleProblems), with a playlist picked or not, and last what is wrong with
+    // the file itself, which then holds no titles.
     async check(given, meters = NO_METERS) {
       set = given;
       reportPick();
-      await Promise.all([list(), readPicked(), readTiming()]);
-      const file = timing;
-      const check = checkLines(given, read, picked(), meters, file, lead);
-      check.problems.push(...(await titleProblems(given, file)));
-      if (file.problem !== null) check.problems.push(file.problem);
-      if (quiet) check.problems.unshift(QUIET_PROBLEM);
-      return check;
+      checks += 1;
+      checking += 1;
+      failing.clear();
+      try {
+        await Promise.all([list(), readPicked(), readTiming()]);
+        const file = timing;
+        const check = checkLines(given, read, picked(), meters, file, lead);
+        check.problems.push(...(await titleProblems(given, file)));
+        if (file.problem !== null) check.problems.push(file.problem);
+        if (quiet) check.problems.unshift(QUIET_PROBLEM);
+        return check;
+      } finally {
+        checking -= 1;
+      }
     },
     // The slides inside the cue's section, from the set the last check held, the playlist and the
     // slide timing file as last read: its group's slides on the bars its entry in the file gives, or

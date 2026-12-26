@@ -4182,6 +4182,157 @@ describe('the pre-service check', () => {
     expect(readsOf(`/v1/playlist/${OCTOBER_25.id}`)).toBe(3);
   });
 
+  // A ProPresenter 22.1 that quit and opened again on 2026-12-25 answered /version about 7 s before its reads
+  // stopped answering 500 (setlist-controller#351).
+  describe('a read that still answers 500 after its tries', () => {
+    const HOLY_FOREVER_READ = `/v1/presentation/${HOLY_FOREVER}`;
+    const HOLY_FOREVER_FAILED = 'Holy Forever: presentation could not be read, ProPresenter answered 500; press Refresh';
+    const problemsOf = ({ check }: Connection) => (check.kind === 'unmatched' ? check.problems : []);
+    // The November 8 set, armed inside Ancient Gates' Verse 1, from 16, whose slides are 1, then 2 at 20.
+    const november8 = async (refused?: string[]) => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      pro = await startFakeProPresenter();
+      pro.listNovember8();
+      if (refused) pro.refuseReads(500, refused);
+      return armedRig({ position: 18, playlist: NOVEMBER_8.id, cuePoints: NOVEMBER_8_CUE_POINTS });
+    };
+    // The time moved on by that many polls, one at a time, with every answer read and
+    // ProPresenter's heartbeat still coming.
+    const polls = async (clock: { advance(ms: number): void }, count: number) => {
+      for (let poll = 0; poll < count; poll += 1) {
+        clock.advance(POLL_MS);
+        await pro!.idle();
+        await pro!.heartbeat();
+      }
+    };
+
+    it('is read once ProPresenter answers, 10 s after it came back from a restart, with no Refresh, and the next slide due goes out', async () => {
+      const { clock, next, latest, play, triggers } = await november8();
+      await pro!.streaming();
+      const offline = next((snapshot) => proRow(snapshot)?.connection === 'offline');
+      await pro!.stop();
+      await offline;
+      await pro!.start();
+      pro!.refuseReads(500);
+      const online = next((snapshot) => proRow(snapshot)?.connection === 'online');
+      clock.advance(POLL_MS);
+      await online;
+
+      await polls(clock, 5);
+      expect(problemsOf(await latest())).toEqual([`${NOVEMBER_8.label}: could not be read from ProPresenter`]);
+      pro!.refuseReads(null);
+      await polls(clock, 1);
+
+      await vi.waitFor(async () => expect(problemsOf(await latest())).toEqual([]), { interval: 5 });
+      await play(2, 20);
+      expect(await triggers()).toEqual([trigger(ANCIENT_GATES, 2)]);
+    });
+
+    it('is read once it answers when it is one presentation, while a song that never answers stays named, and neither takes the other song out', async () => {
+      const ANCIENT_GATES_READ = `/v1/presentation/${ANCIENT_GATES}`;
+      const { clock, latest, play, triggers } = await november8([ANCIENT_GATES_READ, HOLY_FOREVER_READ]);
+      expect(problemsOf(await latest())).toEqual(['Ancient Gates: presentation could not be read, ProPresenter answered 500; press Refresh', HOLY_FOREVER_FAILED]);
+
+      pro!.refuseReads(500, [HOLY_FOREVER_READ]);
+      await polls(clock, 1);
+
+      await vi.waitFor(async () => expect(problemsOf(await latest())).toEqual([HOLY_FOREVER_FAILED]), { interval: 5 });
+      // From then on the broken one alone is asked for, and it changes nothing.
+      const before = pro!.requests.length;
+      await polls(clock, 3);
+      expect(new Set(pro!.requests.slice(before).map(({ path }) => path))).toEqual(new Set([HOLY_FOREVER_READ]));
+      expect(problemsOf(await latest())).toEqual([HOLY_FOREVER_FAILED]);
+      await play(2, 20);
+      expect(await triggers()).toEqual([trigger(ANCIENT_GATES, 2)]);
+    });
+
+    it('is read once it answers when it is the playlists, so the row has them to pick from with no Refresh', async () => {
+      pro = await startFakeProPresenter();
+      pro.refuseReads(500, ['/v1/playlists']);
+      const { clock, row, latest } = await proRig({ cuePoints: CHECKED_SET });
+      await row((row) => row.connection === 'online' && beforePick(row));
+      await pro.idle();
+      expect((await latest()).pick?.options).toEqual([]);
+
+      pro.refuseReads(null);
+      await polls(clock, 1);
+
+      await row((row) => row.pick?.options.some(({ id }) => id === OCTOBER_25.id) ?? false);
+    });
+
+    it('is read once it answers when it is a library, so the slide timing titles are checked with no Refresh', async () => {
+      const slideTiming = join(await newFolder(), 'slide-timing.json');
+      await writeFile(slideTiming, JSON.stringify({ 'Holy Forevr': [{ section: 'Verse 1', changes: [2] }] }));
+      pro = await startFakeProPresenter();
+      pro.refuseReads(500, ['/v1/library/Default']);
+      const { clock, row, shown } = await pickedRig(OCTOBER_25.id, CHECKED_SET, slideTiming);
+      expect(problemsOf(shown)).toEqual(["slide timing Holy Forevr: not checked, ProPresenter's libraries could not be read"]);
+
+      pro.refuseReads(null);
+      await polls(clock, 1);
+
+      await row((row) => problemsOf(row).includes("Holy Forevr: slide timing for no song in the set or in ProPresenter's libraries"));
+    });
+
+    it('holds up no slide while it is asked for and gets no answer', async () => {
+      const { clock, play } = await november8([HOLY_FOREVER_READ]);
+      const asked = readsOf(HOLY_FOREVER_READ);
+      pro!.hang();
+      clock.advance(POLL_MS);
+      await vi.waitFor(() => expect(readsOf(HOLY_FOREVER_READ)).toBe(asked + 1), { interval: 5 });
+
+      await play(2, 20);
+
+      await vi.waitFor(() => expect(pro!.triggers()).toEqual([trigger(ANCIENT_GATES, 2)]), { interval: 5, timeout: 500 });
+      pro!.answer();
+    });
+
+    type Started = Awaited<ReturnType<typeof november8>>;
+    it.each([
+      {
+        when: 'ProPresenter goes offline',
+        stop: async ({ next }: Started) => {
+          const offline = next((snapshot) => proRow(snapshot)?.connection === 'offline');
+          await pro!.streaming();
+          // Every request is held from here, so the poll below finds it offline still.
+          pro!.hang();
+          pro!.dropStreams();
+          await offline;
+        },
+        settled: () => vi.waitFor(() => expect(pro!.requests.at(-1)?.path).toBe('/version'), { interval: 5 }),
+      },
+      {
+        when: 'another playlist is picked',
+        stop: async ({ producer, row }: Started) => {
+          producer.send({ kind: 'pick', target: 'propresenter', choice: OCTOBER_11.id });
+          await row((row) => row.pick?.picked?.id === OCTOBER_11.id && row.check.kind === 'unmatched' && !row.check.problems.includes(HOLY_FOREVER_FAILED));
+          await pro!.idle();
+        },
+        settled: () => pro!.idle(),
+      },
+      {
+        when: 'the server stops',
+        stop: async () => {
+          await rig!.close();
+          rig = undefined;
+        },
+        settled: () => pro!.idle(),
+      },
+    ])('is asked for at each poll, and no longer once $when', async ({ stop, settled }) => {
+      const started = await november8([HOLY_FOREVER_READ]);
+      const { clock } = started;
+      const asked = readsOf(HOLY_FOREVER_READ);
+      await polls(clock, 2);
+      expect(readsOf(HOLY_FOREVER_READ)).toBe(asked + 2);
+
+      await stop(started);
+      clock.advance(POLL_MS);
+      await settled();
+
+      expect(readsOf(HOLY_FOREVER_READ)).toBe(asked + 2);
+    });
+  });
+
   it('asks again for the playlists when a Refresh finds them answering 500 once, so the pick list gets the new one', async () => {
     pro = await startFakeProPresenter();
     const { producer, row } = await pickedRig(OCTOBER_25.id);

@@ -171,6 +171,10 @@ export type FakeProPresenter = {
   answerReads(uuid: string, ...statuses: number[]): void;
   // Answers the next GETs of this path, such as a playlist's or a library's, in the same way.
   answerPath(path: string, ...statuses: number[]): void;
+  // Answers every read of the playlists, a playlist, a presentation and the libraries, or of these paths
+  // alone, with that status and no body from now on, as a ProPresenter that has just started again
+  // answers 500 for about 7 s after /version is back (2026-12-25), and as before from now on with null.
+  refuseReads(status: number | null, paths?: string[]): void;
   // Renames one group of the presentation, in its body and for its triggers, as an operator who names
   // a group with characters a URL must encode, such as "Chorus #2", does.
   renameGroup(uuid: string, from: string, to: string): void;
@@ -378,6 +382,8 @@ const CLEAR = '/v1/clear/layer/slide';
 const SLIDE_COMMANDS = [NEXT, PREVIOUS, CLEAR];
 const LIVE_SLIDE = '/v1/status/slide';
 const LIBRARIES = '/v1/libraries';
+// A read of the playlists, a playlist, a presentation, the libraries or a library.
+const READ = /^\/v1\/(playlists|playlist\/[^/]+|presentation\/[0-9A-Fa-f-]{36}|libraries|library\/[^/]+)$/;
 const SLIDE_FRAME = 'status/slide';
 const CURRENT_PRESENTATION = 'presentation/current';
 // The recorded presentation/current of There Is Freedom, the presentation every recorded slide is in.
@@ -419,6 +425,8 @@ export async function startFakeProPresenter(): Promise<FakeProPresenter> {
   let heartbeatLost = false;
   let openingSlideLate = false;
   let librariesStatus: number | null = null;
+  // The status every read gets, or the reads of these paths alone, or null for none (refuseReads).
+  let refusing: { status: number; paths: string[] | null } | null = null;
   // The live slide, a status/slide frame's data, or null for none showing, and the presentation/current
   // frame naming its presentation, or null with none showing.
   let live: unknown = null;
@@ -547,6 +555,7 @@ export async function startFakeProPresenter(): Promise<FakeProPresenter> {
   const recordedAnswer = (path: string): { status: number; type?: string | null; body?: unknown; bytes?: Buffer } => {
     const pathStatus = pathStatuses.get(path)?.shift();
     if (pathStatus !== undefined) return { status: pathStatus };
+    if (refusing && (refusing.paths?.includes(path) ?? READ.test(path))) return { status: refusing.status };
     if (path === CLEAR) {
       at = null;
       live = null;
@@ -734,6 +743,9 @@ export async function startFakeProPresenter(): Promise<FakeProPresenter> {
     showing: () => at && { ...at },
     refuseLibraries(status) {
       librariesStatus = status;
+    },
+    refuseReads(status, paths) {
+      refusing = status === null ? null : { status, paths: paths ?? null };
     },
     answerTriggers: (...given) => void statuses.push(...given),
     answerReads(uuid, ...given) {
