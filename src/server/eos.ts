@@ -1,5 +1,5 @@
 import { createConnection, type Socket } from 'node:net';
-import { countOffIndex } from '../shared/count-in.ts';
+import { countOffIndex, hasCountOff } from '../shared/count-in.ts';
 import { nameKey, namesMatch } from '../shared/match-name.ts';
 import { decode, encode, type OscMessage, type OscOutArgument } from '../shared/osc.ts';
 import { songTitle, type SetList, type Song } from '../shared/snapshot.ts';
@@ -431,11 +431,12 @@ function eosTarget(clock: Pick<Clock, 'every' | 'now'>, { macs, cueList }: EosSe
   // again fires the song cue of the song it names, whatever section it names. Any other cue fires it
   // only on the song's song-start section, for a song of the held set, when the playhead played
   // into it, Play from start landed on it, or a jump from another song did. A loop wrap, a jump
-  // inside the song, a count-in, any other section and a song's End fire nothing.
+  // inside the song, a count-in, any other section and a song's End fire nothing. Play from start of
+  // a song with no Count Off fires it on the section it begins on, a skipped first one passed over.
   const songCueFor = (cue: Cue): ListedCue | undefined => {
     if (cue.cause === 'fire-again') return labelledFor(cue.title);
     const song = held?.songs.find((candidate) => candidate.number === cue.song);
-    if (!song || cue.section !== songStart(song)) return undefined;
+    if (!song || (cue.section !== songStart(song) && (cue.cause !== 'play-from-start' || hasCountOff(song)))) return undefined;
     const fires = cue.cause === 'played-into' || cue.cause === 'play-from-start' || (cue.cause === 'jump' && lastSong !== cue.song);
     return fires ? labelledFor(cue.title) : undefined;
   };

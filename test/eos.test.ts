@@ -336,6 +336,20 @@ describe('the lights armed', () => {
     expect(await firesSoFar(fake, press)).toEqual([fire('3')]);
   });
 
+  it('fire the song cue on the first section not skipped of a song with no Count Off, on Play from start', async () => {
+    const set = SET.map((cue) => (cue.name.startsWith('1 - Intro') ? { ...cue, name: `${cue.name} +SKIP` } : cue));
+    const { fake, read, arm, lead, play, press } = await lightsRig({ show: SONG_SHOW, set, position: 34 });
+    await read();
+    await arm();
+
+    await lead({ kind: 'play-from-start', song: 1 }, (snapshot) => snapshot.jump?.song === 1);
+    await vi.waitFor(() => expect(rig!.received(JUMP)).toHaveLength(1), { interval: 5 });
+    // The bar line is beat 36, so Live lands on song 1's Verse 1, 16, and plays on two beats.
+    await play(4, 18);
+
+    expect(await firesSoFar(fake, press)).toEqual([fire('3')]);
+  });
+
   it('fire the song cue on the Count Off of a song whose only section is the Count Off', async () => {
     const show = [...SONG_SHOW, { number: '20', label: 'Way Maker' }];
     const { fake, read, arm, play, press } = await lightsRig({ show, set: COUNT_OFF_ONLY_SET, position: 116 });

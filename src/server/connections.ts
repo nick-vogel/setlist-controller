@@ -480,10 +480,11 @@ export function startConnections({
     }
   };
   // Whether the cue is where the music comes back: a Count Off, the first section of a song with no
-  // Count Off, as the playback controller judges it, or the section a count-in landed on.
+  // Count Off or the one Play from start begins it on, as the playback controller judges it, or the
+  // section a count-in landed on.
   const bringsMusicBack = (cue: Cue) => {
     if (cue.name === COUNT_OFF || cue.cause === 'count-in') return true;
-    if (cue.section !== 0) return false;
+    if (cue.section !== 0 && cue.cause !== 'play-from-start') return false;
     const song = currentSet()?.songs.find((candidate) => candidate.number === cue.song);
     return !!song && !song.sections.some((section) => section.name === COUNT_OFF);
   };

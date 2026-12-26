@@ -1,3 +1,4 @@
+import { plannedNext } from './planned-order.ts';
 import type { Song } from './snapshot.ts';
 
 // The rule for a count-in, which the server keeps and the leader's page reads to enable its button:
@@ -18,9 +19,10 @@ const PAD_SECTIONS = ['Pad', 'Pad Out'];
 export const isPad = (name: string) => PAD_SECTIONS.includes(name);
 
 // What a count-in to a section of the song does: on the Count Off, the section right after it (the
-// Intro in the library) or anything before it, what Play from start does; on any later section, a
-// count through the bars before it (countStart), in a song whose Count Off is at that index into its
-// sections. Refused for a song with no
+// Intro in the library) or anything before it, what Play from start does, and so on the first section
+// after it that is not skipped, where the Count Off then goes (setlist-controller#154); on any later
+// section, a count through the bars before it (countStart), in a song whose Count Off is at that index
+// into its sections. Refused for a song with no
 // section named Count Off, which is the reason the page shows, for a section the song does not have,
 // and for a Pad.
 export type CountInRule =
@@ -34,18 +36,31 @@ export function countInFor(song: Song, section: number): CountInRule {
   const countOff = countOffIndex(song);
   if (countOff === -1) return { kind: 'refused', reason: 'no-count-off' };
   if (isPad(target.name)) return { kind: 'refused', reason: 'pad' };
-  if (section <= countOff + 1) return { kind: 'play-from-start' };
+  if (section <= countOff + 1 || entersFrom(song, countOff, section)) return { kind: 'play-from-start' };
   return { kind: 'count-in', countOff };
 }
 
+// Whether the Count Off goes straight into that section, every section between the two being skipped.
+function entersFrom(song: Song, countOff: number, section: number): boolean {
+  return song.sections.slice(countOff + 1, section).every(({ skip }) => skip) && plannedNext(song.sections, countOff, new Set()) === section;
+}
+
+// The section Play from start begins the song on: its first one, the Count Off in the library. A
+// skipped one is passed over for the next that is not skipped or a Pad, but a Count Off always plays,
+// so the band never loses its count. The first one too when nothing else is left.
+export function songTop(song: Song): number {
+  const starts = ({ name, skip }: Song['sections'][number], index: number) => name === COUNT_OFF || (!skip && (index === 0 || !isPad(name)));
+  return Math.max(0, song.sections.findIndex(starts));
+}
+
 // Whether a held count-in can land on that section of the song: the section right after the Count
-// Off, which playback reaches with no jump, or any section a count-in counts in to. Not the Count Off
+// Off or the first one after it that is not skipped, or any section a count-in counts in to. Not the Count Off
 // or anything before it, nor a Pad, nor a section the song does not have. The server moves a held
 // count-in's target with Next, Previous or a tap only onto such a section, and the page enables Next,
 // Previous and the jump targets from it.
 export function countInLandsOn(song: Song, section: number): boolean {
   const rule = countInFor(song, section);
-  return rule.kind === 'count-in' || (rule.kind === 'play-from-start' && song.sections[section - 1]?.name === COUNT_OFF);
+  return rule.kind === 'count-in' || (rule.kind === 'play-from-start' && section > countOffIndex(song));
 }
 
 // The index of the song's first section named Count Off, or -1 when it has none.

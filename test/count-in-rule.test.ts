@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { countInBars, countStart } from '../src/shared/count-in.ts';
+import { countInBars, countInFor, countInLandsOn, countStart, songTop } from '../src/shared/count-in.ts';
 import type { Song } from '../src/shared/snapshot.ts';
 
 // A song of locators by beat, each section ending where the next starts, and the last on the End.
@@ -88,5 +88,40 @@ describe('where the count starts', () => {
     };
     expect(countStart(second, 2, 4, 4)).toBe(16);
     expect(countStart(second, 2, 2, 4)).toBe(24);
+  });
+});
+
+// A song with the sections named here, 8 beats each, the ones with a `-` before the name skipped.
+function flagged(...names: string[]): Song {
+  const built = song(
+    names.map((name, index) => [name.replace('-', ''), index * 8]),
+    names.length * 8,
+  );
+  for (const [index, section] of built.sections.entries()) if (names[index]!.startsWith('-')) section.skip = true;
+  return built;
+}
+
+describe('where a song starts', () => {
+  it.each([
+    { what: 'its Count Off', names: ['Count Off', '-Intro', 'Verse'], top: 0 },
+    { what: 'its Count Off, flagged to be skipped by hand', names: ['-Count Off', '-Intro', 'Verse'], top: 0 },
+    { what: 'its Count Off after a skipped section', names: ['-Intro', '-Count Off', 'Verse'], top: 1 },
+    { what: 'its first section with no Count Off', names: ['Intro', 'Verse'], top: 0 },
+    { what: 'the first section not skipped with no Count Off', names: ['-Intro', '-Verse', 'Bridge'], top: 2 },
+    { what: 'its first section when every one is skipped', names: ['-Intro', '-Verse'], top: 0 },
+  ])('is $what', ({ names, top }) => {
+    expect(songTop(flagged(...names))).toBe(top);
+  });
+});
+
+describe('a count-in with skipped sections after the Count Off', () => {
+  const skippedIntro = flagged('Count Off', '-Intro', 'Verse', 'Bridge');
+
+  it('does what Play from start does on the first section not skipped, which a held count-in still lands on', () => {
+    expect(countInFor(skippedIntro, 2)).toEqual({ kind: 'play-from-start' });
+    expect([0, 1, 2, 3].map((section) => countInLandsOn(skippedIntro, section))).toEqual([false, true, true, true]);
+    expect(countInFor(skippedIntro, 3)).toEqual({ kind: 'count-in', countOff: 0 });
+    // With every section skipped the Count Off goes to the End.
+    expect(countInFor(flagged('Count Off', '-Intro', '-Verse'), 2)).toEqual({ kind: 'count-in', countOff: 0 });
   });
 });

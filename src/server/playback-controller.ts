@@ -1,6 +1,6 @@
 import { COUNT_IN_LANDING_MS, LANDING_TOLERANCE_BEATS as EPSILON } from '../shared/abletonosc.ts';
 import type { Command } from '../shared/command.ts';
-import { COUNT_OFF, countInFor, countStart, isPad } from '../shared/count-in.ts';
+import { COUNT_OFF, countInFor, countInLandsOn, countStart, hasCountOff, isPad, songTop } from '../shared/count-in.ts';
 import { activeSong } from '../shared/safe-mode.ts';
 import { withSkip } from '../shared/locator-flags.ts';
 import { skipChange } from '../shared/section-skip.ts';
@@ -398,14 +398,14 @@ export function startPlaybackController(
   // The song Play from start last jumped to, until the playhead enters it or another jump replaces it.
   let startedSong: number | null = null;
   // The playhead at `at`, in that section, brings the music back: a song's Count Off says how long it
-  // has left at Live's tempo, and the first locator of a song with no Count Off says 0. Any other
-  // section says nothing.
-  const comesBack = (address: SectionAddress, at: number) => {
+  // has left at Live's tempo, and the first locator of a song with no Count Off says 0, as does the
+  // section Play from start begins it on (songTop). Any other section says nothing.
+  const comesBack = (address: SectionAddress, at: number, fromStart: boolean) => {
     const song = set?.songs.find((candidate) => candidate.number === address.song);
     const section = song?.sections[address.section];
     if (!song || !section) return;
     if (section.name === COUNT_OFF && section.end !== null) countOff(((section.end - at) * 60_000) / tempo);
-    else if (address.section === 0 && !song.sections.some((candidate) => candidate.name === COUNT_OFF)) countOff(0);
+    else if (!hasCountOff(song) && (address.section === 0 || (fromStart && address.section === songTop(song)))) countOff(0);
   };
   // A report that moves the playhead into a song's Count Off, from another song or by Play from
   // start, brings the music back. A jump inside the song that plays leaves it as it is, and so does a
@@ -415,9 +415,10 @@ export function startPlaybackController(
   // reached from another song, sends no second, shorter one that would restart the fade in.
   const enteredCountOff = (before: NowPlaying | null, after: NowPlaying | null, at: number) => {
     if (!after || sameSection(before, after) || countIn) return;
-    if (before?.song === after.song && startedSong !== after.song) return;
+    const fromStart = startedSong === after.song;
+    if (before?.song === after.song && !fromStart) return;
     startedSong = null;
-    comesBack(after, at);
+    comesBack(after, at, fromStart);
   };
   // The section the playhead was in before a report on the brace end, until the next report, which is
   // judged against it. Null while no such report is the last one; `from` is null when one is and the
@@ -1084,14 +1085,10 @@ export function startPlaybackController(
     countIn = { ...held, sent: true };
   };
 
-  // Whether a held count-in can land on that section of its song: the section right after the Count
-  // Off, which playback reaches with no jump, or any section the count-in command itself would count
-  // in to. Not the Count Off or anything before it, nor a Pad.
+  // Whether a held count-in can land on that section of its song (countInLandsOn).
   const landsOn = (address: SectionAddress) => {
     const song = set?.songs.find((candidate) => candidate.number === address.song);
-    if (!song) return false;
-    const rule = countInFor(song, address.section);
-    return rule.kind === 'count-in' || (rule.kind === 'play-from-start' && song.sections[address.section - 1]?.name === COUNT_OFF);
+    return !!song && countInLandsOn(song, address.section);
   };
 
   // Moves a held count-in's target. A brace anywhere but the new target goes off, as for any jump to
@@ -1122,17 +1119,17 @@ export function startPlaybackController(
   // Play from start while Live is stopped: Live jumps at once, and the jump moves its start marker,
   // which start_playing plays from; continue_playing would resume where Live last stopped and ignore
   // the jump (setlist-controller#13). No jump is kept waiting: when the playhead already sits on the
-  // song's first locator, no position event would come to clear it. The new jump replaces any that
-  // waited.
-  const startFromTop = (song: number, first: Section) => {
+  // locator the song starts on, no position event would come to clear it. The new jump replaces any
+  // that waited.
+  const startFromTop = (top: SectionAddress, first: Section) => {
     parked = null;
-    leaveLoopFor({ song, section: 0 });
+    leaveLoopFor(top);
     jump(first.cue);
     clearJump();
-    startFromStopped(startPlaying, song);
+    startFromStopped(startPlaying, top.song);
     // Live starts the song from its top, so the music comes back, the song playing included, and the
-    // playhead already on its first locator, which no report then moves it into.
-    comesBack({ song, section: 0 }, first.time);
+    // playhead already on that locator, which no report then moves it into.
+    comesBack(top, first.time, true);
   };
 
   // The slot of the section's spoken cue, when it gets one: Live has a CUES track, the section speaks
@@ -1724,7 +1721,10 @@ export function startPlaybackController(
         }
         case 'play-from-start': {
           // A song that is not in the set, or has no sections, is ignored.
-          const first = sectionAt(set, { song: command.song, section: 0 });
+          const song = set?.songs.find((candidate) => candidate.number === command.song);
+          if (!song) return;
+          const top = { song: command.song, section: songTop(song) };
+          const first = sectionAt(set, top);
           if (!first) return;
           // A second tap while the first one's start is on its way: Live is starting this song from its
           // top already, and a jump there would play its first bar twice.
@@ -1738,11 +1738,11 @@ export function startPlaybackController(
           // The song plays again from its top, with every planned jump to make.
           forgetSpent();
           if (liveRuns()) {
-            jumpTo({ song: command.song, section: 0 }, first);
+            jumpTo(top, first);
             startedSong = command.song;
             // Not with a start still on its way: were that one lost, this would resume Live mid-song.
             if (unreported.length === 0) continuePlaying();
-          } else startFromTop(command.song, first);
+          } else startFromTop(top, first);
           break;
         }
         case 'play':
@@ -1775,13 +1775,14 @@ export function startPlaybackController(
           // Only from stopped, with no start on its way (refuses). A song that is not in the set is
           // ignored, and so is a section countInFor refuses.
           const song = set?.songs.find((candidate) => candidate.number === command.song);
-          const first = song?.sections[0];
-          if (!song || !first) return;
+          if (!song) return;
           const rule = countInFor(song, command.section);
           if (rule.kind === 'refused') return;
           // The top of the song has one behaviour, Play from start's.
           if (rule.kind === 'play-from-start') {
-            startFromTop(song.number, first);
+            const top = songTop(song);
+            forgetSpent();
+            startFromTop({ song: song.number, section: top }, song.sections[top]!);
             break;
           }
           // Live plays the bars before the target, as many as its count-in setting gives, in the
