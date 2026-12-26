@@ -1900,10 +1900,13 @@ export function startPlaybackController(
           loopOn(section.time, section.end - section.time);
           // A restart held for its spoken cue, braced now: the loop wraps into the section on the bar
           // line the call waits for, so the playhead never passes it and the held jump would never go.
-          // The jump goes at once and lands on the wrap, as a restart tapped after the loop does. A
-          // late restart's call has not fired, and no pass call came before the loop, so it fires now.
+          // The jump goes at once and lands on the wrap, as a restart tapped after the loop does. Its
+          // call, if fired, would start on the wrap and play over the pass's first bar, so it is taken back
+          // (setlist-controller#114). A late restart's has not fired, and no pass call came before the
+          // loop, so it fires now.
           if (cueWait && sameSection(cueWait.target, current) && wrapsAt(cueWait.at)) {
-            if (!cueWait.fired) fireCall(cueWait.track, cueWait.slot, cueWait.target, { kind: 'jump' });
+            if (cueWait.fired) takeBackCall();
+            else fireCall(cueWait.track, cueWait.slot, cueWait.target, { kind: 'jump' });
             jumpTo(cueWait.target, cueWait.section, waitingJump, waitingLeaves, waitingSpend);
           }
           return;

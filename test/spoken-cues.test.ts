@@ -822,6 +822,21 @@ describe('a loop pass', () => {
     expect(jumps()).toEqual([CHORUS_CUE]);
   });
 
+  // The restart's call, fired at 45, waits in Live for the bar line at 48, where the loop now wraps. Played there, it
+  // would come over the first bar of the pass it calls, not in the bar before it.
+  it('plays no call over the first bar of the next pass for a restart held for its call with the loop pressed after it', async () => {
+    const leader = await playingFrom(45);
+    leader.send(tap(CHORUS));
+    await vi.waitFor(() => expect(fires()).toEqual([[CUES, CHORUS_SLOT]]));
+    leader.send({ kind: 'loop' });
+    await leader.snapshot((snapshot) => snapshot.loop !== null);
+    await settled();
+
+    const wrapped = await advance(leader, 3.25, 32.25);
+    expect(wrapped.now?.section).toBe(CHORUS);
+    expect(rig?.live.playingClip(CUES)).toBeUndefined();
+  });
+
   it('fires no second call for a pass a restart cue already called, and calls the pass after it', async () => {
     const leader = await playingFrom(37, TRACKS, CHORUS_LOOP);
     leader.send(tap(CHORUS));
