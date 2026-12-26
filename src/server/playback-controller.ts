@@ -1017,9 +1017,10 @@ export function startPlaybackController(
   // line (setlist-controller#124). A report comes from Live a moment after the playhead was there, so
   // this never runs ahead of Live at a steady tempo. The last report alone stands while stopped, once it is
   // older than the late window, since Live then sends none, and while a jump that has gone to Live waits,
-  // whose landing the time does not show.
+  // whose landing the time does not show, or a loop asked for that Live has not reported, since it may or
+  // may not have wrapped.
   const pressedAt = () => {
-    if (!playing || position === null || !anchor || (waitingJump !== null && barLine !== null)) return position;
+    if (!playing || position === null || !anchor || askedLoop || (waitingJump !== null && barLine !== null)) return position;
     const passed = clock.now() - anchor.at;
     if (passed > LATE_TAP_MS) return position;
     const at = position + (passed * tempo) / 60_000;

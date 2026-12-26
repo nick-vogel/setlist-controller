@@ -240,6 +240,24 @@ describe('a press just after a bar line Live has not reported yet', () => {
     expect(muted()).toBe(false);
   });
 
+  // Loop sends the held restart to Live at once. Live never got the loop in time to wrap, so it plays on past the Verse.
+  it('keeps the guide muted under the call of a restart when Loop is pressed', () => {
+    const { controller, clock, muted, play } = playing([
+      { name: '1 - Verse', time: 0 },
+      { name: '1 - Chorus', time: 8 },
+      { name: '1 - End', time: 24 },
+    ]);
+    play(5);
+    controller.command({ kind: 'jump', song: 1, section: 0 });
+    play(5, 7.9);
+    clock.advance(75);
+    controller.command({ kind: 'loop' });
+    for (const beat of [8.1, 8.2, 10, 11.8]) {
+      play(beat);
+      expect(muted()).toBe(true);
+    }
+  });
+
   it("stops at a song's End set to stop there, for a jump that never reaches Live", () => {
     const { controller, clock, play, stops } = playing([
       { name: '1 - Verse', time: 0 },
