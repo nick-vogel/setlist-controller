@@ -31,8 +31,9 @@ import { plannedNext } from '../shared/planned-order.ts';
 export type PlaybackController = {
   fromLive(event: LiveEvent): void;
   command(command: Command): void;
-  // Whether Safe Mode refuses this command while Live plays, so the server drops it before the cue
-  // engine or connection schedule reacts to it.
+  // Whether Safe Mode refuses this command while Live plays, or it is a Count in that comes while Live
+  // plays or a start is on its way, so the server drops it before the cue engine or connection schedule
+  // reacts to it.
   refuses(command: Command): boolean;
   snapshot(): PlaybackState;
   // The clock time the beat is due, or was: the playhead's last reported position at the clock time
@@ -498,7 +499,13 @@ export function startPlaybackController(
   // from Timeline view or the pedal that would cross into another song. A held count-in keeps Previous and Next
   // inside its song, so they are never refused then. Play from start after a Stop whose report has
   // not arrived yet starts Live from stopped rather than jumping while playing, so it is not guarded.
+  // Whatever Safe Mode, a Count in is refused unless Live is stopped with no start on its way, as Play
+  // is: a second start's jump could reach a Live that plays by then (setlist-controller#167,
+  // setlist-controller#175). A stop sent but not yet reported counts as playing still, since its report
+  // would end the count-in at once. A held count-in refuses one too, before its start goes: a second
+  // start could go on the first jump's report while its own jump is still in Live's tick.
   const refuses = (command: Command): boolean => {
+    if (command.kind === 'count-in') return playing || countIn !== null || startSent();
     if (!safeMode || !playing) return false;
     const song = activeSong(countIn !== null, waitingJump, now(shown()));
     if (command.kind === 'jump') return command.song !== song;
@@ -1720,12 +1727,8 @@ export function startPlaybackController(
           break;
         }
         case 'count-in': {
-          // Only from stopped, and a stop sent but not yet reported counts as playing still: the
-          // stop's report would end the count-in at once. Nor while a count-in is held whose start Live
-          // has not reported: a second start could go on the first jump's report while its own jump is
-          // still in Live's tick, as Play waits for a start too. A song that is not in the set is
+          // Only from stopped, with no start on its way (refuses). A song that is not in the set is
           // ignored, and so is a section countInFor refuses.
-          if (playing || countIn) return;
           const song = set?.songs.find((candidate) => candidate.number === command.song);
           const first = song?.sections[0];
           if (!song || !first) return;

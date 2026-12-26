@@ -320,6 +320,15 @@ describe('leader view switcher and Timeline markup', () => {
     expect(playing).not.toContain('timeline-play');
   });
 
+  it('shows Count in off while a start waits for Live to report it, and while a count-in is held before Live starts', () => {
+    const countInButton = (changes: Partial<Snapshot>) =>
+      render('leader', 'timeline', { ...SNAPSHOT, playing: false, ...changes }).match(/<button[^>]*class="count-in[^>]*>/)?.[0] ?? '';
+
+    expect(countInButton({})).toMatch(/class="count-in"/);
+    expect(countInButton({ starting: true })).toMatch(/class="count-in unavailable" disabled=""/);
+    expect(countInButton({ countIn: true, jump: { song: 1, section: 1 } })).toMatch(/class="count-in unavailable" disabled=""/);
+  });
+
   // Edit mode (setlist-controller#61): a toggle after Click, enabled only while Live is connected and stopped.
   it('holds an Edit toggle after Click in the transport bar, off while Live plays or is not connected', () => {
     const transport = (snapshot: Snapshot) => render('leader', 'timeline', snapshot).match(/<section class="timeline-transport"[^>]*>(.*?)<\/section>/)?.[1] ?? '';

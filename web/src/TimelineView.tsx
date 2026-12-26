@@ -661,7 +661,7 @@ export function TimelineView({
         >
           Next
         </button>
-        <CountInButton song={playheadSong} now={now} playable={liveReady} playing={playing} send={send} />
+        <CountInButton song={playheadSong} now={now} playable={liveReady} playing={playing} countIn={countIn} starting={starting} send={send} />
         <FadeOutButton available={liveReady} playing={playing} fade={fade} send={send} />
         <ClickButton metronome={metronome} available={liveReady} send={send} />
         <TimelineEditButton

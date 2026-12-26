@@ -881,7 +881,7 @@ describe('the song heading', () => {
   const heading = (role: 'leader' | 'viewer', end: number | null) =>
     text(
       renderToStaticMarkup(
-        createElement(SongHeading, { song: { ...song, end }, toggle: 'stop', role, available: true, playable: true, playing: false, now: PLAYING, seconds: null, safeMode: true, activeSong: 1, send: () => {} }),
+        createElement(SongHeading, { song: { ...song, end }, toggle: 'stop', role, available: true, playable: true, playing: false, countIn: false, starting: false, now: PLAYING, seconds: null, safeMode: true, activeSong: 1, send: () => {} }),
       ),
     );
 
@@ -911,6 +911,8 @@ describe('the Count in button', () => {
     available: true,
     playable: true,
     playing: false,
+    countIn: false,
+    starting: false,
     now: ON_BRIDGE,
     seconds: null as number | null,
     send: (() => {}) as (command: Command) => void,
@@ -951,6 +953,13 @@ describe('the Count in button', () => {
     expect(countInButton(heading({ now: onSection(1, 4) }))?.disabled).toBe(true);
     expect(countInButton(heading({ now: onSection(2, 1) }))?.disabled).toBe(true);
     expect(countInButton(heading({ playing: true }))?.attributes).toMatch(/class="count-in unavailable"/);
+  });
+
+  it('is disabled while a start waits for Live to report it, and while a count-in is held before Live starts', () => {
+    for (const waits of [{ starting: true }, { countIn: true }]) {
+      expect(countInButton(heading(waits))?.disabled, JSON.stringify(waits)).toBe(true);
+      expect(countInButton(heading(waits))?.attributes, JSON.stringify(waits)).toMatch(/class="count-in unavailable"/);
+    }
   });
 
   it('is disabled with the reason for a song with no Count Off', () => {
@@ -1030,6 +1039,14 @@ describe('the top Count in', () => {
     for (const markup of disabled) {
       expect(topCountIn(markup)?.disabled).toBe(true);
       expect(topCountIn(markup)?.attributes).toMatch(/class="count-in unavailable"/);
+    }
+  });
+
+  it("is disabled, as the song headings' are, while a start waits for Live to report it, and while a count-in is held before Live starts", () => {
+    for (const waits of [{ starting: true }, { countIn: true, jump: { song: 1, section: 3 } }]) {
+      const markup = page(waits);
+      expect(topCountIn(markup)?.disabled, JSON.stringify(waits)).toBe(true);
+      expect([...markup.matchAll(/<button[^>]*class="count-in"/g)], JSON.stringify(waits)).toEqual([]);
     }
   });
 
@@ -1138,7 +1155,7 @@ describe('the top Play from start', () => {
   it("sends the same command from a song heading's Play from start, for that heading's song", () => {
     const sent: Command[] = [];
     // Song 2's heading, with the playhead in song 1.
-    const heading = SongHeading({ song: COUNT_IN_SET.songs[1]!, toggle: 'stop', role: 'leader', available: true, playable: true, playing: false, now: onSection(1, 3), seconds: null, safeMode: true, activeSong: 1, send: (command) => sent.push(command) });
+    const heading = SongHeading({ song: COUNT_IN_SET.songs[1]!, toggle: 'stop', role: 'leader', available: true, playable: true, playing: false, countIn: false, starting: false, now: onSection(1, 3), seconds: null, safeMode: true, activeSong: 1, send: (command) => sent.push(command) });
     type Node = { type: unknown; props: { children?: unknown } };
     const find = (node: unknown): Node | undefined => {
       if (!node || typeof node !== 'object') return undefined;

@@ -23,6 +23,8 @@ export function SongHeading({
   available,
   playable,
   playing,
+  countIn,
+  starting,
   now,
   seconds,
   safeMode,
@@ -35,6 +37,8 @@ export function SongHeading({
   available: boolean;
   playable: boolean;
   playing: boolean;
+  countIn: boolean;
+  starting: boolean;
   now: NowPlaying | null;
   seconds: number | null;
   safeMode: boolean;
@@ -61,7 +65,7 @@ export function SongHeading({
       {duration}
       <div className="song-controls">
         <PlayFromStartButton song={song} playable={canPlayFromStart} send={send} />
-        <CountInButton song={song} now={now} playable={playable} playing={playing} send={send} />
+        <CountInButton song={song} now={now} playable={playable} playing={playing} countIn={countIn} starting={starting} send={send} />
         {song.end === null ? (
           <p className="end-toggle-text">{NO_END}</p>
         ) : (

@@ -445,7 +445,7 @@ export function Page({
         <section className="transport" aria-label="Transport">
           <StopButton available={liveReady} send={send} />
           <FadeOutButton available={liveReady} playing={playing} fade={fade} send={send} />
-          <CountInButton song={playheadSong} now={now} playable={liveReady} playing={playing} send={send} />
+          <CountInButton song={playheadSong} now={now} playable={liveReady} playing={playing} countIn={countIn} starting={snapshot.starting} send={send} />
           <PlayFromStartButton song={playheadSong} playable={liveReady} send={send} />
           <PlayButton available={liveReady} playing={playing} countIn={countIn} starting={snapshot.starting} send={send} />
           <SongStepButton step="previous" set={snapshot.set} now={now} playable={liveReady} playing={playing} countIn={countIn} send={send} />
@@ -473,6 +473,8 @@ export function Page({
             available={connected}
             playable={liveReady}
             playing={playing}
+            countIn={countIn}
+            starting={snapshot.starting}
             safeMode={safeMode}
             activeSong={activeSong(countIn, jump, now)}
             now={now}
