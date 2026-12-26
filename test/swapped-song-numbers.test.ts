@@ -93,10 +93,24 @@ describe("two songs' numbers swapped in Live after the build", () => {
     ]);
   });
 
-  it('gives no such warning for one locator with a mistyped number, which its own warnings name', async () => {
-    const mistyped = BUILT.map((cuePoint) => (cuePoint.name === '1 - Chorus' ? { ...cuePoint, name: '3 - Chorus' } : cuePoint));
+  it.each([
+    { from: '1 - Chorus', to: '3 - Chorus' },
+    { from: '1 - End', to: '11 - End' },
+    { from: '2 - End', to: '3 - End' },
+    { from: '1 - End', to: '3 - End' },
+    { from: '2 - Count Off (Song Two)', to: '22 - Count Off (Song Two)' },
+    { from: '3 - Count Off (Song Three)', to: '4 - Count Off (Song Three)' },
+  ])('gives no such warning for one mistyped number, $from typed as $to', async ({ from, to }) => {
+    const mistyped = BUILT.map((cuePoint) => (cuePoint.name === from ? { ...cuePoint, name: to } : cuePoint));
     const { lines } = await read(mistyped, clipsFor(1, 2, 3));
     expect(lines.length).toBeGreaterThan(0);
     expect(lines.join()).not.toContain('out of order');
+  });
+
+  it('names both songs when they have no section name in common', async () => {
+    const swapped = [...song(2, 'Song One', 0, ['Verse']), ...song(1, 'Song Two', 100, ['Chorus'])];
+    const { lines } = await read(swapped, ['1 - Verse', '2 - Chorus']);
+    expect(lines.at(-1)).toBe(WARNING);
+    expect(lines.join()).not.toContain('build-set edit');
   });
 });

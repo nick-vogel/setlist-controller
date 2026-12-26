@@ -65,13 +65,14 @@ export function checkCueClips(songs: readonly SongNames[], clips: readonly (stri
 
 // The songs whose numbers are out of order on the timeline, in timeline order, while the CUES track holds cue clips.
 // A build numbers the songs in order, so their numbers were swapped in Live after it, and a section name they share
-// finds the clip made for another of them, which checkCueClips cannot see. A song that overlaps another is left out:
-// a locator with a mistyped number moves where its song starts, and the set's own warning names that one.
+// finds the clip made for another of them, which checkCueClips cannot see. One locator with a mistyped number is no
+// swap, and the set's own warnings name it: it reads as a song the build made no clips for, or as one that overlaps
+// another, and neither is counted.
 export function songsOutOfOrder({ songs, warnings }: SetList, { missing, unused }: CueClipCheck): Song[] {
-  const noClips = unused.length === 0 && missing.length === cueSlots(songs).list.length;
-  if (noClips) return [];
+  const found = cueSlots(songs).list.filter(({ song, name }) => !missing.includes(cueClipName(song, name)));
+  const built = new Set([...found.map(({ song }) => song), ...unused.map((clip) => Number.parseInt(clip, 10))]);
   const overlapping = new Set(warnings.flatMap((warning) => (warning.kind === 'overlapping-songs' ? [warning.song, warning.other] : [])));
-  const placed = songs.filter(({ number }) => !overlapping.has(number));
+  const placed = songs.filter(({ number }) => built.has(number) && !overlapping.has(number));
   const start = (song: Song) => song.sections[0]?.time ?? song.end ?? 0;
   const byNumber = [...placed].sort((a, b) => a.number - b.number);
   return [...placed].sort((a, b) => start(a) - start(b)).filter((song, index) => song !== byNumber[index]);
