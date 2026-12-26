@@ -715,6 +715,21 @@ describe('a loop pass', () => {
     expect(fires()).toEqual([[CUES, TAG_SLOT]]);
   });
 
+  // The pass call fired at 40.25 waits in Live for the bar line at 44. The tap at 41 turns the loop off, so no pass
+  // follows and the Bridge comes next: the Chorus's call must not play from there.
+  it('plays no call for the looped section once a tap to the next section in the file leaves the loop', async () => {
+    const leader = await playingFrom(39.75, TRACKS, CHORUS_LOOP);
+    await advance(leader, 0.5, 40.25);
+    await vi.waitFor(() => expect(fires()).toEqual([[CUES, CHORUS_SLOT]]));
+    await advance(leader, 0.75, 41);
+
+    leader.send(tap(BRIDGE));
+    await leader.snapshot((snapshot) => snapshot.jump?.section === BRIDGE && snapshot.loop === null);
+    await settled();
+    rig?.live.advance(3.25 * BEAT_MS);
+    expect(rig?.live.playingClip(CUES)).not.toBe(CHORUS_SLOT);
+  });
+
   it('holds a jump tapped in the looped section last bar through the wrap: the call plays in the first bar back, and the jump lands after it', async () => {
     const leader = await playingFrom(45, TRACKS, CHORUS_LOOP);
     leader.send(tap(TAG));
