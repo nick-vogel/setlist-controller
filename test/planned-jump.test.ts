@@ -1,7 +1,10 @@
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { CuePoint, Track } from '../src/fake-live/fake-live.ts';
 import { PROBE_INTERVAL_MS } from '../src/server/live-bridge.ts';
 import type { ProducerSnapshot, Snapshot } from '../src/shared/snapshot.ts';
+import { Page } from '../web/src/App.tsx';
 import { stageStatus } from '../web/src/stage-status.ts';
 import { fakeTarget, type FakeTarget } from './fake-target.ts';
 import { loaded, startRig, type Client, type Rig } from './harness.ts';
@@ -303,6 +306,36 @@ describe('a planned jump back', () => {
 
       expect(await moved).toMatchObject({ countIn: true, jump: { song: 1, section: TAG } });
     });
+  });
+
+  it('is marked on its section until it is made, and again once the song plays from its top', async () => {
+    // Every mark for where a jump goes, on the setlist, the tap targets, Timeline view and the chart view.
+    const marks = (snapshot: Snapshot) =>
+      [{ role: 'leader' as const, leaderView: 'setlist' as const }, { role: 'leader' as const, leaderView: 'timeline' as const }, { role: 'viewer' as const, part: 'Keys' as const }].map((props) =>
+        [...renderToStaticMarkup(createElement(Page, { snapshot, connected: true, send: () => {}, ...props })).matchAll(/<span class="(?:section-mark|timeline-section-badge jump)">(to [^<]*)<\/span>/g)].map(([, found]) => found),
+      );
+    const MARKED = [['to Chorus', 'to Chorus'], ['to Chorus'], ['to Chorus']];
+    const leader = await playingFrom(31);
+
+    const bridge = await advance(leader, 2, 33);
+    expect(bridge.now).toMatchObject({ section: BRIDGE, next: CHORUS });
+    expect(marks(bridge)).toEqual(MARKED);
+    // The jump is on its way, not made.
+    const lastBar = await advance(leader, 4, 37);
+    expect(lastBar.jump).toEqual({ song: 1, section: CHORUS });
+    expect(marks(lastBar)).toEqual(MARKED);
+    await vi.waitFor(() => expect(jumps()).toEqual([CHORUS_CUE]));
+
+    // Back in the Chorus, with the Bridge still to come, which now plays on into the Tag.
+    const chorus = await advance(leader, 3.5, 24.5);
+    expect(marks(chorus)).toEqual([[], [], []]);
+    const again = await advance(leader, 8, 32.5);
+    expect(again.now).toMatchObject({ section: BRIDGE, next: TAG });
+    expect(marks(again)).toEqual([[], [], []]);
+
+    const restarted = next(leader, (snapshot) => snapshot.jump?.section === 0);
+    leader.send({ kind: 'play-from-start', song: 1 });
+    expect(marks(await restarted)).toEqual(MARKED);
   });
 
   it('is replaced by a tap before it goes, which plays as a tap does', async () => {
