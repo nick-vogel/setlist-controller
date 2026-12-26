@@ -1,13 +1,14 @@
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { CHURCH_SHOW } from './fake-eos.ts';
-import { addTemplateShow, addWeeklyShow, lightsPaths, snapshotFolder, type Workspace } from './set-builder-harness.ts';
+import { addShowFile, addTemplateShow, addWeeklyShow, lightsPaths, snapshotFolder, type Workspace } from './set-builder-harness.ts';
 import {
   BACK,
   churchShowWith,
   colourOf,
   copyCommands,
   expectColour,
+  fakeEos,
   fiveSongs,
   fourLastUnlinked,
   fourSongs,
@@ -22,6 +23,7 @@ import {
   showBytes,
   SIX,
   songLines,
+  stage,
   stateOf,
   TEMPLATE_LEVELS,
   templateLines,
@@ -163,6 +165,24 @@ describe('pnpm build-set --lights, with the newest weekly show file open in Eos'
     expect(result.code).toBe(0);
     expect(eos.saves()).toBe(1);
     expect(await snapshotFolder(workspace.showFolder)).toEqual(before);
+  });
+
+  it('matches the newest weekly show file when its name on disk differs only in capitals, keeps its on-disk name, and writes to it when open in Eos', async () => {
+    const workspace = stage();
+    await addWeeklyShow(workspace, THREE_PICTURES, '2026-10-15 20-00-00', showBytes('an older weekly show file'));
+    const newest = await addShowFile(workspace, `church sunday ${THREE_PICTURES}`, '2026-10-16 08-30-00', showBytes('the newer weekly show file in lower case'));
+    const { eos, config } = await fakeEos(workspace);
+    eos.setShow(CHURCH_SHOW);
+    eos.setShowPath(newest);
+    eos.setLevels(TEMPLATE_LEVELS);
+
+    const result = await run(['--lights', '--date', THREE_PICTURES, ...lightsPaths(workspace, config)]);
+
+    expect(result.stderr).toBe('');
+    expect(result.code).toBe(0);
+    expect(eos.cues().filter((cue) => ['1', '11', '22'].includes(cue.number)).map((cue) => cue.label)).toEqual(['This Is Amazing Grace', 'Yes and Amen', 'I Speak Jesus']);
+    expect(eos.saves()).toBe(1);
+    expect(eos.showPath()).toMatch(new RegExp(`^${workspace.showFolder}/church sunday ${THREE_PICTURES} \\d{4}-\\d{2}-\\d{2} \\d{2}-\\d{2}-\\d{2}\\.esf3d$`));
   });
 
   it('gives the same end state with Record Confirm on, as the template has it, and with it off', async () => {

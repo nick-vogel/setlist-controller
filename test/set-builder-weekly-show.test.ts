@@ -149,6 +149,35 @@ describe('pnpm build-set, the weekly show file', { timeout: 30_000 }, () => {
     expect(result.stdout.trimEnd().split('\n').slice(-2)).toEqual([`Weekly show file: ${join(workspace.showFolder, weekly.name)}`, `Open it in ETCnomad: File, Open; ${weekly.name}; OK.`]);
   });
 
+  it('finds a template show file whose name differs only in capitals', async () => {
+    const workspace = await createWorkspace();
+    const bytes = showBytes('the capitalised template');
+    await addShowFile(workspace, 'Church Sunday Template', '2026-11-10 09-00-00', bytes);
+    const before = await showFiles(workspace);
+
+    const result = await run(['grace', '--date', DATE, ...paths(workspace)]);
+
+    expect(result.stderr).toBe('');
+    expect(result.code).toBe(0);
+    const weekly = await newWeekly(workspace, before);
+    expect(weekly.bytes.equals(bytes)).toBe(true);
+  });
+
+  it('copies the template show file with the latest save time when files with different capitals sit side by side', async () => {
+    const workspace = await createWorkspace();
+    // "Template" sorts before "template" by full file name, so picking the greatest name would take the older save.
+    await addShowFile(workspace, 'Church Sunday template', '2026-11-10 09-00-00', showBytes('the older save'));
+    await addShowFile(workspace, 'Church Sunday Template', '2026-11-11 09-00-00', showBytes('the newer save'));
+    const before = await showFiles(workspace);
+
+    const result = await run(['grace', '--date', DATE, ...paths(workspace)]);
+
+    expect(result.stderr).toBe('');
+    expect(result.code).toBe(0);
+    const weekly = await newWeekly(workspace, before);
+    expect(weekly.bytes.equals(showBytes('the newer save'))).toBe(true);
+  });
+
   it('takes no file for the template but one named <template show name> <time>.esf3d, whatever later time another name holds', async () => {
     const workspace = await createWorkspace();
     await addTemplateShow(workspace, '2026-11-10 09-00-00', showBytes('the template show file'));
@@ -156,7 +185,6 @@ describe('pnpm build-set, the weekly show file', { timeout: 30_000 }, () => {
     await addShowFile(workspace, 'Church Sunday', '2026-10-18 2027-01-01 00-00-00', showBytes('a weekly show file'));
     await addShowFile(workspace, 'Church Sunday', '2027-01-02 00-00-00', showBytes('a show named by the prefix alone'));
     await addShowFile(workspace, 'Church Sunday template old', '2027-01-03 00-00-00', showBytes('a show whose name starts with the template show name'));
-    await addShowFile(workspace, 'church sunday template', '2027-01-04 00-00-00', showBytes('a show named in another letter case'));
     await addShowFile(workspace, 'Church Sunday template', '2027-01-05', showBytes('a file with a date and no time'));
     await writeFile(join(workspace.showFolder, 'Church Sunday template.esf3d'), showBytes('a file with no time'));
     await writeFile(join(workspace.showFolder, 'Church Sunday template 2027-01-06 00-00-00.esf3d.bak'), showBytes('a file of another extension'));

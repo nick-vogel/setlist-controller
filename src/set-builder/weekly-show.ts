@@ -11,6 +11,7 @@ import type { LightsConfig } from './lights-config.ts';
 
 const EXTENSION = '.esf3d';
 const SAVE_TIME = /^\d{4}-\d{2}-\d{2} \d{2}-\d{2}-\d{2}$/;
+const SAVE_TIME_LENGTH = 'YYYY-MM-DD HH-MM-SS'.length;
 
 // Makes the weekly show file for the set of `date` in `showFolder`, a byte-for-byte copy of the template show file, and
 // gives its path; or undefined, with nothing made, when the folder holds no template show file, or is not there, as on
@@ -68,21 +69,38 @@ export function noTemplateLine(showFolder: string, templateShowName: string): st
 }
 
 // The name of the newest show file of a show name in the show folder, the template show file's for the template show
-// name: of the files directly in it named `<show name> <save time>.esf3d`, the one with the latest save time, which is
-// the greatest name, since the time is written at a fixed width from the year down. The show name is compared whole, by
-// string operations, so a name with a character a pattern would read as its own still matches itself and nothing else.
+// name: of the files directly in it named `<show name> <save time>.esf3d`, the one with the latest save time. The show
+// name is compared whole, ignoring letter case as the Mac's file system does, by string operations, so a name with a
+// character a pattern would read as its own still matches itself and nothing else. Because two saves can differ in
+// capitals, the newest is picked by the save time itself (written at a fixed width from the year down), not by the
+// whole file name, and keeps the name it has on disk.
 async function newestShow(showFolder: string, showName: string): Promise<string | undefined> {
   const entries = await readdir(showFolder, { withFileTypes: true }).catch((error: unknown) => {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
     throw error;
   });
-  const start = `${showName} `;
+  const wanted = showName.toLowerCase();
   return entries
     .filter((entry) => entry.isFile())
-    .map((entry) => entry.name)
-    .filter((name) => name.startsWith(start) && name.endsWith(EXTENSION) && SAVE_TIME.test(name.slice(start.length, -EXTENSION.length)))
-    .toSorted()
-    .at(-1);
+    .flatMap((entry) => {
+      const time = saveTimeOf(entry.name, wanted);
+      return time === undefined ? [] : [{ name: entry.name, time }];
+    })
+    .toSorted((a, b) => (a.time < b.time ? -1 : a.time > b.time ? 1 : a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
+    .at(-1)?.name;
+}
+
+// The save time in a show file's name `<show name> <save time>.esf3d`, when its show name matches `wanted` (already
+// lower-cased) ignoring letter case, or undefined for any other file name.
+function saveTimeOf(name: string, wanted: string): string | undefined {
+  if (name.length <= 1 + SAVE_TIME_LENGTH + EXTENSION.length) return undefined;
+  if (name.slice(-EXTENSION.length).toLowerCase() !== EXTENSION) return undefined;
+  const beforeExt = name.slice(0, -EXTENSION.length);
+  const timeStart = beforeExt.length - SAVE_TIME_LENGTH;
+  if (beforeExt[timeStart - 1] !== ' ') return undefined;
+  const time = beforeExt.slice(timeStart);
+  if (!SAVE_TIME.test(time)) return undefined;
+  return beforeExt.slice(0, timeStart - 1).toLowerCase() === wanted ? time : undefined;
 }
 
 // A time as Eos writes it in a show file's name: YYYY-MM-DD HH-MM-SS, in local time.

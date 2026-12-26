@@ -448,6 +448,33 @@ describe('pnpm build-set --lights, another show open in Eos', { timeout: 30_000 
     expect(pro.requests).toEqual([]);
     expect(await snapshotFolder(workspace.showFolder)).toEqual(before);
   });
+
+  it.each([
+    { name: 'an older lower-case save beside a newer capitalised save', olderPrefix: `church sunday ${DATE}`, newestPrefix: `Church Sunday ${DATE}` },
+    { name: 'an older capitalised save beside a newer lower-case save', olderPrefix: `Church Sunday ${DATE}`, newestPrefix: `church sunday ${DATE}` },
+  ])('picks the weekly show file with the latest save time, keeps its name on disk, and writes nothing when $name is open', async ({ olderPrefix, newestPrefix }) => {
+    const workspace = stage();
+    const older = await addShowFile(workspace, olderPrefix, '2026-10-15 20-00-00', showBytes('the older weekly show file'));
+    const newest = await addShowFile(workspace, newestPrefix, '2026-10-16 08-30-00', showBytes('the newer weekly show file'));
+    await addShowFile(workspace, `church sunday ${TWO_SONGS}`, '2026-10-17 09-00-00', showBytes('another week in lower case'));
+    const before = await snapshotFolder(workspace.showFolder);
+    const { eos, pro, config } = await fakeEos(workspace);
+    eos.setShow(CHURCH_SHOW);
+    eos.setShowPath(older);
+
+    const result = await run(['--lights', '--date', DATE, ...lightsPaths(workspace, config)]);
+
+    expect(problemLine(result)).toBe(
+      `The lights step is not done: the show open in Eos is ${older}, not the weekly show file for ${DATE}. Open the weekly show file, then run the lights step again.`,
+    );
+    expect(result.code).toBe(1);
+    expect(result.stdout).toBe([`Weekly show file: ${newest}`, `Open it in ETCnomad: File, Open; ${basename(newest)}; OK.`, ''].join('\n'));
+    expect(writes(eos)).toEqual([]);
+    expect(eos.cues()).toEqual(CHURCH_SHOW);
+    expect(eos.saves()).toBe(0);
+    expect(pro.requests).toEqual([]);
+    expect(await snapshotFolder(workspace.showFolder)).toEqual(before);
+  });
 });
 
 describe('pnpm build-set --lights, a command line that does not read LIVE', { timeout: 30_000 }, () => {
