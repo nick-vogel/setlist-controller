@@ -19,6 +19,8 @@ export function startCoreMidiInput(): MidiInput {
   // Open inputs by source, keyed by name and the name's place among sources of the same name, so two
   // pedals of one model are both opened.
   const open = new Map<string, Input>();
+  // The names the last scan listed, or null when it could not list them.
+  let sources: string[] | null = null;
 
   const scan = () => {
     let names: string[];
@@ -26,8 +28,10 @@ export function startCoreMidiInput(): MidiInput {
       names = Input.getPortNames();
     } catch (error) {
       console.error('Setlist server: could not list the MIDI sources', error);
+      sources = null;
       return;
     }
+    sources = names;
     const seen = new Map<string, number>();
     const present = new Set<string>();
     names.forEach((name, index) => {
@@ -68,6 +72,7 @@ export function startCoreMidiInput(): MidiInput {
   return {
     state: { kind: 'ready' },
     onMessage: (listener) => void listeners.push(listener),
+    sources: () => sources,
     async close() {
       clearInterval(timer);
       for (const input of open.values()) input.destroy();

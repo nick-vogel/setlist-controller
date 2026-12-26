@@ -431,6 +431,7 @@ const NO_PEDAL: PedalStatus = {
   mappings: [],
   input: { kind: 'none' },
   source: null,
+  sourceMissing: false,
   sourceProblems: [],
   monitor: [],
 };
@@ -551,6 +552,7 @@ describe("the setup screen's pedal section", () => {
     ],
     input: { kind: 'ready' },
     source: 'MIDI Commander',
+    sourceMissing: false,
     sourceProblems: [],
     monitor: [],
   };
@@ -622,6 +624,14 @@ describe("the setup screen's pedal section", () => {
     expect(text(pedalMarkup(LOADED))).toContain('Pedal source: MIDI Commander.');
     expect(text(pedalMarkup(NO_PEDAL))).toContain('No pedal source is named in the connections config, so the pedal hears nothing.');
     expect(text(pedalMarkup(NO_PEDAL))).not.toContain('Pedal source:');
+  });
+
+  it('says the server cannot find the source it names, after any problem with the MIDI entry', () => {
+    const NOT_FOUND = 'The server cannot find the pedal source MIDI Commander. Plug the pedal in, or check its name in the connections config.';
+
+    expect(items(pedalMarkup({ ...LOADED, sourceMissing: true }), 'pedal-source-problems')).toEqual([NOT_FOUND]);
+    expect(items(pedalMarkup({ ...LOADED, sourceMissing: true, sourceProblems: ['There is a problem.'] }), 'pedal-source-problems')).toEqual(['There is a problem.', NOT_FOUND]);
+    expect(text(pedalMarkup(LOADED))).not.toContain('cannot find');
   });
 
   it("lists each problem with the connections config's MIDI entry", () => {
