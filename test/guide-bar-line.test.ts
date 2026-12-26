@@ -22,6 +22,7 @@ const SET: CuePoint[] = [
 
 function playing(cuePoints = SET, clips = ['Intro', 'Verse', 'Verse 2', 'Chorus', 'Bridge', 'Tag', 'Vamp']) {
   const mutes: boolean[] = [];
+  let stops = 0;
   // The reads of the guide's mute Live has not answered. It answers them before its next report.
   const reads: boolean[] = [];
   const noop = () => {};
@@ -32,7 +33,9 @@ function playing(cuePoints = SET, clips = ['Intro', 'Verse', 'Verse 2', 'Chorus'
       jump: noop,
       continuePlaying: noop,
       startPlaying: noop,
-      stopPlaying: noop,
+      stopPlaying: () => {
+        stops += 1;
+      },
       setSongTime: noop,
       loopOn: noop,
       loopOff: noop,
@@ -63,6 +66,7 @@ function playing(cuePoints = SET, clips = ['Intro', 'Verse', 'Verse 2', 'Chorus'
     clock,
     muted: () => mutes.at(-1),
     mutes,
+    stops: () => stops,
     // Reports the playhead at each beat in turn, the clock moving on by the time between them.
     play(...beats: number[]) {
       let last: number | undefined;
@@ -212,5 +216,42 @@ describe('the landing of a jump that muted the guide', () => {
     expect(muted()).toBe(true);
     play(16.1);
     expect(muted()).toBe(false);
+  });
+});
+
+// Live reports a bar line up to a tick late, so a press in that moment is made with Live already past it.
+describe('a press just after a bar line Live has not reported yet', () => {
+  // The controller holds the jump for the Bridge's call, though the Bridge is the next section in the file by then.
+  it('mutes the guide under the call of a tap two sections ahead, until the jump lands', () => {
+    const { controller, clock, muted, play } = playing([
+      { name: '1 - Verse', time: 0 },
+      { name: '1 - Chorus', time: 16 },
+      { name: '1 - Bridge', time: 20 },
+      { name: '1 - End', time: 36 },
+    ]);
+    play(14, 15.875);
+    clock.advance(100);
+    controller.command({ kind: 'jump', song: 1, section: 2 });
+    play(16.2, 19.8, 20.2);
+    expect(muted()).toBe(true);
+    play(20.2, 23.8);
+    expect(muted()).toBe(true);
+    play(20.1);
+    expect(muted()).toBe(false);
+  });
+
+  it("stops at a song's End set to stop there, for a jump that never reaches Live", () => {
+    const { controller, clock, play, stops } = playing([
+      { name: '1 - Verse', time: 0 },
+      { name: '1 - Outro', time: 32 },
+      { name: '1 - End', time: 48 },
+      { name: '2 - Intro', time: 64 },
+      { name: '2 - End', time: 80 },
+    ]);
+    play(46, 47.875);
+    clock.advance(100);
+    controller.command({ kind: 'jump', song: 1, section: 1 });
+    play(48.1, 50, 52.1, 54);
+    expect(stops()).toBe(1);
   });
 });

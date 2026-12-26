@@ -250,6 +250,8 @@ describe('a planned loop whose brace was lost on its way to Live', () => {
 
   async function lostBrace(address: string): Promise<{ viewer: Client; leader: Client }> {
     const clients = await playingFrom(14);
+    // Live's brace sits elsewhere before, so a lost start or length leaves it off the section.
+    rig?.live.setLoop({ start: 48, length: 8 });
     rig?.live.loseNext(address);
     await advance(clients.viewer, 4, 18);
     await vi.waitFor(() => expect(rig?.live.lost.map((message) => message.address)).toEqual([address]));

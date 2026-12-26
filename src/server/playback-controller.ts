@@ -1025,7 +1025,12 @@ export function startPlaybackController(
     const at = position + (passed * tempo) / 60_000;
     const current = intended();
     const end = current && current.length > 0 ? current.start + current.length : Infinity;
-    return current && position < end - EPSILON && at >= end ? current.start + (at - end) : at;
+    if (current && position < end - EPSILON && at >= end) return current.start + (at - end);
+    // Past the End of a song set to stop there, the next report stops Live, whatever the press asks for, so
+    // the press is judged before that End, or a lost jump would leave the stop waiting too long.
+    const last = position;
+    const stops = set?.songs.some((song) => song.end !== null && endToggles[song.number] === 'stop' && last < song.end - EPSILON && at >= song.end - EPSILON);
+    return stops ? last : at;
   };
 
   // Asks Live to jump, and records the jump as waiting until the playhead shows it has landed.
@@ -1370,7 +1375,8 @@ export function startPlaybackController(
     // A landed jump leaves its bar line behind, and the jump held here has gone to Live on none.
     barLine = null;
     lateBarLine = null;
-    waitingLeaves = leavesFileOrder(address);
+    // Judged from the last report, as the call above is, so the guide is muted under every call held here.
+    waitingLeaves = leavesFileOrder(address, position);
     waitingSpend = spendOnLanding;
     waitingJump = { song: address.song, section: address.section };
     // A late tap keeps a waiting call for its own section, which calls it already. A waiting call for any
@@ -1430,10 +1436,11 @@ export function startPlaybackController(
     passCued = looped;
   };
 
-  // Whether a jump to that target, asked for now (pressedAt), leaves the file order: it goes anywhere but the
-  // section after the one playing in its song, or, for End, from anywhere but the song's last section.
-  const leavesFileOrder = (address: JumpTarget) => {
-    const here = now(pressedAt());
+  // Whether a jump to that target leaves the file order, asked for with the playhead at that beat, now
+  // (pressedAt) when none is given: it goes anywhere but the section after the one playing in its song,
+  // or, for End, from anywhere but the song's last section.
+  const leavesFileOrder = (address: JumpTarget, from = pressedAt()) => {
+    const here = now(from);
     if (!here || here.song !== address.song) return true;
     const sections = set?.songs.find((song) => song.number === here.song)?.sections.length ?? 0;
     if (address.section === 'end') return here.section + 1 < sections;
