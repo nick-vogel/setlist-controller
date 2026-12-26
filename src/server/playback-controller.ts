@@ -334,6 +334,9 @@ export function startPlaybackController(
   // a time and a newer fire replaces a waiting one, so there is one at most. Null while none waits.
   type Call = { target: SectionAddress; track: number; at: number; reason: { kind: 'jump' | 'pass' } | { kind: 'plan'; from: SectionAddress } };
   let waitingCall: Call | null = null;
+  // The call Live started last, until its bar is over or the playhead moves back: the section it calls
+  // and the bar line it started on. Null while none plays.
+  let playingCall: { target: SectionAddress; at: number } | null = null;
   // The GUIDE track's index in Live's track list, the first track named GUIDE, found as the CUES
   // track is, and the mute last sent to it: null when Live's mute is not known to match, on a
   // connection, on /live/startup and on a new set, so the next sync sends the wanted mute, an unmute
@@ -906,7 +909,11 @@ export function startPlaybackController(
   // which a landing or a wrap makes on that bar line: Live has started the call, which nothing takes
   // back.
   const followCall = (before: number | null, after: number) => {
-    if (waitingCall && (after >= waitingCall.at - EPSILON || (before !== null && after < before - EPSILON))) waitingCall = null;
+    const movedBack = before !== null && after < before - EPSILON;
+    if (playingCall && (movedBack || after >= playingCall.at + barLength() - EPSILON)) playingCall = null;
+    if (!waitingCall || (!movedBack && after < waitingCall.at - EPSILON)) return;
+    if (!movedBack) playingCall = { target: waitingCall.target, at: waitingCall.at };
+    waitingCall = null;
   };
   // Whether what the waiting call calls still comes next: the jump that waits goes to its section, or,
   // with none waiting, the loop still braces the section for a pass's call, and the section it fired in
@@ -1228,9 +1235,12 @@ export function startPlaybackController(
     // A restart in the last bar of the loop braced on it: the loop wraps into the section on that bar
     // line, so the jump goes at once and lands on the wrap, and the pass call is its call. A held jump
     // would play the section's first bar twice. A call fired for another target would play over the
-    // wrap, so the section's own call takes its place.
+    // wrap, so the section's own call takes its place, or, with the section's own playing in this last
+    // bar already, nothing does (setlist-controller#117).
     if (wrapsAt(at) && sameSection(intended()?.section, address)) {
-      if (cueWait?.fired) fireCall(cuesTrack, slot, address, { kind: 'jump' });
+      const called = playingCall !== null && sameSection(playingCall.target, address) && playingCall.at >= at - barLength() - EPSILON;
+      if (cueWait?.fired && called) takeBackCall();
+      else if (cueWait?.fired) fireCall(cuesTrack, slot, address, { kind: 'jump' });
       return false;
     }
     // The next section in the file starting before the end of the bar the queued call plays in, on a
@@ -1502,6 +1512,7 @@ export function startPlaybackController(
             forgetSpent();
             plannedCued = null;
             waitingCall = null;
+            playingCall = null;
             dropMeter();
             forgetAskedLoop();
             forget(() => true);
@@ -1637,7 +1648,7 @@ export function startPlaybackController(
           if (playing) stopTail = null;
           else if (stops && position !== null) stopTail = position + lateWindow();
           // A stopped Live starts no call.
-          if (!playing) waitingCall = null;
+          if (!playing) waitingCall = playingCall = null;
           // A stop ends a wrap, so the report after it is judged from where the playhead is.
           if (!playing) wrapFrom = null;
           // Live drops a jump that waits for the bar line when it stops, so the jump no longer waits,

@@ -809,6 +809,29 @@ describe('a loop pass', () => {
     expect(on.now?.section).toBe(CHORUS);
   });
 
+  // The pass call has played over the last bar by then, so the restart needs no call of its own, and
+  // the call queued for the other target must not play over the wrap either.
+  it('calls the section once for a restart that corrects a tap elsewhere after the pass call has played', async () => {
+    const leader = await playingFrom(39.75, TRACKS, CHORUS_LOOP);
+    await advance(leader, 0.5, 40.25);
+    await vi.waitFor(() => expect(fires()).toEqual([[CUES, CHORUS_SLOT]]));
+    await advance(leader, 4.75, 45);
+    expect(rig?.live.playingClip(CUES)).toBe(CHORUS_SLOT);
+
+    leader.send(tap(TAG));
+    await vi.waitFor(() => expect(fires()).toContainEqual([CUES, TAG_SLOT]));
+    await advance(leader, 1, 46);
+    leader.send(tap(CHORUS));
+    await vi.waitFor(() => expect(jumps()).toEqual([CHORUS_CUE]));
+    await advance(leader, 1.75, 47.75);
+    const wrapped = await advance(leader, 0.5, 32.25);
+    expect(wrapped.now?.section).toBe(CHORUS);
+    expect(wrapped.jump).toBeNull();
+    await settled();
+    expect(fires().filter(([, slot]) => slot === CHORUS_SLOT)).toHaveLength(1);
+    expect(rig?.live.playingClip(CUES)).not.toBe(TAG_SLOT);
+  });
+
   // A restart held for its call, then Loop braced on it: the loop wraps into the section on the bar
   // line the call waits for, so the jump goes with the loop and lands on the wrap, as a restart tapped
   // after the loop does, and every pass after it gets its call. A late restart's call has not fired,
