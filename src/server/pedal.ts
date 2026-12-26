@@ -176,6 +176,12 @@ export function startPedal({
 }): Pedal {
   let monitor: MidiMonitorEntry[] = [];
   let count = 0;
+  // The name is matched exactly, as onSource matches a message's. An input that is not ready knows no
+  // sources, and the setup screen already says so.
+  const sourceMissing = () => {
+    const sources = input.sources();
+    return source !== null && sources !== null && !sources.includes(source);
+  };
   // An exact match on the message, or on any message in a switch's list.
   const actionFor = (bytes: number[]) => {
     const message = midiHex(bytes);
@@ -195,6 +201,6 @@ export function startPedal({
   });
 
   return {
-    status: () => ({ ...config, input: input.state, source, sourceProblems: [...sourceProblems], monitor }),
+    status: () => ({ ...config, input: input.state, source, sourceMissing: sourceMissing(), sourceProblems: [...sourceProblems], monitor }),
   };
 }

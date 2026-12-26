@@ -302,6 +302,35 @@ describe("the pedal's MIDI source", () => {
   });
 });
 
+describe("the pedal's source among the Mac's", () => {
+  it('is missing while the server reads other sources only, and no longer once the pedal is plugged in', async () => {
+    rig = await startRig(SET, {}, { pedalConfig: DEFAULT_CONFIG, connectionsConfig: PEDAL_SOURCE });
+
+    rig.midi.setSources([OTHER]);
+    expect(await rig.pedal()).toMatchObject({ source: PEDAL, sourceMissing: true });
+    rig.midi.setSources([OTHER, PEDAL]);
+    expect((await rig.pedal()).sourceMissing).toBe(false);
+    rig.midi.setSources([]);
+    expect((await rig.pedal()).sourceMissing).toBe(true);
+    // The name is matched exactly, as the pedal's messages are.
+    rig.midi.setSources([PEDAL.toLowerCase()]);
+    expect((await rig.pedal()).sourceMissing).toBe(true);
+  });
+
+  it('is not called missing while the sources are not known, or when no source is named', async () => {
+    rig = await startRig(SET, {}, { pedalConfig: DEFAULT_CONFIG, connectionsConfig: PEDAL_SOURCE });
+    rig.midi.setSources([OTHER]);
+    expect((await rig.pedal()).sourceMissing).toBe(true);
+    rig.midi.setSources(null);
+    expect((await rig.pedal()).sourceMissing).toBe(false);
+    await rig.close();
+
+    rig = await startRig(SET, {}, { pedalConfig: DEFAULT_CONFIG });
+    rig.midi.setSources([OTHER]);
+    expect(await rig.pedal()).toMatchObject({ source: null, sourceMissing: false });
+  });
+});
+
 describe('Stop and the pedal', () => {
   it('rejects a config that maps a switch to Stop, and keeps every switch unmapped', async () => {
     const { rig } = await startPlaying(21, { pedalConfig: fixture('stop.json'), connectionsConfig: PEDAL_SOURCE });
@@ -356,6 +385,7 @@ describe('the pedal config file', () => {
     ],
     input: { kind: 'ready' },
     source: PEDAL,
+    sourceMissing: false,
     sourceProblems: [],
   };
 

@@ -59,6 +59,10 @@ export type PedalStatus = {
   // The MIDI source the pedal hears, as the connections config names it, or null when it names none,
   // so the pedal hears nothing.
   source: string | null;
+  // True when the server has read the Mac's MIDI sources and the one the pedal hears is not among
+  // them, as with the pedal unplugged or its name misspelled. False while the sources are not known,
+  // and when no source is named.
+  sourceMissing: boolean;
   // Each problem with the connections config's MIDI entry, as a sentence for the setup screen.
   sourceProblems: string[];
   // The last MIDI messages in, from every source, oldest first.

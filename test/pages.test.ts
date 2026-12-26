@@ -431,6 +431,7 @@ const NO_PEDAL: PedalStatus = {
   mappings: [],
   input: { kind: 'none' },
   source: null,
+  sourceMissing: false,
   sourceProblems: [],
   monitor: [],
 };
@@ -495,6 +496,20 @@ describe('the setup screen', () => {
     expect(setup({ ...SNAPSHOT, cuesTrack: 'missing' })).not.toContain('No warnings.');
   });
 
+  it('warns, as one more line, when the set in Live has no GUIDE track, and says nothing of it otherwise', () => {
+    const NO_GUIDE = 'The set in Live has no GUIDE track, so the guide cannot be muted. Build the set again from a template with a GUIDE track.';
+    const lines = (snapshot: Snapshot) => {
+      const list = /<ul class="warnings">(.*?)<\/ul>/.exec(renderToStaticMarkup(createElement(Setup, { snapshot, connected: true })))?.[1] ?? '';
+      return [...list.matchAll(/<li>([^<]*)<\/li>/g)].map(([, item]) => item);
+    };
+
+    expect(lines({ ...SNAPSHOT, guideMissing: true })).toEqual([NO_GUIDE]);
+    expect(lines({ ...SNAPSHOT, cuesTrack: 'missing', guideMissing: true })).toEqual([NO_CUES, NO_GUIDE]);
+    expect(setup({ ...SNAPSHOT, guideMissing: false })).toContain('No warnings.');
+    expect(setup(SNAPSHOT)).toContain('No warnings.');
+    expect(setup({ ...SNAPSHOT, set: null, guideMissing: true })).not.toContain('GUIDE');
+  });
+
   it('gives no CUES warning while the set has the track, or before Live has named its tracks', () => {
     expect(setup({ ...SNAPSHOT, cuesTrack: 'found' })).toContain('No warnings.');
     expect(setup({ ...SNAPSHOT, cuesTrack: null })).toContain('No warnings.');
@@ -551,6 +566,7 @@ describe("the setup screen's pedal section", () => {
     ],
     input: { kind: 'ready' },
     source: 'MIDI Commander',
+    sourceMissing: false,
     sourceProblems: [],
     monitor: [],
   };
@@ -622,6 +638,14 @@ describe("the setup screen's pedal section", () => {
     expect(text(pedalMarkup(LOADED))).toContain('Pedal source: MIDI Commander.');
     expect(text(pedalMarkup(NO_PEDAL))).toContain('No pedal source is named in the connections config, so the pedal hears nothing.');
     expect(text(pedalMarkup(NO_PEDAL))).not.toContain('Pedal source:');
+  });
+
+  it('says the server cannot find the source it names, after any problem with the MIDI entry', () => {
+    const NOT_FOUND = 'The server cannot find the pedal source MIDI Commander. Plug the pedal in, or check its name in the connections config.';
+
+    expect(items(pedalMarkup({ ...LOADED, sourceMissing: true }), 'pedal-source-problems')).toEqual([NOT_FOUND]);
+    expect(items(pedalMarkup({ ...LOADED, sourceMissing: true, sourceProblems: ['There is a problem.'] }), 'pedal-source-problems')).toEqual(['There is a problem.', NOT_FOUND]);
+    expect(text(pedalMarkup(LOADED))).not.toContain('cannot find');
   });
 
   it("lists each problem with the connections config's MIDI entry", () => {
