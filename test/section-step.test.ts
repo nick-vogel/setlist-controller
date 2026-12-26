@@ -106,6 +106,50 @@ describe('Next by the planned order', () => {
   });
 });
 
+// The same songs with sections skipped by `+SKIP`, each named by song number and section index.
+function skipping(...skips: [number, number][]): SetList {
+  const songs = SET.songs.map((song) => ({
+    ...song,
+    sections: song.sections.map((section, index) => (skips.some(([number, at]) => number === song.number && at === index) ? { ...section, skip: true as const } : section)),
+  }));
+  return { songs, warnings: [] };
+}
+
+describe('Previous and Next over skipped sections', () => {
+  it('Previous goes to the section before that is not skipped, with and without across', () => {
+    for (const across of [false, true]) {
+      expect(stepTarget(skipping([1, 2]), at(1, 3), 44, 'previous', across), `across=${across}`).toEqual(at(1, 1));
+      expect(stepTarget(skipping([1, 3], [1, 2]), at(1, 4), 58, 'previous', across), `across=${across}`).toEqual(at(1, 1));
+      // From a skipped section the leader tapped.
+      expect(stepTarget(skipping([1, 2], [1, 3]), at(1, 3), 44, 'previous', across), `across=${across}`).toEqual(at(1, 1));
+    }
+  });
+
+  it("Previous with every section before skipped goes back to the section's own start, and from a skipped one nowhere", () => {
+    const noCountOff: SetList = { songs: [song(1, [['Intro', 0], ['Verse', 16], ['Chorus', 32]], 48, 0)], warnings: [] };
+    noCountOff.songs[0]!.sections[0]!.skip = true;
+    expect(stepTarget(noCountOff, at(1, 1), 20, 'previous', false)).toEqual(at(1, 1));
+    expect(stepTarget(noCountOff, at(1, 0), 4, 'previous', false)).toBeNull();
+  });
+
+  it("crosses to the next song's first section that is not skipped", () => {
+    expect(stepTarget(skipping([3, 1]), at(2, 2), 100, 'next', true)).toEqual(at(3, 2));
+    expect(stepTarget(skipping([2, 1]), null, 66, 'next', true)).toEqual(at(2, 2));
+  });
+
+  it("crosses back to the previous song's last section that is not skipped, from a song's first one that is not", () => {
+    expect(stepTarget(skipping([1, 3]), at(2, 1), 84, 'previous', true)).toEqual(at(1, 2));
+    expect(stepTarget(skipping([1, 3]), null, 66, 'previous', true)).toEqual(at(1, 2));
+    // Song 2's Intro skipped: its Chorus is its first section, and a step back from either leaves the song.
+    expect(stepTarget(skipping([2, 1]), at(2, 2), 100, 'previous', true)).toEqual(at(1, 3));
+    expect(stepTarget(skipping([2, 1]), at(2, 1), 84, 'previous', true)).toEqual(at(1, 3));
+  });
+
+  it('Next passes over the Pad from the last section that is not skipped', () => {
+    expect(stepTarget(skipping([1, 3]), { ...at(1, 2), next: 4 }, 30, 'next', true)).toEqual({ song: 1, section: 'end' });
+  });
+});
+
 describe('a step across a song boundary', () => {
   it("goes from the last section of a song with no End cue to the next song's first section, only with across", () => {
     expect(stepTarget(SET, at(2, 2), 100, 'next', true)).toEqual(at(3, 1));

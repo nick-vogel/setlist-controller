@@ -165,6 +165,39 @@ describe('across, on a song that ends on a Pad Out with no End cue', () => {
   });
 });
 
+describe('over skipped sections', () => {
+  // Song 1's Ending and song 2's Verse 2 are skipped.
+  const SKIPS: CuePoint[] = [
+    { name: '1 - Count Off', time: 0 },
+    { name: '1 - Intro', time: 8 },
+    { name: '1 - Ending +SKIP', time: 24 },
+    { name: '1 - End', time: 40 },
+    { name: '2 - Count Off', time: 40 },
+    { name: '2 - Verse 1', time: 48 },
+    { name: '2 - Verse 2 +SKIP', time: 64 },
+    { name: '2 - Chorus', time: 80 },
+    { name: '2 - End', time: 96 },
+  ];
+  const songOneIntro = 1;
+  const songTwoVerseOne = 5;
+
+  it("Previous passes over a skipped section in the song, and a skipped last section of the song before (setlist-controller#96)", async () => {
+    const { leader } = await playingAt(84, false, SKIPS);
+
+    leader.send({ kind: 'previous' });
+    await liveHasJumps(1);
+    leader.send(across('previous'));
+    await liveHasJumps(2);
+    expect(jumps()).toEqual([songTwoVerseOne, songTwoVerseOne]);
+
+    rig!.live.setPosition(50);
+    await leader.snapshot(at(50));
+    leader.send(across('previous'));
+    await liveHasJumps(3);
+    expect(jumps().at(-1)).toBe(songOneIntro);
+  });
+});
+
 describe("across, stopped at a song's End, with Safe Mode on", () => {
   it("Next from the song's Pad still goes to its End, and from the End on to the next song's Intro, where the bare Next is ignored", async () => {
     const { leader } = await stoppedAt(58);
@@ -526,6 +559,13 @@ describe("Timeline view's Previous and Next", () => {
     expect(steps(firstIntro, 'timeline')).toEqual({ previous: false, next: true });
     expect(steps(firstIntro, 'setlist')).toEqual({ previous: true, next: true });
     expect(steps({ position: 154, now: null }, 'timeline')).toEqual({ previous: true, next: false });
+  });
+
+  it('disable Previous where every section before is skipped and so is the one playing, in Setlist view too', () => {
+    const skipped = { ...UI_SET.songs[2]!, number: 1 };
+    const set = { songs: [{ ...skipped, sections: skipped.sections.map((section, index) => (index < 2 ? { ...section, skip: true as const } : section)) }], warnings: [] };
+    expect(steps({ set, position: 122, now: playhead(1, 1, 2) }, 'setlist')).toEqual({ previous: false, next: true });
+    expect(steps({ set, position: 138, now: playhead(1, 2, 'end') }, 'setlist')).toEqual({ previous: true, next: true });
   });
 
   it("keep a held count-in's edges inside its song, and cross once it has landed", () => {

@@ -39,7 +39,6 @@ export function sectionControlState(
   across?: { position: Snapshot['position']; playing: Snapshot['playing']; safeMode: Snapshot['safeMode'] },
 ) {
   const looping = loop !== null;
-  const song = now && set.songs.find((candidate) => candidate.number === now.song);
   const target = jump ?? now;
   const section = target && sectionAt(set, target);
   const held =
@@ -48,9 +47,8 @@ export function sectionControlState(
       : null;
   const canStep = (direction: 'next' | 'previous') => {
     if (held) return held.song !== undefined && countInLandsOn(held.song, held.section + (direction === 'next' ? 1 : -1));
-    if (!across) return direction === 'previous' ? now !== null : now !== null && (now.next !== 'end' || (song?.endCue ?? null) !== null);
-    const step = stepTarget(set, now, across.position, direction, true);
-    return step !== null && !(across.safeMode && across.playing && step.song !== activeSong(countIn, jump, now));
+    const step = stepTarget(set, now, across?.position ?? null, direction, across !== undefined);
+    return step !== null && !(across?.safeMode && across.playing && step.song !== activeSong(countIn, jump, now));
   };
   const canPrevious = canStep('previous');
   const canNext = canStep('next');
