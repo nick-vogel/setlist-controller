@@ -1426,16 +1426,29 @@ export function startPlaybackController(
   // Whether the planned jump out of a section goes, and mutes the guide.
   const mutesFor = ({ song, next }: { song: Song; next: number | 'end' }) =>
     next === 'end' ? song.endCue !== null && song.end !== null : !callMissing({ song: song.number, section: next });
+  // The bar line Live lands the waiting jump on, which unmutes the guide from its downbeat: null with no
+  // jump gone to Live that muted it, for one Live may make on either of two bar lines, and for a target
+  // that mutes the guide itself from its first bar, a loop or a one-bar cue bar, where the guide would
+  // sound for a moment. The report of the landing decides for those.
+  const landingLine = () => {
+    if (!waitingJump || !waitingLeaves || barLine === null || lateBarLine !== barLine) return null;
+    const { song, section } = waitingJump;
+    if (section === 'end') return barLine;
+    const target = sectionAt(set, { song, section });
+    if (!target || target.plannedLoop || sameSection(intended()?.section, waitingJump)) return null;
+    const leaving = plannedLeave({ song, section });
+    return leaving && leaving.end - barLength() <= target.time + EPSILON ? null : barLine;
+  };
   // Runs after every report of Live's and every command: with the playhead reported close before a bar
   // line where the guide's mute changes, a timer takes the change to that bar line, since the report past
-  // it comes up to a tick late (setlist-controller#139). The time runs from the last report at Live's
+  // it comes up to a tick late (setlist-controller#139, setlist-controller#182). The time runs from the last report at Live's
   // tempo, so each report, and a new tempo, sets it again. A report reaches the controller a moment after
   // the playhead was there, so at a steady tempo the timer never comes before the bar line. The report
   // past the bar line then decides, as with no timer, and a stopped Live ends the wait.
   const followBarLine = () => {
     stopLineTimer?.();
     stopLineTimer = null;
-    const line = playing && position !== null && anchor ? cueBarStart() : null;
+    const line = playing && position !== null && anchor ? (landingLine() ?? cueBarStart()) : null;
     const left = line === null || !anchor ? Infinity : ((line - anchor.position) * 60_000) / tempo;
     if (left <= 0 || left > GUIDE_BAR_LINE_MS) {
       clockedLine = null;
@@ -1459,7 +1472,7 @@ export function startPlaybackController(
     if (live !== 'connected' || !playing || typeof cuesTrack !== 'number' || typeof guideTrack !== 'number') return false;
     // A held count-in whose jump has not gone to Live never leaves it, since playback carries it onto
     // its target in file order.
-    const jumpLeaves = waitingJump !== null && waitingLeaves && !(countIn && !countIn.sent) && !callMissing(waitingJump);
+    const jumpLeaves = waitingJump !== null && waitingLeaves && (clockedLine === null || clockedLine !== landingLine()) && !(countIn && !countIn.sent) && !callMissing(waitingJump);
     const inCueBar = clockedLine !== null && clockedLine === cueBarStart();
     return jumpLeaves || inCueBar || (inLoop() && !callMissing(intended()?.section));
   };
@@ -1529,7 +1542,7 @@ export function startPlaybackController(
   // The section at that address while its planned next leaves the file order (plannedNext: not the
   // next section in the file, nor End from the last section), it has a known end, and the loop the
   // controller sees does not brace it; with its song and that next. Undefined otherwise.
-  const plannedLeave = (address: NowPlaying | null) => {
+  const plannedLeave = (address: SectionAddress | null) => {
     const song = address && set?.songs.find((candidate) => candidate.number === address.song);
     const section = address && song?.sections[address.section];
     if (!address || !song || !section || section.end === null) return undefined;

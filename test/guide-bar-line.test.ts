@@ -130,3 +130,81 @@ describe("a planned jump's cue bar", () => {
     expect(mutes).toEqual([false]);
   });
 });
+
+describe('the landing of a jump that muted the guide', () => {
+  // The tap on the Bridge in the Intro, at 1, holds the jump for its call, from 4 to 8, and lands it at 8.
+  function tapped(cuePoints = SET) {
+    const rig = playing(cuePoints);
+    rig.play(1);
+    rig.controller.command({ kind: 'jump', song: 1, section: 4 });
+    rig.play(1, 4.1, 7.8);
+    expect(rig.muted()).toBe(true);
+    return rig;
+  }
+
+  it('unmutes the guide on the landing bar line, not before it and not a report later', () => {
+    const { clock, muted, mutes, play } = tapped();
+    clock.advance(99);
+    expect(muted()).toBe(true);
+    clock.advance(1);
+    expect(muted()).toBe(false);
+    play(40.1);
+    expect(mutes).toEqual([false, true, false]);
+  });
+
+  it('times the landing again when Live reports another tempo on the way to it', () => {
+    const { controller, clock, muted } = tapped();
+    controller.fromLive({ kind: 'position', beats: 7.9 });
+    controller.fromLive({ kind: 'tempo', bpm: 80 });
+    clock.advance(74);
+    expect(muted()).toBe(true);
+    clock.advance(1);
+    expect(muted()).toBe(false);
+  });
+
+  it('mutes the guide again when the report past the bar line shows no landing, until the jump lands or is lost', () => {
+    // With no skip, so the Verse has no cue bar of its own.
+    const { clock, muted, play } = tapped(SET.map((cue) => ({ ...cue, name: cue.name.replace(' +SKIP', '') })));
+    clock.advance(100);
+    expect(muted()).toBe(false);
+    play(8.1);
+    expect(muted()).toBe(true);
+    play(8.1, 12.1);
+    expect(muted()).toBe(false);
+  });
+
+  // The guide would sound for one report and go quiet again, a clipped call.
+  it.each([
+    ['a planned loop, which mutes it from its first bar', { name: '1 - Vamp +LOOP', time: 40 }, { name: '1 - Tag', time: 48 }],
+    ['one bar that is all cue bar', { name: '1 - Tag >>> Chorus', time: 40 }, { name: '1 - Bridge', time: 44 }],
+  ])('keeps the guide muted into %s', (_name, target, after) => {
+    const { clock, mutes, play } = tapped([...SET.slice(0, 4), target, after, SET.at(-1)!]);
+    clock.advance(100);
+    play(40.1);
+    expect(mutes).toEqual([false, true]);
+  });
+
+  it('keeps the guide muted for a restart of a looped section', () => {
+    const { controller, clock, mutes, play } = playing();
+    play(25);
+    controller.fromLive({ kind: 'loop-start', beats: 24 });
+    controller.fromLive({ kind: 'loop-length', beats: 16 });
+    controller.fromLive({ kind: 'loop', on: true });
+    controller.command({ kind: 'jump', song: 1, section: 3 });
+    play(25, 28.1, 31.8);
+    clock.advance(100);
+    play(24.1);
+    expect(mutes).toEqual([false, true]);
+  });
+
+  // Live may make a tap this late on either bar line, so only the report tells.
+  it('waits for the report after a tap so late that Live may land it a bar later', () => {
+    const { controller, clock, muted, play } = tapped();
+    play(7.8, 7.9);
+    controller.command({ kind: 'jump', song: 1, section: 2 });
+    clock.advance(100);
+    expect(muted()).toBe(true);
+    play(16.1);
+    expect(muted()).toBe(false);
+  });
+});
