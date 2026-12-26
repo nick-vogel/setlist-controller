@@ -93,11 +93,16 @@ export const CONTINUE_IGNORES_SET = { step: 'set-while-stopped', observation: 'c
 export const START_IGNORES_SET = { step: 'start-after-set', observation: 'start_playing ignores the sought beat' } as const;
 export const PARKED_PLAYS_FROM_BAR = { step: 'parked-seek', observation: 'plays from the sought bar' } as const;
 export const CLIP_STARTS_ON_BAR_LINE = { step: 'clip-slot-fire', observation: 'starts on the next bar line' } as const;
+export const STOP_TAKES_BACK_WAITING_CLIP = { step: 'clip-stop', observation: 'a waiting clip never starts' } as const;
+export const STOP_LETS_CLIP_PLAY_ON = { step: 'clip-stop', observation: 'a playing clip plays on to the bar line' } as const;
+export const FIRE_REPLACES_STOP = { step: 'clip-stop', observation: 'a clip fired after the stop starts' } as const;
 export const RENAME_IN_PLACE = { step: 'cue-point-rename', observation: 'renames the locator in place' } as const;
 export const RENAME_RESTORES = { step: 'cue-point-rename', observation: 'a second rename restores it' } as const;
 
 // Longer than AbletonOSC's ~100 ms tick, so a message sent has been handled and its reports are in.
 const SETTLE_MS = 500;
+// A little over one tick, so two messages this far apart land in different ticks and inside one bar.
+const TICK_MS = 150;
 const REPLY_TIMEOUT_MS = 2000;
 // Two bars at the test set's tempo.
 const MID_BAR_TIMEOUT_MS = 4000;
@@ -298,6 +303,7 @@ const STEPS: ((run: Session) => Promise<void>)[] = [
   jumpThenStartAndSetStep,
   jumpThenStartStep,
   clipSlotFireStep,
+  clipStopStep,
   continueAfterStopStep,
   setWhileStoppedStep,
   startAfterSetStep,
@@ -760,6 +766,47 @@ async function clipSlotFireStep(run: Session): Promise<void> {
   current.observations['playing before the bar line'] = waiting ? yesNo(waiting.playing) : UNOBSERVED;
   current.observations['playing after the bar line'] = started ? yesNo(started.playing) : UNOBSERVED;
   current.observations[CLIP_STARTS_ON_BAR_LINE.observation] = waiting && started ? yesNo(!waiting.playing && started.playing) : UNOBSERVED;
+}
+
+// The controller's stop of a spoken cue whose jump or loop no longer happens: the CUES track's stop_all_clips, which
+// Live makes on the next bar line. The clip fired by the step before plays its one bar now, so a stop first shows
+// whether a call that has started plays on. Then a clip fired and stopped before its bar line must never start, and one
+// fired, stopped and fired again must. The clip is the step before's, and Live goes back to the Chorus afterwards, as
+// the next step needs.
+async function clipStopStep(run: Session): Promise<void> {
+  const current = run.begin(STOP_TAKES_BACK_WAITING_CLIP.step, "Stop the CUES track's clips while its clip plays, while it waits for the bar line, and before a second fire");
+  const toBarLine = async () => {
+    const at = run.latestPosition();
+    await run.sleep(run.msUntil(at === undefined ? undefined : nextBarLine(at)));
+  };
+  await run.waitForMidBar(current);
+  run.send(abletonosc.stopTrackClips(CUES_TRACK_INDEX));
+  // Past AbletonOSC's tick, so the read comes after the stop was taken, and still short of the bar line.
+  await run.sleep(TICK_MS);
+  const playsOn = await readClipPlaying(run);
+  current.observations[STOP_LETS_CLIP_PLAY_ON.observation] = playsOn ? yesNo(playsOn.playing) : UNOBSERVED;
+  await toBarLine();
+
+  await run.waitForMidBar(current);
+  run.send(abletonosc.fireClipSlot(CUES_TRACK_INDEX, CUE_CLIP_SLOT));
+  await run.sleep(TICK_MS);
+  run.send(abletonosc.stopTrackClips(CUES_TRACK_INDEX));
+  await toBarLine();
+  const takenBack = await readClipPlaying(run);
+  current.observations[STOP_TAKES_BACK_WAITING_CLIP.observation] = takenBack ? yesNo(!takenBack.playing) : UNOBSERVED;
+
+  await run.waitForMidBar(current);
+  run.send(abletonosc.fireClipSlot(CUES_TRACK_INDEX, CUE_CLIP_SLOT));
+  await run.sleep(TICK_MS);
+  run.send(abletonosc.stopTrackClips(CUES_TRACK_INDEX));
+  await run.sleep(TICK_MS);
+  run.send(abletonosc.fireClipSlot(CUES_TRACK_INDEX, CUE_CLIP_SLOT));
+  await toBarLine();
+  const firedAgain = await readClipPlaying(run);
+  current.observations[FIRE_REPLACES_STOP.observation] = firedAgain ? yesNo(firedAgain.playing) : UNOBSERVED;
+
+  run.send(abletonosc.jump(CUE.chorus));
+  await toBarLine();
 }
 
 // Asks whether the CUES track's clip plays, and waits for the answer: the track's index, the slot's

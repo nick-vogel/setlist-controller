@@ -70,6 +70,7 @@ const BEAT_MS = 500;
 
 const JUMP = '/live/song/cue_point/jump';
 const FIRE = '/live/clip_slot/fire';
+const STOP_CLIPS = '/live/track/stop_all_clips';
 
 const at = (beats: number) => (snapshot: Snapshot) => loaded(snapshot) && snapshot.position === beats;
 const cuesFound = (snapshot: Snapshot) => loaded(snapshot) && snapshot.cuesTrack === 'found';
@@ -77,6 +78,7 @@ const tap = (section: number, song = 1) => ({ kind: 'jump', song, section });
 
 const jumps = () => (rig?.received(JUMP) ?? []).map(({ args }) => args[0]);
 const fires = () => (rig?.received(FIRE) ?? []).map(({ args }) => args);
+const callStops = () => (rig?.received(STOP_CLIPS) ?? []).map(({ args }) => args);
 
 // A rig with the set playing from `position`, the CUES track known, and a leader connected.
 async function playingFrom(
@@ -528,6 +530,119 @@ describe('a change while a cue waits', () => {
     expect(stopped.jump).toBeNull();
     await settled();
     expect(jumps()).toEqual([]);
+  });
+});
+
+// Live starts a fired call on the next bar line. Until then the controller can take it back, so a change of mind never
+// leaves the band hearing a section that does not come next (setlist-controller#178).
+describe('a fired call whose jump or loop no longer happens', () => {
+  // None of these has a call of its own to put in the Bridge's place.
+  it.each([
+    ['a tap to a Pad', tap(PAD), 60.25],
+    ['Play from start', { kind: 'play-from-start', song: 1 }, 0.25],
+  ])('never plays after %s made while it waits', async (_name, command, lands) => {
+    const leader = await playingFrom(17);
+    leader.send(tap(BRIDGE));
+    await vi.waitFor(() => expect(fires()).toEqual([[CUES, BRIDGE_SLOT]]));
+
+    leader.send(command);
+    await vi.waitFor(() => expect(callStops()).toEqual([[CUES]]));
+    await advance(leader, 3.25, lands);
+    expect(rig?.live.playingClip(CUES)).toBeUndefined();
+    expect(fires()).toHaveLength(1);
+  });
+
+  it("never plays after Next to the song's End made while it waits", async () => {
+    const leader = await playingFrom(60.5);
+    leader.send(tap(BRIDGE));
+    await vi.waitFor(() => expect(fires()).toEqual([[CUES, BRIDGE_SLOT]]));
+
+    leader.send({ kind: 'next' });
+    await vi.waitFor(() => expect(callStops()).toEqual([[CUES]]));
+  });
+
+  // The Chorus's call takes the Bridge's place and its jump goes at once, both for the bar line at 32.
+  it('never plays after a jump with no call replaces a jump that has gone to Live before the bar line', async () => {
+    const leader = await playingFrom(29);
+    leader.send(tap(BRIDGE));
+    leader.send(tap(CHORUS));
+    await vi.waitFor(() => expect(jumps()).toEqual([CHORUS_CUE]));
+    expect(fires()).toEqual([[CUES, BRIDGE_SLOT], [CUES, CHORUS_SLOT]]);
+
+    leader.send(tap(PAD));
+    await vi.waitFor(() => expect(callStops()).toEqual([[CUES]]));
+    await advance(leader, 3.25, 60.25);
+    expect(rig?.live.playingClip(CUES)).toBeUndefined();
+  });
+
+  it('never plays after the loop goes off before its pass ends, and plays again for a loop pressed back on in time', async () => {
+    const leader = await playingFrom(39.75, TRACKS, { on: true, start: 32, length: 16 });
+    await advance(leader, 0.5, 40.25);
+    await vi.waitFor(() => expect(fires()).toEqual([[CUES, CHORUS_SLOT]]));
+
+    leader.send({ kind: 'loop' });
+    await vi.waitFor(() => expect(callStops()).toEqual([[CUES]]));
+    leader.send({ kind: 'loop' });
+    await advance(leader, 1, 41.25);
+    await vi.waitFor(() => expect(fires()).toEqual([[CUES, CHORUS_SLOT], [CUES, CHORUS_SLOT]]));
+    await leader.snapshot((snapshot) => at(41.25)(snapshot) && snapshot.loop !== null);
+
+    leader.send({ kind: 'loop' });
+    await vi.waitFor(() => expect(callStops()).toHaveLength(2));
+    await advance(leader, 3, 44.25);
+    expect(rig?.live.playingClip(CUES)).toBeUndefined();
+  });
+
+  it('never plays after the loop is turned off in Live', async () => {
+    const leader = await playingFrom(39.75, TRACKS, { on: true, start: 32, length: 16 });
+    await advance(leader, 0.5, 40.25);
+    await vi.waitFor(() => expect(fires()).toEqual([[CUES, CHORUS_SLOT]]));
+
+    rig?.live.setLoop({ on: false });
+    await vi.waitFor(() => expect(callStops()).toEqual([[CUES]]));
+    await advance(leader, 4, 44.25);
+    expect(rig?.live.playingClip(CUES)).toBeUndefined();
+  });
+
+  // Loop holds the section, so its planned next does not follow, and the section's own call comes in its place.
+  it("never plays for a section's planned next after Loop holds the section", async () => {
+    const cuePoints = SET.map((cue) => (cue.name === '1 - Chorus' ? { ...cue, name: '1 - Chorus +SKIP' } : cue));
+    const leader = await playingFrom(23.75, TRACKS, undefined, cuePoints);
+    await advance(leader, 0.5, 24.25);
+    await vi.waitFor(() => expect(fires()).toEqual([[CUES, BRIDGE_SLOT]]));
+
+    leader.send({ kind: 'loop' });
+    await vi.waitFor(() => expect(callStops()).toEqual([[CUES]]));
+    await advance(leader, 1, 25.25);
+    await vi.waitFor(() => expect(fires()).toEqual([[CUES, BRIDGE_SLOT], [CUES, VERSE_SLOT]]));
+    await advance(leader, 3, 28.25);
+    expect(rig?.live.playingClip(CUES)).toBe(VERSE_SLOT);
+  });
+
+  it('goes to Live before the Stop that ends its jump', async () => {
+    const leader = await playingFrom(17);
+    leader.send(tap(BRIDGE));
+    await vi.waitFor(() => expect(fires()).toHaveLength(1));
+
+    leader.send({ kind: 'stop' });
+    await leader.snapshot((snapshot) => loaded(snapshot) && !snapshot.playing);
+    const ended = (rig?.live.received ?? []).map(({ address }) => address).filter((address) => address === STOP_CLIPS || address === '/live/song/stop_playing');
+    expect(ended).toEqual([STOP_CLIPS, '/live/song/stop_playing']);
+  });
+
+  // A call that has started is out, so nothing cuts it: it plays its bar while the jump changes.
+  it('is left to play once it has started', async () => {
+    const leader = await playingFrom(17);
+    leader.send(tap(BRIDGE));
+    await vi.waitFor(() => expect(fires()).toHaveLength(1));
+    await advance(leader, 3.25, 20.25);
+    await vi.waitFor(() => expect(jumps()).toEqual([BRIDGE_CUE]));
+
+    leader.send(tap(PAD));
+    await vi.waitFor(() => expect(jumps()).toEqual([BRIDGE_CUE, 6]));
+    await settled();
+    expect(callStops()).toEqual([]);
+    expect(rig?.live.playingClip(CUES)).toBe(BRIDGE_SLOT);
   });
 });
 

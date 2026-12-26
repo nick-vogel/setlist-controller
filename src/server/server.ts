@@ -233,6 +233,8 @@ export async function startServer(options: ServerOptions): Promise<Server> {
     renameCuePoint: (cue, name) => live.renameCuePoint(cue, name),
     // A spoken cue on the CUES track. Live starts it on the next bar line.
     fireCue: (track, slot) => live.fireClipSlot(track, slot),
+    // Takes back a spoken cue Live has not started, whose jump or loop no longer happens.
+    stopCue: (track) => live.stopTrackClips(track),
     // The names of the CUES track's clips, which the controller reads after the track names.
     requestClipNames: (track) => live.requestClipNames(track),
     // The GUIDE track goes quiet while a spoken cue takes its place. The fade sets volumes only, and

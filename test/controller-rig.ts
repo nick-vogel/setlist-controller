@@ -26,6 +26,7 @@ export function startController(cuePoints: CuePoint[]) {
       fadeIn: ignore,
       countOff: ignore,
       fireCue: ignore,
+      stopCue: ignore,
       requestClipNames: ignore,
       muteGuide: ignore,
     },
