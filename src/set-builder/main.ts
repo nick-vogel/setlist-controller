@@ -956,8 +956,9 @@ function proPresenterTimeout(): number {
   return Number.isFinite(value) && value > 0 ? value : PROPRESENTER_TIMEOUT_MS;
 }
 
-// How long the lights mode waits before it asks ProPresenter for a picture again: PROPRESENTER_AGAIN_MS when it is a
-// number of 0 or more, for the tests and not a user setting, like EOS_SETTLE_MS; else ProPresenter's own second.
+// How long the lights mode waits before it asks ProPresenter for a presentation or a picture again: PROPRESENTER_AGAIN_MS
+// when it is a number of 0 or more, for the tests and not a user setting, like EOS_SETTLE_MS; else ProPresenter's own
+// second.
 function proPresenterAgain(): number {
   return nonNegative(env.PROPRESENTER_AGAIN_MS) ?? PROPRESENTER_AGAIN_MS;
 }

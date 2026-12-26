@@ -12,7 +12,7 @@ import { colourAt, pictureHue } from './colour.ts';
 import { connectEos, EosNotLive, EosRejected, EosSilent, type Eos, type EosAddress, type EosColour, type EosCue, type EosLimits, type EosTime } from './eos.ts';
 import { readLightsConfig, type LightsConfig } from './lights-config.ts';
 import { decodePng } from './png.ts';
-import { proPresenter, PROPRESENTER_ASKS_AGAIN, PROPRESENTER_PORT, ProPresenterRefused, ProPresenterSilent, type ProPresenter, type ProPresenterAddress } from './propresenter.ts';
+import { proPresenter, PROPRESENTER_ASKS_AGAIN, PROPRESENTER_PORT, PROPRESENTER_READ_RETRIES, ProPresenterRefused, ProPresenterSilent, type ProPresenter, type ProPresenterAddress } from './propresenter.ts';
 import { findSongCues, listed, type SongCue } from './song-cues.ts';
 import { makeWeeklyShow, newestWeeklyShow, noTemplateLine, weeklyShowLines } from './weekly-show.ts';
 
@@ -54,7 +54,8 @@ export type LightsRun = { lines: string[]; problem: string } | { lines: string[]
 // What the mode is run with: the date of the set, the output root the set was built under, the show folder, the
 // connections config file, the Production one unless --dev or --connections-config names another, whose "eos" section
 // names Eos and whose "propresenter" section names ProPresenter, how long to wait for Eos, how long a request to
-// ProPresenter waits for its answer, how long the mode waits before it asks ProPresenter for a picture again, and, with
+// ProPresenter waits for its answer, how long the mode waits before it asks ProPresenter for a presentation or a
+// picture again, and, with
 // --playlist, the name of the playlist to take the songs' colours from. The Mac the producer picked for the lights is
 // read from `lightsPicks`, by default the server's own store, lights-picks.json in the settings folder.
 export type LightsOptions = {
@@ -459,11 +460,30 @@ async function songColours(
       lines: (playlist === undefined ? all : meant).map(({ name }) => `--playlist "${name}"`),
     };
   }
-  // Every presentation the playlist links is read. One whose read is no 200 matches no song.
+  // Every presentation the playlist links is read, in parallel so several failing ones add at most one retry window
+  // rather than one per presentation. A read that answers with a server error (5xx) is asked again up to
+  // PROPRESENTER_READ_RETRIES more times, `againMs` apart, as the server does in src/server/propresenter.ts; a 4xx is
+  // not asked again, and a read that never answers still stops the run. One whose final read is no 200 matches no song.
+  const linked = await slides.linked(playlist.uuid);
+  const stop = new AbortController();
+  const readPresentation = async (uuid: string) => {
+    let read = await slides.presentation(uuid);
+    for (let retry = 0; retry < PROPRESENTER_READ_RETRIES && read.status >= 500 && read.status < 600; retry += 1) {
+      await wait(againMs, undefined, { signal: stop.signal });
+      read = await slides.presentation(uuid);
+    }
+    return read;
+  };
+  let reads: Awaited<ReturnType<ProPresenter['presentation']>>[];
+  try {
+    reads = await Promise.all(linked.map(({ uuid }) => readPresentation(uuid)));
+  } finally {
+    stop.abort();
+  }
   const presentations: { uuid: string; name: string; item: string; backgroundFile: string }[] = [];
   const unread: string[] = [];
-  for (const { item, uuid } of await slides.linked(playlist.uuid)) {
-    const { status, name, backgroundFile = '' } = await slides.presentation(uuid);
+  for (const [at, { item, uuid }] of linked.entries()) {
+    const { status, name, backgroundFile = '' } = reads[at]!;
     if (status === 200 && name !== undefined) presentations.push({ uuid, name, item, backgroundFile });
     else unread.push(`"${item}" (${status})`);
   }

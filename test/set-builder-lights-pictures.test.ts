@@ -393,20 +393,88 @@ describe('pnpm build-set --lights, a song with no presentation in the playlist',
     expect(eos.saves()).toBe(1);
   });
 
-  // A cold read of a presentation has answered 500 (test/fixtures/propresenter/README.md), and a presentation that is
-  // not read matches no song.
-  it('names each linked presentation ProPresenter did not give, with its status, in the reason of a song with no presentation, and gives the other songs their colours', async () => {
-    const usual = await ordinary();
+  const GRACE = '3CE373C7-68E1-49F7-AADF-670D1712E759';
+  const YES_AND_AMEN = '939B9443-1F81-4A44-9BB3-ED5CB53A895F';
+  const I_SPEAK_JESUS = '145FCEE7-0A1A-4CC8-B300-F901B56E278B';
 
-    const { result, songs, levels, before } = await threePictures(({ pro }) => pro.answerReads('3CE373C7-68E1-49F7-AADF-670D1712E759', 500));
+  // A cold read of a presentation has answered 500 (test/fixtures/propresenter/README.md), and the server asks again
+  // up to twice, a second apart (src/server/propresenter.ts).
+  it.each([
+    { name: 'once with 500', statuses: [500] },
+    { name: 'twice with 500 then 503', statuses: [500, 503] },
+  ])('asks again and gives the song its colour on the first run when a presentation read answers $name before 200', async ({ statuses }) => {
+    const usual = await ordinary();
+    const { workspace, eos, pro, config } = await withShowOpen(THREE_PICTURES, CHURCH_SHOW);
+    eos.setLevels(TEMPLATE_LEVELS);
+    pro.answerReads(GRACE, ...statuses);
+
+    const result = await run(['--lights', '--date', THREE_PICTURES, ...lightsPaths(workspace, config)]);
+
+    expect(result.stderr).toBe('');
+    expect(result.code).toBe(0);
+    expect(songLines(result.stdout)).toEqual(usual.songs);
+    expect(eos.levels()).toEqual(usual.levels);
+    expect(pro.requests.filter(({ path }) => path === `/v1/presentation/${GRACE}`)).toHaveLength(statuses.length + 1);
+  });
+
+  it('names each linked presentation ProPresenter still did not give after two retries, with its status, in the reason of a song with no presentation, and gives the other songs their colours', async () => {
+    const usual = await ordinary();
+    const { workspace, eos, pro, config } = await withShowOpen(THREE_PICTURES, CHURCH_SHOW);
+    eos.setLevels(TEMPLATE_LEVELS);
+    const before = eos.levels();
+    pro.answerReads(GRACE, 500, 500, 500);
+
+    const result = await run(['--lights', '--date', THREE_PICTURES, ...lightsPaths(workspace, config)]);
 
     expect(result.stderr).toBe('');
     expect(result.code).toBe(0);
     expect(result.stdout.split('\n')[0]).toBe(
       '1. This Is Amazing Grace  cue 1/1  template colour  no presentation or playlist item of its name in the playlist "November 15, 2026", and ProPresenter did not give the presentation of "This Is Amazing Grace - [ Full ]" (500)',
     );
-    expect(songs).toEqual(usual.songs.slice(1));
-    expect(levels).toEqual({ ...usual.levels, '1': before['1'] });
+    expect(songLines(result.stdout)).toEqual(usual.songs.slice(1));
+    expect(eos.levels()).toEqual({ ...usual.levels, '1': before['1'] });
+    expect(pro.requests.filter(({ path }) => path === `/v1/presentation/${GRACE}`)).toHaveLength(3);
+  });
+
+  it('does not ask again when a presentation read answers 404', async () => {
+    const usual = await ordinary();
+    const { workspace, eos, pro, config } = await withShowOpen(THREE_PICTURES, CHURCH_SHOW);
+    eos.setLevels(TEMPLATE_LEVELS);
+    const before = eos.levels();
+    pro.answerReads(GRACE, 404);
+
+    const result = await run(['--lights', '--date', THREE_PICTURES, ...lightsPaths(workspace, config)]);
+
+    expect(result.stderr).toBe('');
+    expect(result.code).toBe(0);
+    expect(result.stdout.split('\n')[0]).toBe(
+      '1. This Is Amazing Grace  cue 1/1  template colour  no presentation or playlist item of its name in the playlist "November 15, 2026", and ProPresenter did not give the presentation of "This Is Amazing Grace - [ Full ]" (404)',
+    );
+    expect(songLines(result.stdout)).toEqual(usual.songs.slice(1));
+    expect(eos.levels()).toEqual({ ...usual.levels, '1': before['1'] });
+    expect(pro.requests.filter(({ path }) => path === `/v1/presentation/${GRACE}`)).toHaveLength(1);
+  });
+
+  it('waits a second between presentation retries and reads linked presentations in parallel so several failing ones retry together', async () => {
+    const { workspace, eos, pro, config } = await withShowOpen(THREE_PICTURES, CHURCH_SHOW);
+    eos.setLevels(TEMPLATE_LEVELS);
+    for (const uuid of [GRACE, YES_AND_AMEN, I_SPEAK_JESUS]) pro.answerReads(uuid, 500, 500);
+
+    const result = await run(['--lights', '--date', THREE_PICTURES, ...lightsPaths(workspace, config)], { PROPRESENTER_AGAIN_MS: '' });
+
+    expect(result.stderr).toBe('');
+    expect(result.code).toBe(0);
+    expect(songLines(result.stdout)).toHaveLength(3);
+    const arrivalsOf = (uuid: string) => pro.arrivals.filter((_, at) => pro.requests[at]!.path === `/v1/presentation/${uuid}`);
+    const grace = arrivalsOf(GRACE);
+    const amen = arrivalsOf(YES_AND_AMEN);
+    const jesus = arrivalsOf(I_SPEAK_JESUS);
+    for (const asked of [grace, amen, jesus]) {
+      expect(asked).toHaveLength(3);
+      for (const gap of asked.slice(1).map((time, at) => time - asked[at]!)) expect(gap, `gap ${Math.round(gap)} ms`).toBeGreaterThanOrEqual(990);
+    }
+    // Every presentation's first read started before the first retry wait ended, proving they ran in parallel.
+    expect(Math.max(grace[0]!, amen[0]!, jesus[0]!)).toBeLessThan(Math.min(grace[1]!, amen[1]!, jesus[1]!));
   });
 });
 
