@@ -49,7 +49,7 @@ export function TimelineView({
   onLeaderView(view: LeaderView): void;
   send(command: Command): void;
 }) {
-  const { live, playing, position, now, jump, countIn, starting, loop, fade, songMeters, safeMode, metronome, renaming } = snapshot;
+  const { live, playing, position, now, jump, countIn, countInNext, starting, loop, fade, songMeters, safeMode, metronome, renaming } = snapshot;
   const liveReady = connected && live === 'connected';
   // While Live is stopped the strip seeks: a drag, a tap on a bar and a song tab each park Live's
   // playhead on a bar (setlist-controller#60). While it plays they peek and jump, as before.
@@ -384,7 +384,7 @@ export function TimelineView({
   // A counted planned loop says the passes still to come after the one playing, as the now-playing panel does.
   const passes = loop?.left === undefined ? '' : `, ${morePasses(loop.left)}`;
 
-  const { looping, canPrevious, canNext, canLoop } = sectionControlState(set, now, jump, countIn, loop, { position, playing, safeMode });
+  const { looping, canPrevious, canNext, canLoop } = sectionControlState(set, now, jump, countIn, countInNext, loop, { position, playing, safeMode });
 
   return (
     <div className="timeline-view">

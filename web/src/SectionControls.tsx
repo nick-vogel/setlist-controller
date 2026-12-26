@@ -17,6 +17,7 @@ export function SectionControls({
   now,
   jump,
   countIn,
+  countInNext,
   loop,
   available,
   send,
@@ -25,11 +26,12 @@ export function SectionControls({
   now: Snapshot['now'];
   jump: Snapshot['jump'];
   countIn: Snapshot['countIn'];
+  countInNext: Snapshot['countInNext'];
   loop: Snapshot['loop'];
   available: boolean;
   send(command: Command): void;
 }) {
-  const { looping, canPrevious, canNext, canLoop } = sectionControlState(set, now, jump, countIn, loop);
+  const { looping, canPrevious, canNext, canLoop } = sectionControlState(set, now, jump, countIn, countInNext, loop);
   const button = (kind: 'previous' | 'loop' | 'next', label: string, enabled: boolean, pressed?: boolean) => (
     <button
       type="button"

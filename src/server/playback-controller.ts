@@ -490,6 +490,7 @@ export function startPlaybackController(
     now: now(shown()),
     jump: waitingJump,
     countIn: countIn !== null,
+    ...countInNext(),
     starting: startSent(),
     ...(renameWaiting && { renaming: true as const }),
     endToggles,
@@ -519,6 +520,15 @@ export function startPlaybackController(
       return target !== null && target.song !== song;
     }
     return false;
+  };
+
+  // The section the song plays after a held count-in's target, by the planned jumps still to make, as the
+  // snapshot carries it. Nothing while no count-in is held.
+  const countInNext = (): Pick<PlaybackState, 'countInNext'> => {
+    const target = countIn && waitingJump;
+    const song = target && set?.songs.find((candidate) => candidate.number === target.song);
+    if (!target || target.section === 'end' || !song) return {};
+    return { countInNext: plannedNext(song.sections, target.section, spentIn(song.number)) };
   };
 
   // Whether a count-in holds its target, which Previous and Next move inside its song.
@@ -1096,7 +1106,7 @@ export function startPlaybackController(
     const held = waitingJump;
     const song = held && set?.songs.find((candidate) => candidate.number === held.song);
     if (!held || held.section === 'end' || !song) return false;
-    const section = countInStep(song, held.section, direction);
+    const section = countInStep(song, held.section, direction, countInNext().countInNext ?? 'end');
     if (section === null) return false;
     retarget({ song: held.song, section });
     return true;

@@ -91,7 +91,7 @@ describe('the stage status', () => {
   });
 
   it("names a count-in's target, and the section after the target as Next", () => {
-    const found = status({ now: ON_COUNT_OFF, jump: { song: 1, section: 2 }, countIn: true });
+    const found = status({ now: ON_COUNT_OFF, jump: { song: 1, section: 2 }, countIn: true, countInNext: 3 });
     expect(found).toEqual({
       kind: 'active',
       song: 'Build My Life',

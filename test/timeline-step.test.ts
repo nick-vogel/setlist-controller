@@ -570,14 +570,14 @@ describe("Timeline view's Previous and Next", () => {
 
   it("keep a held count-in's edges inside its song, and cross once it has landed", () => {
     const held = { playing: true, position: 74, now: playhead(2, 0, 1), countIn: true };
-    expect(steps({ ...held, jump: { song: 2, section: 2 } }, 'timeline')).toEqual({ previous: true, next: false });
-    expect(steps({ ...held, jump: { song: 2, section: 1 } }, 'timeline')).toEqual({ previous: false, next: true });
-    expect(steps({ ...held, jump: { song: 2, section: 1 } }, 'setlist')).toEqual({ previous: false, next: true });
+    expect(steps({ ...held, jump: { song: 2, section: 2 }, countInNext: 'end' }, 'timeline')).toEqual({ previous: true, next: false });
+    expect(steps({ ...held, jump: { song: 2, section: 1 }, countInNext: 2 }, 'timeline')).toEqual({ previous: false, next: true });
+    expect(steps({ ...held, jump: { song: 2, section: 1 }, countInNext: 2 }, 'setlist')).toEqual({ previous: false, next: true });
 
     // Song 1 with its Ending skipped: nothing after the Verse but the Pad, which no count-in lands on.
     const first = UI_SET.songs[0]!;
     const set = { ...UI_SET, songs: [{ ...first, sections: first.sections.map((section, index) => (index === 3 ? { ...section, skip: true as const } : section)) }, ...UI_SET.songs.slice(1)] };
-    expect(steps({ ...held, set, now: playhead(1, 1, 2), jump: { song: 1, section: 2 } }, 'timeline')).toEqual({ previous: true, next: false });
+    expect(steps({ ...held, set, now: playhead(1, 1, 2), jump: { song: 1, section: 2 }, countInNext: 4 }, 'timeline')).toEqual({ previous: true, next: false });
 
     const landed = { playing: true, safeMode: false, position: 98, now: playhead(2, 2, 'end') };
     expect(steps(landed, 'timeline')).toEqual({ previous: true, next: true });

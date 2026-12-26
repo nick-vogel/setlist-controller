@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { CuePoint, Track } from '../src/fake-live/fake-live.ts';
 import { PROBE_INTERVAL_MS } from '../src/server/live-bridge.ts';
 import type { ProducerSnapshot, Snapshot } from '../src/shared/snapshot.ts';
+import { stageStatus } from '../web/src/stage-status.ts';
 import { fakeTarget, type FakeTarget } from './fake-target.ts';
 import { loaded, startRig, type Client, type Rig } from './harness.ts';
 
@@ -257,6 +258,51 @@ describe('a planned jump back', () => {
     expect(tag.now?.section).toBe(TAG);
     expect(jumps()).toEqual([CHORUS_CUE]);
     expect(fires()).toEqual([[CUES, CHORUS_SLOT]]);
+  });
+
+  describe('once made, in a count-in to its section after a Stop', () => {
+    const nextLine = (snapshot: Snapshot) => {
+      const status = stageStatus(snapshot, true);
+      return status.kind === 'active' ? status.next : undefined;
+    };
+
+    // The Bridge's jump back made once, a Stop on its second pass, and a count-in to it, playing.
+    async function countingIn() {
+      const leader = await playingFrom(31);
+      await advance(leader, 2, 33);
+      await advance(leader, 4, 37);
+      await vi.waitFor(() => expect(jumps()).toEqual([CHORUS_CUE]));
+      await advance(leader, 3.5, 24.5);
+      const again = await advance(leader, 8, 32.5);
+      expect(again.now).toMatchObject({ section: BRIDGE, next: TAG });
+
+      const stopped = next(leader, (snapshot) => !snapshot.playing);
+      leader.send({ kind: 'stop' });
+      await stopped;
+      // The count to the Bridge plays the Chorus's last bar, from beat 28.
+      const counting = next(leader, (snapshot) => at(28)(snapshot) && snapshot.playing && snapshot.countIn);
+      leader.send({ kind: 'count-in', song: 1, section: BRIDGE });
+      const held = await counting;
+      expect(held.jump).toEqual({ song: 1, section: BRIDGE });
+      return { leader, held };
+    }
+
+    it('the Next line names what plays after the count lands', async () => {
+      const { leader, held } = await countingIn();
+      const landed = await advance(leader, 4.5, 32.5);
+      expect(landed).toMatchObject({ now: { section: BRIDGE }, countIn: false });
+
+      expect(nextLine(held)).toBe('Tag');
+      expect(nextLine(landed)).toBe('Tag');
+    });
+
+    it('Next goes where the Next line says', async () => {
+      const { leader } = await countingIn();
+      const moved = next(leader, (snapshot) => snapshot.jump?.section !== BRIDGE);
+      leader.send({ kind: 'next' });
+
+      expect(await moved).toMatchObject({ countIn: true, jump: { song: 1, section: TAG } });
+    });
   });
 
   it('is replaced by a tap before it goes, which plays as a tap does', async () => {

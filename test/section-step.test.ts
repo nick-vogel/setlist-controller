@@ -151,11 +151,11 @@ describe('Previous and Next over skipped sections', () => {
 });
 
 describe("a held count-in's step", () => {
-  it('Next passes over a planned jump to a skipped section, to the next section after it that is not', () => {
-    const jumping: Song = { ...SONG_1, sections: SONG_1.sections.map((section, index) => (index === 2 ? { ...section, jump: 1 } : section)) };
-    expect(countInStep(jumping, 2, 'next')).toBe(1);
-    const skipped: Song = { ...jumping, sections: jumping.sections.map((section, index) => (index === 1 ? { ...section, skip: true } : section)) };
-    expect(countInStep(skipped, 2, 'next')).toBe(3);
+  it('Next goes to the section that plays next, back or on, and nowhere from there to a Pad or the End', () => {
+    expect(countInStep(SONG_1, 2, 'next', 1)).toBe(1);
+    expect(countInStep(SONG_1, 2, 'next', 3)).toBe(3);
+    expect(countInStep(SONG_1, 3, 'next', 4)).toBeNull();
+    expect(countInStep(SONG_1, 3, 'next', 'end')).toBeNull();
   });
 });
 
