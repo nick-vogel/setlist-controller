@@ -3,7 +3,6 @@ import { barStartAt, nearestBarLine, type BarLine } from '../../src/shared/bar-g
 import type { Command } from '../../src/shared/command.ts';
 import { countInLandsOn } from '../../src/shared/count-in.ts';
 import { activeSong } from '../../src/shared/safe-mode.ts';
-import { plannedJump } from '../../src/shared/planned-order.ts';
 import { skipChange } from '../../src/shared/section-skip.ts';
 import { sectionAt, songTitle, type SetList, type Snapshot } from '../../src/shared/snapshot.ts';
 import { morePasses } from './chart-strip.ts';
@@ -14,6 +13,7 @@ import { FadeOutButton } from './FadeOutButton.tsx';
 import { LeaderViewSwitcher } from './LeaderViewSwitcher.tsx';
 import { LiveNotConnected } from './NowPlaying.tsx';
 import { SafeModeToggle } from './SafeModeToggle.tsx';
+import { jumpsMadeIn, plannedJumpName } from './section-names.ts';
 import { sectionControlState, sectionState } from './section-state.ts';
 import { buildTimeline, PEEK_IDLE_MS } from './timeline-model.ts';
 import { TimelineEditButton } from './TimelineEditButton.tsx';
@@ -528,8 +528,7 @@ export function TimelineView({
                   const enabled = liveReady && (!heldInSong || (song !== undefined && countInLandsOn(song, block.section)));
                   const isCountInTarget = countIn && waiting;
                   // Where the section's planned jump goes when it ends, as the setlist's "to <name>" mark.
-                  const jumpIndex = song && plannedJump(song.sections, block.section);
-                  const jumpTo = jumpIndex === undefined ? undefined : song?.sections[jumpIndex]?.name;
+                  const jumpTo = song && plannedJumpName(song.sections, block.section, jumpsMadeIn(snapshot.jumpsMade, song.number));
                   const title = song ? songTitle(song) : `Song ${block.song}`;
                   // In Edit mode, what a tap does to the section, by the rule the server keeps: null for a protected one.
                   const change = editing && song ? skipChange(song, block.section) : null;

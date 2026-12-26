@@ -68,6 +68,7 @@ import { ProducerMessages } from './ProducerMessages.tsx';
 import { RefreshButton } from './RefreshButton.tsx';
 import { SafeModeToggle } from './SafeModeToggle.tsx';
 import { SectionControls } from './SectionControls.tsx';
+import { jumpsMadeIn } from './section-names.ts';
 import { marksOf, sectionState } from './section-state.ts';
 import { connectToServer, type ServerConnection } from './server-connection.ts';
 import { Setup } from './Setup.tsx';
@@ -397,6 +398,7 @@ export function Page({
           now={now}
           jump={jump}
           jumpBars={snapshot.jumpBars}
+          jumpsMade={snapshot.jumpsMade}
           countIn={countIn}
           loop={loop}
           charts={charts}
@@ -454,7 +456,7 @@ export function Page({
         </section>
       )}
       {controlsLive && <SectionControls set={snapshot.set} now={now} jump={jump} countIn={countIn} countInNext={snapshot.countInNext} loop={loop} available={connected} send={send} />}
-      {controlsLive && <JumpTargets set={snapshot.set} now={now} jump={jump} countIn={countIn} loop={loop} available={connected} send={send} />}
+      {controlsLive && <JumpTargets set={snapshot.set} now={now} jump={jump} jumpsMade={snapshot.jumpsMade} countIn={countIn} loop={loop} available={connected} send={send} />}
       {controlsLive && (
         <section className="set-actions" aria-label="Set">
           <RefreshButton live={live} playing={playing} available={connected} send={send} />
@@ -487,7 +489,7 @@ export function Page({
               return (
                 <li key={section.time} className={classes || undefined}>
                   {section.name}
-                  {marksOf(song.sections, index).map((mark) => (
+                  {marksOf(song.sections, index, jumpsMadeIn(snapshot.jumpsMade, song.number)).map((mark) => (
                     <span key={mark} className="section-mark">
                       {mark}
                     </span>

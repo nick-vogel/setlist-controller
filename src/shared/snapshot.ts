@@ -139,6 +139,10 @@ export type PlaybackState = {
   // sections, or 'end' for its End. It leaves out a planned jump already made in this play of the song, which the
   // pages cannot tell, so they name it as Next and never work it out (setlist-controller#141).
   countInNext?: number | 'end';
+  // Present once a planned jump has been made in this play of a song, until the song starts again or another one plays:
+  // the section that carries each jump made, which playback then passes in file order. The pages cannot tell, since
+  // Live's playhead says nothing of the way it came (setlist-controller#140).
+  jumpsMade?: SectionAddress[];
   // Whether a start the server sent while Live was stopped (Play, Play from start or Count in) waits
   // for Live to report it. The leader's Play is off until it does, or until the start counts as lost.
   starting: boolean;

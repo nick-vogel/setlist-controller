@@ -1,4 +1,6 @@
-import { sectionAt, type SetList, type Snapshot, type Song } from '../../src/shared/snapshot.ts';
+import { itemsNamed, occurrenceAt } from '../../src/shared/occurrence.ts';
+import { plannedJump } from '../../src/shared/planned-order.ts';
+import { sectionAt, type Section, type SetList, type Snapshot, type Song } from '../../src/shared/snapshot.ts';
 
 // The names the now-playing panel and the stage status line both show for where the set is going:
 // the jump that waits, and the next section. One place, so the two never name different sections.
@@ -24,6 +26,21 @@ export function nextSectionName(
   const target = countInNext !== undefined && jump ? set.songs.find((candidate) => candidate.number === jump.song) : undefined;
   if (target) return nameOf(target, countInNext!);
   return nameOf(song, now.next);
+}
+
+// The indexes of the song's sections whose planned jump has been made in this play of it (the snapshot's jumpsMade).
+export function jumpsMadeIn(jumpsMade: Snapshot['jumpsMade'], song: number): ReadonlySet<number> {
+  return new Set((jumpsMade ?? []).flatMap((address) => (address.song === song ? [address.section] : [])));
+}
+
+// Where the planned jump of the song's section at `index` goes, as every page marks it: the target's name, with `@n`
+// for the nth section of that name in a song that has more than one, as the locators and the setup screen's warning
+// write it. Undefined for a section with no planned jump, and for one whose jump is made, which plays on in file order.
+export function plannedJumpName(sections: readonly Section[], index: number, made: ReadonlySet<number>): string | undefined {
+  const jump = made.has(index) ? undefined : plannedJump(sections, index);
+  const name = jump === undefined ? undefined : sections[jump]?.name;
+  if (jump === undefined || name === undefined) return undefined;
+  return itemsNamed(sections, name).length > 1 ? `${name}@${occurrenceAt(sections, jump, name)}` : name;
 }
 
 const nameOf = (song: Song, next: number | 'end'): string | null => {

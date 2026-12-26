@@ -26,6 +26,7 @@ export function ChartView({
   now,
   jump,
   jumpBars,
+  jumpsMade,
   countIn = false,
   loop,
   charts = null,
@@ -39,6 +40,7 @@ export function ChartView({
   now: Snapshot['now'];
   jump: Snapshot['jump'];
   jumpBars?: Snapshot['jumpBars'];
+  jumpsMade?: Snapshot['jumpsMade'];
   countIn?: Snapshot['countIn'];
   loop: Snapshot['loop'];
   charts?: SetCharts | null;
@@ -79,7 +81,7 @@ export function ChartView({
   if (!song) return null;
 
   const body = (each: SetList['songs'][number]) => (
-    <SongChart set={set} song={each} now={now} jump={jump} loop={loop} charts={charts} display={display} chordNames={chordNames} capoOf={capoOf} onCapo={onCapo} current={current} />
+    <SongChart set={set} song={each} now={now} jump={jump} jumpsMade={jumpsMade} loop={loop} charts={charts} display={display} chordNames={chordNames} capoOf={capoOf} onCapo={onCapo} current={current} />
   );
 
   // The strip is outside the songs' sections, so it holds to the top of the whole chart page, and the
@@ -112,6 +114,7 @@ function SongChart({
   song,
   now,
   jump,
+  jumpsMade,
   loop,
   charts,
   display,
@@ -124,6 +127,7 @@ function SongChart({
   song: SetList['songs'][number];
   now: Snapshot['now'];
   jump: Snapshot['jump'];
+  jumpsMade: Snapshot['jumpsMade'];
   loop: Snapshot['loop'];
   charts: SetCharts | null;
   display: Display;
@@ -152,7 +156,7 @@ function SongChart({
         </div>
       )}
       <ol className="chart-blocks">
-        {chartBlocks(set, song.number, chart, meterOf(title), next && meterOf(next.title)).map((block) => {
+        {chartBlocks(set, song.number, chart, meterOf(title), next && meterOf(next.title), jumpsMade).map((block) => {
           const { section } = block;
           // End is a point past the song's last section, so it is never marked.
           const classes = section === 'end' ? '' : sectionState({ song: block.song, section }, now, jump, loop, block).classes;

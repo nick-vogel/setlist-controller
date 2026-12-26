@@ -504,6 +504,7 @@ export function startPlaybackController(
     ...jumpBars(),
     countIn: countIn !== null,
     ...countInNext(),
+    ...jumpsMade(),
     starting: startSent(),
     ...(renameWaiting && { renaming: true as const }),
     endToggles,
@@ -561,6 +562,12 @@ export function startPlaybackController(
     if (line === null) return {};
     const after = cueWait ? (cueWait.fired ? 1 : 2) : 0;
     return { jumpBars: Math.max(1, Math.ceil((line - position) / barLength() - EPSILON) + after) };
+  };
+
+  // The planned jumps made in this play of the song, as the snapshot carries them. Nothing while none is.
+  const jumpsMade = (): Pick<PlaybackState, 'jumpsMade'> => {
+    const song = spentSong;
+    return song === null || spent.size === 0 ? {} : { jumpsMade: [...spent].map((section) => ({ song, section })) };
   };
 
   // Whether a count-in holds its target, which Previous and Next move inside its song.
