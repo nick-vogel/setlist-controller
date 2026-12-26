@@ -340,6 +340,45 @@ describe('a change while a cue waits', () => {
     expect(landed.now?.section).toBe(TAG);
   });
 
+  // A quarter beat, 125 ms, before the bar line at 20, the new tap is within the 250 ms late window.
+  it('does not play the old target call on the bar line after a late tap to a new target', async () => {
+    const leader = await playingFrom(17);
+    leader.send(tap(BRIDGE));
+    await vi.waitFor(() => expect(fires()).toEqual([[CUES, BRIDGE_SLOT]]));
+    await advance(leader, 2.75, 19.75);
+
+    leader.send(tap(TAG));
+    await leader.snapshot((snapshot) => snapshot.jump?.section === TAG);
+    await settled();
+
+    await advance(leader, 0.5, 20.25);
+    expect(rig?.live.playingClip(CUES)).not.toBe(BRIDGE_SLOT);
+  });
+
+  // The call fired already is the right one, so a second tap on the same section changes nothing, however late.
+  it.each([
+    ['a tap on it', 17, tap(BRIDGE), 48.25, BRIDGE_SLOT],
+    ["its section's loop pass", 39, null, 32.25, CHORUS_SLOT],
+  ])('plays a call that waits once for a late tap on the section it calls, fired for %s', async (_name, from, first, lands, slot) => {
+    const leader = await playingFrom(from, TRACKS, first ? undefined : { on: true, start: 32, length: 16 });
+    if (first) leader.send(first);
+    else await advance(leader, 1.25, 40.25);
+    await vi.waitFor(() => expect(fires()).toEqual([[CUES, slot]]));
+    const barLine = first ? 20 : 44;
+    await advance(leader, first ? 2.75 : 3.5, barLine - 0.25);
+
+    leader.send(tap(first ? BRIDGE : CHORUS));
+    await leader.snapshot((snapshot) => at(barLine - 0.25)(snapshot) && snapshot.jump !== null);
+    await settled();
+    await advance(leader, 0.5, barLine + 0.25);
+    expect(rig?.live.playingClip(CUES)).toBe(slot);
+    await vi.waitFor(() => expect(jumps()).toHaveLength(1));
+    const landed = await advance(leader, 4, lands);
+    expect(landed.jump).toBeNull();
+    expect(fires()).toHaveLength(1);
+    expect(callStops()).toEqual([]);
+  });
+
   // The call already queued in Live plays on the bar line whatever the jump does, so a new target
   // takes its own call in its place, even the next section in the file, which lands a bar later.
   it('gives a new tap to the next section in the file its own call in place of the queued one', async () => {

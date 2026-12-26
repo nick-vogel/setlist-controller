@@ -1262,8 +1262,12 @@ export function startPlaybackController(
     waitingLeaves = leavesFileOrder(address);
     waitingSpend = spendOnLanding;
     waitingJump = { song: address.song, section: address.section };
+    // A late tap keeps a waiting call for its own section, which calls it already. A waiting call for any
+    // other section is taken back (syncCall), so it never plays a bar before the tap's own
+    // (setlist-controller#118).
     const late = at - position <= lateWindow();
-    cueWait = { target: address, section, slot, track: cuesTrack, at, wraps: wrapsAt(at), fired: !late };
+    const fired = !late || sameSection(waitingCall?.target, address);
+    cueWait = { target: address, section, slot, track: cuesTrack, at, wraps: wrapsAt(at), fired };
     if (!late) fireCall(cuesTrack, slot, address, { kind: 'jump' });
     return true;
   };
