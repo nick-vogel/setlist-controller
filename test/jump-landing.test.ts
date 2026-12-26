@@ -108,6 +108,21 @@ describe('the chart strip while a jump waits for its bar line', () => {
     expect(at(15.9)).toEqual(next('Bridge', 1));
   });
 
+  it('says what plays next once a late jump to the next section is made, or playback got there first', () => {
+    const { controller, strip, at } = playingFrom(23.7);
+    controller.command({ kind: 'next' });
+    expect(strip()).toEqual(next('Chorus', 1));
+    // The Chorus plays, and Live may still jump back to its start, which the controller cannot tell yet.
+    expect(at(24.2)).toEqual(next('Bridge', 4));
+    expect(at(27.9)).toEqual(next('Bridge', 4));
+    expect(at(28.1)).toEqual(next('Bridge', 3));
+    // A late restart of the section playing has not landed until the playhead goes back.
+    const restart = playingFrom(27.7);
+    restart.tap(2);
+    expect(restart.at(28.2)).toEqual(next('Chorus', 1));
+    expect(restart.at(24.1)).toEqual(next('Bridge', 4));
+  });
+
   it('counts on through a loop that wraps before the jump lands', () => {
     const { controller, strip, tap, at } = playingFrom(33, { calls: true });
     controller.fromLive({ kind: 'loop-start', beats: 24 });
@@ -207,7 +222,7 @@ describe('the chart strip during a count-in', () => {
     { name: '1 - Bridge', time: 48 },
     { name: '1 - End', time: 64 },
   ];
-  const [TURN, SHORT_CHORUS, SHORT_BRIDGE] = [3, 4, 5];
+  const [VERSE_NOW, TURN, SHORT_CHORUS, SHORT_BRIDGE] = [2, 3, 4, 5];
 
   it('counts the bars left of the count, across the sections it plays through', () => {
     const { pressed, landed, started, first, at } = countingIn(SHORT_CHORUS, { landing: 8, count: 16 });
@@ -229,10 +244,21 @@ describe('the chart strip during a count-in', () => {
     expect(at(28)).toEqual(next('Bridge', 1));
     // Live makes the jump where the count ends.
     expect(at(48)).toEqual({ kind: 'next', song: null, section: 'End', bars: 4 });
-    const back = countingIn(SHORT_CHORUS, { landing: 8, count: 16 });
-    back.tap(TURN);
-    expect(back.strip()).toEqual(next('Turn', 4));
-    expect(back.at(24)).toEqual(next('Turn', 2));
+  });
+
+  it('counts to a moved target that starts inside the count, where playback lands on it', () => {
+    const { tap, strip, at } = countingIn(SHORT_CHORUS, { landing: 8, count: 16 });
+    tap(TURN);
+    expect(strip()).toEqual(next('Turn', 3));
+    expect(at(24)).toEqual(next('Turn', 1));
+    // The Turn plays, and the count-in is over.
+    expect(at(28)).toEqual(next('Chorus', 1));
+    // A target the count has passed, or plays now, waits for the count's end.
+    const passed = countingIn(SHORT_CHORUS, { landing: 8, count: 16 });
+    passed.at(21);
+    passed.tap(VERSE_NOW);
+    expect(passed.strip()).toEqual(next('Verse', 3));
+    expect(passed.at(28)).toEqual(next('Verse', 1));
   });
 
   it('counts only the bars there are before a target near the top of the song', () => {
