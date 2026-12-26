@@ -39,10 +39,11 @@ const FIXTURE = resolve(import.meta.dirname, '../test/fixtures/set-manifest/set-
 
 // A rig whose server reads the fixture with a chart in D given to Short Song, from a folder of the
 // test's own, so the second song has chords of its own and could show a label.
-async function rigWithTwoCharts(): Promise<E2eRig> {
+async function rigWithTwoCharts(verseText?: string): Promise<E2eRig> {
   const manifest = JSON.parse(await readFile(FIXTURE, 'utf8')) as SetManifest;
   const [made, short] = manifest.songs;
   expect([made?.title, made?.chartKey, made?.stemsKey, short?.title]).toEqual(['Made Up Song', 'G', 'G', 'Short Song']);
+  if (verseText) made!.chartText = 'VERSE\n' + verseText;
   manifest.songs[1] = { title: 'Short Song', stemsKey: 'D', chartKey: 'D', chartText: 'INTRO\n[D]Short song [G]words' };
   await mkdir(resolve(import.meta.dirname, '../dist'), { recursive: true });
   folder = await mkdtemp(resolve(import.meta.dirname, '../dist/chart-numbers-e2e-'));
@@ -58,6 +59,28 @@ const verse = (page: Page) => page.locator('.chart-block').nth(VERSE).locator('.
 const shortSong = (page: Page) => song(page, 'Short Song').locator('.chart-line');
 const NUMBERS = ['1Morning comes on 4made up wings', '6mEvery line a 5/7borrowed thing'];
 const CAPO_3 = ['EMorning comes on Amade up wings', 'C#mEvery line a B/D#borrowed thing'];
+
+test('number and suffix read separately and sit over the same syllable at every size', async ({ page }) => {
+  const rig = await rigWithTwoCharts('[D7]One [G9]two [D13]three [G/B]four [Cmaj7]five [Em]six');
+  await page.goto(rig.viewerUrl);
+  await page.getByLabel('Part').selectOption('Keys');
+  const chords = verse(page).locator('.chart-chord');
+  await expect(chords).toHaveText(['D7', 'G9', 'D13', 'G/B', 'Cmaj7', 'Em']);
+  await page.getByLabel('Chord names').selectOption('numbers');
+  await expect(chords).toHaveText(['5 7', '1 9', '5 13', '1/3', '4maj7', '6m']);
+  expect(await chords.first().ariaSnapshot()).toMatch(/5\s7/);
+  for (const size of ['Small', 'Medium', 'Large', 'Larger', 'Largest']) {
+    await page.getByLabel('Font size').selectOption({ label: size });
+    const aligned = await verse(page).locator('.chart-chunk').evaluateAll((chunks) =>
+      chunks.every((chunk) => {
+        const chord = chunk.querySelector('.chart-chord')!.getBoundingClientRect();
+        const words = chunk.querySelector('.chart-lyric')!.getBoundingClientRect();
+        return chord.x === words.x && chord.bottom <= words.top + 1;
+      }),
+    );
+    expect(aligned, size).toBe(true);
+  }
+});
 
 test('the device switches to Nashville numbers, sets a capo on one song, and keeps both across a reload', async ({ page }) => {
   const rig = await rigWithTwoCharts();
