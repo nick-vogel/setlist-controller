@@ -223,6 +223,10 @@ export function startPlaybackController(
   // goes, since a stopped playhead before Live reports the count says nothing of where the count plays.
   // Read only while a jump waits.
   let waitingLeaves = false;
+  // Whether the waiting jump that has gone to Live is a planned one, came with a spoken call, or took the
+  // place of such a one, so the band has heard a call for the bar line, or expects one there (cueJump).
+  // Read only while such a jump waits.
+  let waitingCalled = false;
   let waitingSpend: SectionAddress | null = null;
   // The last bar line Live may make the jump on: the bar line after barLine for a late tap, which may
   // reach Live after barLine, and barLine itself for any other tap, or for a target over by then.
@@ -1099,6 +1103,7 @@ export function startPlaybackController(
     // A new jump replaces the waiting one, as it does in Live, and its timer with it.
     cancelLostTimer();
     heldEnd = null;
+    waitingCalled = (waitingJump !== null && oldBarLine !== null && waitingCalled) || sameSection(waitingCall?.target, address);
     waitingJump = address;
     waitingLeaves = leaves;
     waitingSpend = spendOnLanding;
@@ -1366,15 +1371,22 @@ export function startPlaybackController(
   // A tap, Next or Previous to that section while Live plays: when its spoken cue plays, the cue fires
   // and the jump waits for it (cueWait), and the function says so. The cue plays for a section that is
   // not the next one in the song file, which the MultiTracks guide calls wrong, and which has a cue
-  // (cueSlotOf), with no count-in held and no jump already gone to Live, which a new call could only
-  // follow. While a call that has fired waits, the band expects a call on the bar line, so
+  // (cueSlotOf), with no count-in held and no jump already gone to Live. In place of such a jump the new
+  // one goes at once, and when that one was planned or had a call, which has started and stays, the
+  // section's own call plays over its first bar (setlist-controller#142). While a call that has fired waits, the band expects a call on the bar line, so
   // the next section in the file takes its own call in its place too, as it does once the planned call
   // fired for the section playing (planCalled, the plannedCued the command cleared). A tap within
   // LATE_TAP_MS of the bar line fires its cue on the first report past it instead, so the call plays
   // whole in the bar after. Any other jump keeps today's timing, and the two branches below that fire
   // a call in place of the queued one still return false, so the caller sends their jump at once.
   const cueJump = (address: SectionAddress, section: Section, planCalled: SectionAddress | null = null, spendOnLanding: SectionAddress | null = null) => {
-    if (!playing || position === null || countIn || (waitingJump !== null && barLine !== null)) return false;
+    if (!playing || position === null || countIn) return false;
+    if (waitingJump !== null && barLine !== null) {
+      const over = cueSlotOf(address);
+      const called = sameSection(waitingJump, address) || sameSection(playingCall?.target, address);
+      if (waitingCalled && !called && over !== undefined && typeof cuesTrack === 'number') fireCall(cuesTrack, over, address, { kind: 'jump' });
+      return false;
+    }
     const playingNow = now(position);
     const fileNext = playingNow && playingNow.song === address.song && playingNow.section + 1 === address.section;
     if (fileNext && !cueWait?.fired && !sameSection(planCalled, playingNow)) return false;
@@ -1439,6 +1451,7 @@ export function startPlaybackController(
       return;
     }
     jumpTo(cueWait.target, cueWait.section, waitingJump, waitingLeaves, waitingSpend);
+    waitingCalled = true;
   };
 
   // A report of the playhead on a loop: while Live plays with the loop the controller sees on, braced
@@ -1689,6 +1702,7 @@ export function startPlaybackController(
         const target = { song: song.number, section: next };
         jumpTo(target, song.sections[next]!, waitingJump, leavesFileOrder(target), section.jump === next ? address : null);
       }
+      waitingCalled = true;
       return;
     }
     const callStart = Math.max(section.time, end - 2 * bar);

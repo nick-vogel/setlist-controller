@@ -205,26 +205,47 @@ describe('a skipped section', () => {
   });
 
   // The Chorus's call fires in the bar before Verse 1's last, which is what prompts a leader to call Verse 2 back, and
-  // the tap lands in the last bar, after the planned jump went: the tap replaces it, and the landing keeps it.
+  // the tap lands in the last bar, after the planned jump went: the tap replaces it, and the landing keeps it. The
+  // Chorus's call has started, so it stays, and Verse 2's own plays over its first bar (setlist-controller#142).
   it('plays whole when the leader taps it after the planned jump went, with no second jump on the landing', async () => {
     const leader = await playingFrom(7);
     await advance(leader, 3, 10);
+    await vi.waitFor(() => expect(fires()).toEqual([[CUES, CHORUS_SLOT]]));
     await advance(leader, 3, 13);
     await vi.waitFor(() => expect(jumps()).toEqual([CHORUS_CUE]));
 
     leader.send(tap(VERSE_2));
     await vi.waitFor(() => expect(jumps()).toEqual([CHORUS_CUE, VERSE_2_CUE]));
+    expect(rig?.live.playingClip(CUES)).toBe(CHORUS_SLOT);
     const landed = await advance(leader, 3.25, 16.25);
     expect(landed.now).toMatchObject({ section: VERSE_2, next: CHORUS });
     await settled();
     expect(jumps()).toEqual([CHORUS_CUE, VERSE_2_CUE]);
+    expect(rig?.live.playingClip(CUES)).toBe(VERSE_2_SLOT);
 
     const lastBar = await advance(leader, 4, 20.25);
     expect(lastBar.now?.section).toBe(VERSE_2);
     const chorus = await advance(leader, 4, 24.25);
     expect(chorus.now?.section).toBe(CHORUS);
     expect(jumps()).toEqual([CHORUS_CUE, VERSE_2_CUE]);
-    expect(fires()).toEqual([[CUES, CHORUS_SLOT]]);
+    expect(fires()).toEqual([[CUES, CHORUS_SLOT], [CUES, VERSE_2_SLOT]]);
+  });
+
+  it('is not called again, and the tapped section is not called, when the leader taps back to the planned next', async () => {
+    const leader = await playingFrom(7);
+    await advance(leader, 3, 10);
+    await vi.waitFor(() => expect(fires()).toEqual([[CUES, CHORUS_SLOT]]));
+    await advance(leader, 3, 13);
+    await vi.waitFor(() => expect(jumps()).toEqual([CHORUS_CUE]));
+
+    leader.send(tap(VERSE_2));
+    await vi.waitFor(() => expect(fires()).toEqual([[CUES, CHORUS_SLOT], [CUES, VERSE_2_SLOT]]));
+    leader.send(tap(CHORUS));
+    await vi.waitFor(() => expect(jumps()).toEqual([CHORUS_CUE, VERSE_2_CUE, CHORUS_CUE]));
+    const landed = await advance(leader, 3.25, 24.25);
+    expect(landed.now?.section).toBe(CHORUS);
+    expect(fires()).toHaveLength(2);
+    expect(rig?.live.playingClip(CUES)).toBeUndefined();
   });
 
   it('plays its call and holds the jump for it when the leader taps it from elsewhere, as for any section', async () => {
