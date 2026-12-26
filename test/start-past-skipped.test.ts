@@ -117,6 +117,30 @@ describe('a song with no Count Off', () => {
   });
 });
 
+describe('Play from start while Live plays the section the song starts on', () => {
+  it.each([
+    { what: 'a Count Off', names: ['Count Off', 'Verse'], position: 2, back: 'music back in 4000' },
+    { what: 'its Intro, with no Count Off', names: ['Intro', 'Verse'], position: 2, back: 'music back in 0' },
+    { what: 'the first section that is not skipped', names: ['Intro +SKIP', 'Verse'], position: 10, back: 'music back in 0' },
+  ])('brings the music back where it lands, but not after a Fade out pressed since, on $what', ({ names, position, back }) => {
+    const top = position - 2;
+    const landing = (...presses: Command[]) => {
+      const { sent, controller } = sentFor(songOf(...names), position, { kind: 'play' });
+      controller.fromLive({ kind: 'playing', playing: true });
+      sent.length = 0;
+      for (const press of presses) controller.command(press);
+      controller.fromLive({ kind: 'position', beats: position + 1.9 });
+      controller.fromLive({ kind: 'position', beats: top });
+      return sent.filter((message) => message.startsWith('music back'));
+    };
+
+    expect(landing({ kind: 'fade-out' }, playFromStart)).toEqual([back]);
+    expect(landing(playFromStart, { kind: 'fade-out' })).toEqual([]);
+    // The next Play from start is a new press.
+    expect(landing(playFromStart, { kind: 'fade-out' }, playFromStart)).toEqual([back]);
+  });
+});
+
 // Song 1 plays, and song 2 has no Count Off and starts on a skipped Intro.
 const TWO_SONGS: CuePoint[] = [
   { name: '1 - Intro', time: 0 },

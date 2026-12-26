@@ -397,6 +397,8 @@ export function startPlaybackController(
   const now = (at: number | null) => nowPlaying(set, at, signature, spentIn);
   // The song Play from start last jumped to, until the playhead enters it or another jump replaces it.
   let startedSong: number | null = null;
+  // Whether the leader pressed Fade out after that Play from start.
+  let fadedSinceStart = false;
   // The playhead at `at`, in that section, brings the music back: a song's Count Off says how long it
   // has left at Live's tempo, and the first locator of a song with no Count Off says 0, as does the
   // section Play from start begins it on (songTop). Any other section says nothing.
@@ -409,15 +411,15 @@ export function startPlaybackController(
   };
   // A report that moves the playhead into a song's Count Off, from another song or by Play from
   // start, brings the music back, and so does Play from start's jump back to the start of the section
-  // that plays, `landing`. Any other jump inside the song that plays leaves it as it is, and so does a
-  // report on the brace end of a loop that is going round (onBraceEnd), which never leaves the looped
+  // that plays, `landing`, unless a Fade out came after the press. Any other jump inside the song that
+  // plays leaves it as it is, and so does a report on the brace end of a loop that is going round (onBraceEnd), which never leaves the looped
   // section: the report after it is judged against the section from before it, kept in wrapFrom. A
   // held count-in sent its own word for the whole count, so a count that starts inside a Count Off,
   // reached from another song, sends no second, shorter one that would restart the fade in.
   const enteredCountOff = (before: NowPlaying | null, after: NowPlaying | null, at: number, landing: boolean) => {
     if (!after || countIn) return;
     const fromStart = startedSong === after.song;
-    if (sameSection(before, after) && !(fromStart && landing)) return;
+    if (sameSection(before, after) && !(fromStart && landing && !fadedSinceStart)) return;
     if (before?.song === after.song && !fromStart) return;
     startedSong = null;
     comesBack(after, at, fromStart);
@@ -1742,6 +1744,7 @@ export function startPlaybackController(
           if (liveRuns()) {
             jumpTo(top, first);
             startedSong = command.song;
+            fadedSinceStart = false;
             // Not with a start still on its way: were that one lost, this would resume Live mid-song.
             if (unreported.length === 0) continuePlaying();
           } else startFromTop(top, first);
@@ -1888,6 +1891,7 @@ export function startPlaybackController(
         case 'fade-out':
           // There is no music to fade while Live is stopped.
           if (!playing) return;
+          fadedSinceStart = true;
           fadeOut();
           return;
         case 'fade-in':
