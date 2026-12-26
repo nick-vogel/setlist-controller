@@ -116,7 +116,7 @@ describe("a planned step back's second pass", () => {
   it("counts in the song's duration, the set's total, and the time left from the top", () => {
     const { controller, left } = start(0);
     const { set } = controller.snapshot();
-    expect(songSeconds(set!.songs[0]!, TIMINGS[1])).toBe(SONG_1);
+    expect(songSeconds(set!.songs[0]!, TIMINGS[1])).toEqual({ seconds: SONG_1, atLeast: false });
     expect(setSeconds(set!, TIMINGS)).toEqual({ seconds: SONG_1 + AFTER_SONG_1, atLeast: false });
     expect(left()).toBe(SONG_1);
   });

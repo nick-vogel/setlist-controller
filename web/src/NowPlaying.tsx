@@ -28,6 +28,7 @@ export function NowPlaying({
   jumpsMade,
   jumpMakes,
   countInBeats,
+  passesLeft,
 }: {
   live: Snapshot['live'];
   set: SetList | null;
@@ -42,6 +43,7 @@ export function NowPlaying({
   jumpsMade: Snapshot['jumpsMade'];
   jumpMakes: Snapshot['jumpMakes'];
   countInBeats: Snapshot['countInBeats'];
+  passesLeft: Snapshot['passesLeft'];
 }) {
   if (live === 'not-connected') return <LiveNotConnected />;
   if (!set) return null;
@@ -58,7 +60,10 @@ export function NowPlaying({
   const passes = loop?.left === undefined ? '' : `, ${morePasses(loop.left)}`;
   const loopLine = <p className="now-loop">{looped ? `Looping ${looped.name}${passes}.` : loop ? 'Loop on.' : '\u00a0'}</p>;
   // The same for the time left, which is not known for a set the build did not time until Live plays in it.
-  const timeLine = <p className="now-time-left">{timeLeftText(timeLeft(set, timings, { now, position, jump, countIn, loop, playing, jumpsMade, jumpMakes, countInBeats })) || '\u00a0'}</p>;
+  const left = timeLeft(set, timings, { now, position, jump, countIn, loop, playing, jumpsMade, jumpMakes, countInBeats, passesLeft });
+  const leftText = timeLeftText(left) || '\u00a0';
+  // With "at least" before both times the line is at its longest, so it is smaller on a phone, in a line of the same height.
+  const timeLine = <p className="now-time-left">{left.songAtLeast ? <span className="now-time-left-long">{leftText}</span> : leftText}</p>;
 
   if (!now || !song || !section) {
     return (
@@ -99,12 +104,12 @@ export function NowPlaying({
   );
 }
 
-// "3:12 left in song · 38:40 left in set", each part only when it is known, "at least" before a set
+// "3:12 left in song · 38:40 left in set", each part only when it is known, "at least" before a
 // time that is a minimum, and "~" before each while a loop is on.
-function timeLeftText({ song, set, approximate }: TimeLeft): string {
+function timeLeftText({ song, songAtLeast, set, approximate }: TimeLeft): string {
   const about = approximate ? '~' : '';
   const parts = [
-    song !== null && `${about}${formatSeconds(song, 'up')} left in song`,
+    song !== null && `${songAtLeast ? 'at least ' : ''}${about}${formatSeconds(song, 'up')} left in song`,
     set !== null && `${set.atLeast ? 'at least ' : ''}${about}${formatSeconds(set.seconds, 'up')} left in set`,
   ];
   return parts.filter(Boolean).join(' \u00b7 ');

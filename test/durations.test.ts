@@ -42,15 +42,15 @@ const playhead = (now: NowPlaying | null, position: number | null, loop: Snapsho
 
 describe('song and set totals', () => {
   it('counts every section a song plays and leaves out a skipped one', () => {
-    expect(songSeconds(SET.songs[0]!, TIMINGS[1])).toBe(14);
-    expect(songSeconds(SET.songs[1]!, TIMINGS[2])).toBe(20);
+    expect(songSeconds(SET.songs[0]!, TIMINGS[1])).toEqual({ seconds: 14, atLeast: false });
+    expect(songSeconds(SET.songs[1]!, TIMINGS[2])).toEqual({ seconds: 20, atLeast: false });
   });
 
   it('gives no total for a song with no timing, or one with a section it plays not timed', () => {
     expect(songSeconds(SET.songs[0]!, undefined)).toBeNull();
     expect(songSeconds(SET.songs[0]!, { sections: [4, null, 5], gap: null, source: 'tempo' })).toBeNull();
     // A skipped section with no timing does not matter.
-    expect(songSeconds(SET.songs[0]!, { sections: [4, 10, null], gap: null, source: 'tempo' })).toBe(14);
+    expect(songSeconds(SET.songs[0]!, { sections: [4, 10, null], gap: null, source: 'tempo' })).toEqual({ seconds: 14, atLeast: false });
   });
 
   it('counts the whole set with the gaps between songs, and not a gap after the last song', () => {
@@ -214,8 +214,8 @@ const page = (role: Role, changes: Partial<Snapshot> = {}) =>
 const line = (markup: string, name: string) => text(new RegExp(`<p class="${name}">(.*?)</p>`).exec(markup)?.[1] ?? 'missing');
 const all = (markup: string, name: string) => [...markup.matchAll(new RegExp(`<p class="${name}">(.*?)</p>`, 'g'))].map((match) => text(match[1]!));
 const panel = (changes: Partial<Snapshot> = {}) => {
-  const { live, set, now, jump, countIn, countInNext, loop, songTimings, position, playing, jumpsMade, jumpMakes, countInBeats } = { ...SNAPSHOT, ...changes };
-  return renderToStaticMarkup(createElement(NowPlayingPanel, { live, set, now, jump, countIn, countInNext, loop, timings: songTimings, position, playing, jumpsMade, jumpMakes, countInBeats }));
+  const { live, set, now, jump, countIn, countInNext, loop, songTimings, position, playing, jumpsMade, jumpMakes, countInBeats, passesLeft } = { ...SNAPSHOT, ...changes };
+  return renderToStaticMarkup(createElement(NowPlayingPanel, { live, set, now, jump, countIn, countInNext, loop, timings: songTimings, position, playing, jumpsMade, jumpMakes, countInBeats, passesLeft }));
 };
 
 describe('the durations a page shows', () => {

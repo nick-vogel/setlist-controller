@@ -442,7 +442,7 @@ export function Page({
           {role === 'leader' && <LeaderViewSwitcher leaderView={leaderView} onLeaderView={onLeaderView} />}
         </div>
       )}
-      <NowPlaying live={live} set={snapshot.set} now={now} jump={jump} countIn={countIn} countInNext={snapshot.countInNext} loop={loop} timings={snapshot.songTimings} position={snapshot.position} playing={playing} jumpsMade={snapshot.jumpsMade} jumpMakes={snapshot.jumpMakes} countInBeats={snapshot.countInBeats} />
+      <NowPlaying live={live} set={snapshot.set} now={now} jump={jump} countIn={countIn} countInNext={snapshot.countInNext} loop={loop} timings={snapshot.songTimings} position={snapshot.position} playing={playing} jumpsMade={snapshot.jumpsMade} jumpMakes={snapshot.jumpMakes} countInBeats={snapshot.countInBeats} passesLeft={snapshot.passesLeft} />
       {controlsLive && (
         <section className="transport" aria-label="Transport">
           <StopButton available={liveReady} send={send} />
@@ -480,7 +480,7 @@ export function Page({
             safeMode={safeMode}
             activeSong={activeSong(countIn, jump, now)}
             now={now}
-            seconds={songSeconds(song, snapshot.songTimings[song.number])}
+            total={songSeconds(song, snapshot.songTimings[song.number])}
             send={send}
           />
           <ol className="sections">
