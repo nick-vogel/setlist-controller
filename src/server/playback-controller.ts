@@ -219,7 +219,8 @@ export function startPlaybackController(
   // start beats, an old End by its End beat: Live then makes the late jump a bar later, so a report in
   // an old target's first bar is no proof it was lost. Every late change on the same bar line adds one,
   // since any of them may be the one Live made. Null while no late jump replaced a waiting one.
-  let replaced: { barLine: number; starts: number[] } | null = null;
+  // leaves is whether the late jump leaves the file order by itself (waitingLeaves).
+  let replaced: { barLine: number; starts: number[]; leaves: boolean } | null = null;
   // Stops the timer that clears a jump tapped while stopped once it has waited too long, while one runs.
   let stopLostTimer: (() => void) | null = null;
   // The song whose End playback reached while a jump to a section waited and the report was no proof
@@ -852,6 +853,9 @@ export function startPlaybackController(
     return !inTarget(before) || (before !== null && before < last - EPSILON);
   };
 
+  // Whether a report is in the first bar of a target a late jump replaced (replaced).
+  const inReplaced = (after: number) => !!replaced?.starts.some((start) => after >= start - EPSILON && after < start + barLength() - EPSILON);
+
   // Live sends nothing back for a jump, and AbletonOSC takes it over UDP, so a lost datagram is a
   // jump Live never makes. While playing, Live makes a jump on barLine, or on the bar line after for a
   // late tap. A report outside the target past that later bar line is proof the jump did not happen.
@@ -872,7 +876,7 @@ export function startPlaybackController(
     if (!waitingJump || barLine === null) return false;
     if (inTarget(after)) return false;
     if (after >= barLine + EPSILON && end !== null && endToggles[end.number] === 'stop') return true;
-    if (replaced?.starts.some((start) => after >= start - EPSILON && after < start + barLength() - EPSILON)) return false;
+    if (inReplaced(after)) return false;
     if (after >= barLine + barLength() + EPSILON) return true;
     return after >= barLine + EPSILON && end !== null;
   };
@@ -961,13 +965,31 @@ export function startPlaybackController(
     if (waitingCall && !callHolds(waitingCall)) takeBackCall();
   };
 
+  // The playhead now, for a press: its last report, carried on at Live's tempo, since Live may be past a
+  // bar line it has not reported yet, and then makes the jump a bar later, from the section after that bar
+  // line (setlist-controller#124). A report comes from Live a moment after the playhead was there, so
+  // this never runs ahead of Live at a steady tempo. The last report alone stands while stopped, once it is
+  // older than the late window, since Live then sends none, and while a jump that has gone to Live waits,
+  // whose landing the time does not show.
+  const pressedAt = () => {
+    if (!playing || position === null || !anchor || (waitingJump !== null && barLine !== null)) return position;
+    const passed = clock.now() - anchor.at;
+    if (passed > LATE_TAP_MS) return position;
+    const at = position + (passed * tempo) / 60_000;
+    const current = intended();
+    const end = current && current.length > 0 ? current.start + current.length : Infinity;
+    return current && position < end - EPSILON && at >= end ? current.start + (at - end) : at;
+  };
+
   // Asks Live to jump, and records the jump as waiting until the playhead shows it has landed.
   // A jump the leader asks for ends a count-in; the count-in's own jump to its target keeps it.
   // A late jump keeps the target of the waiting jump it replaces, old, in replaced, beside the starts
   // already gathered on the same bar line. A count-in's change passes old in, since it moves
   // waitingJump first. A press is judged against the file order as it is asked for; the jump a held
   // call sends for the target already waiting passes the judgement made at its press. A count-in's
-  // jump is judged as it goes (sendTarget), from the count Live is playing.
+  // jump is judged as it goes (sendTarget), from the count Live is playing. A late jump that replaces one
+  // to another start leaves the file order too until a report past the bar line shows which one Live made
+  // (judgeReplaced), since Live may be in the old target by then (setlist-controller#124).
   const jumpTo = (
     address: JumpTarget,
     target: { cue: number; time: number },
@@ -976,6 +998,7 @@ export function startPlaybackController(
     spendOnLanding: SectionAddress | null = null,
   ) => {
     cueWait = null;
+    const from = pressedAt();
     const oldBarLine = barLine;
     startedSong = null;
     countIn = null;
@@ -995,15 +1018,16 @@ export function startPlaybackController(
     waitingLeaves = leaves;
     waitingSpend = spendOnLanding;
     // While playing, Live jumps on the next bar line.
-    barLine = playing && position !== null ? nextBarLine(position) : null;
+    barLine = playing && from !== null ? nextBarLine(from) : null;
     if (barLine === null) startLostTimer(address);
     // A tap within LATE_TAP_MS of the bar line may reach Live after it, so Live may make the jump on
     // either bar line.
-    const late = barLine !== null && position !== null && barLine - position <= lateWindow();
+    const late = barLine !== null && from !== null && barLine - from <= lateWindow();
     const oldStart = old && oldBarLine !== null ? startOf(old) : undefined;
     const gathered = late && replaced?.barLine === barLine ? replaced.starts : [];
     const starts = oldStart === undefined ? [] : [...gathered, oldStart];
-    replaced = late && barLine !== null && starts.length > 0 ? { barLine, starts } : null;
+    replaced = late && barLine !== null && starts.length > 0 ? { barLine, starts, leaves } : null;
+    if (starts.some((start) => late && !near(start, target.time))) waitingLeaves = true;
     if (!late || barLine === null) {
       lateBarLine = barLine;
       return;
@@ -1021,6 +1045,14 @@ export function startPlaybackController(
     const forwardShort =
       target.time >= barLine - lateWindow() - EPSILON && target.time < next - EPSILON && !sameSection(now(next), address);
     lateBarLine = forwardShort ? barLine : next;
+  };
+
+  // A report past the bar line outside every old target a late jump replaced: Live made none of them, so
+  // the late jump leaves the file order only if it does so by itself.
+  const judgeReplaced = (before: number | null, after: number) => {
+    if (!waitingJump || !replaced) return;
+    const past = after >= replaced.barLine - EPSILON || (before !== null && after < before - EPSILON);
+    if (past && !inReplaced(after)) waitingLeaves = replaced.leaves;
   };
 
   // While stopped, no report of the playhead comes for a jump Live never made, so a timer clears it.
@@ -1351,10 +1383,10 @@ export function startPlaybackController(
     passCued = looped;
   };
 
-  // Whether a jump to that target, asked for now, leaves the file order: it goes anywhere but the
+  // Whether a jump to that target, asked for now (pressedAt), leaves the file order: it goes anywhere but the
   // section after the one playing in its song, or, for End, from anywhere but the song's last section.
   const leavesFileOrder = (address: JumpTarget) => {
-    const here = now(position);
+    const here = now(pressedAt());
     if (!here || here.song !== address.song) return true;
     const sections = set?.songs.find((song) => song.number === here.song)?.sections.length ?? 0;
     if (address.section === 'end') return here.section + 1 < sections;
@@ -1665,6 +1697,7 @@ export function startPlaybackController(
             parked.landed = true;
             if (heldPlay) playParked();
           }
+          judgeReplaced(previous, event.beats);
           sendCountIn();
           followCall(previous, event.beats);
           followCue(previous, event.beats);
