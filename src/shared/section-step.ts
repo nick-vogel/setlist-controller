@@ -43,6 +43,13 @@ export function lastSection(song: Song): number | null {
   return null;
 }
 
+// Where a bar parked in the section at `index` goes once that section is skipped: to the first section
+// after it that is not skipped or a Pad, or with none to the song's last section (setlist-controller#202).
+export function sectionAfterSkip(song: Song, index: number): number | null {
+  const after = song.sections.findIndex((section, at) => at > index && !section.skip && !isPad(section.name));
+  return after === -1 ? lastSection(song) : after;
+}
+
 // Where Previous or Next goes from the section playing, `now`, or with no section playing from the
 // playhead at `position`. Null when the step goes nowhere. Next inside the song goes to `now.next`,
 // the planned next the snapshot shows, or with none given to the next section in the file.

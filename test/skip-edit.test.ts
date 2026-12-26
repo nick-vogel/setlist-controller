@@ -39,7 +39,7 @@ const SET: CuePoint[] = [
   { name: '3 - End', time: 160 },
 ];
 // Cue indexes in SET, as set/name takes them.
-const CUE = { alphaVerse: 1, alphaChorus: 2, alphaTag: 3, alphaBridge: 4, betaVerse: 9, gammaIntro: 12 } as const;
+const CUE = { alphaVerse: 1, alphaChorus: 2, alphaTag: 3, alphaBridge: 4, betaVerse: 9, betaChorus: 10, gammaIntro: 12 } as const;
 
 const SET_NAME = '/live/song/cue_point/set/name';
 const CUE_POINTS = '/live/song/get/cue_points';
@@ -145,6 +145,48 @@ describe('a skip from Edit mode', () => {
     await viewer.snapshot((snapshot) => snapshot.playing);
     const transport = rig.live.received.filter(({ address }) => [JUMP, START, CONTINUE, SET_SONG_TIME].includes(address)).map(({ address, args }) => [address, ...args]);
     expect(transport).toEqual([[JUMP, CUE.alphaChorus], [START], [SET_SONG_TIME, 24]]);
+  });
+});
+
+describe('a skip of the section that holds the parked bar', () => {
+  // Every jump, start and move of the playhead Live has received, in order.
+  const transport = () => (rig?.live.received ?? []).filter(({ address }) => [JUMP, START, CONTINUE, SET_SONG_TIME].includes(address)).map(({ address, args }) => [address, ...args]);
+
+  it('moves the bar to the next section that plays, and Play starts Live there', async () => {
+    const { viewer, leader } = await startSkipRig();
+    // Bar 3 of Beta's Verse.
+    leader.send({ kind: 'seek', beat: 92 });
+    await viewer.snapshot((snapshot) => snapshot.position === 92);
+
+    leader.send({ kind: 'set-skip', song: 2, section: 1, skip: true });
+    expect(await viewer.snapshot(skipped(2, 1))).toMatchObject({ position: 100, now: { song: 2, section: 2 } });
+    leader.send({ kind: 'play' });
+
+    expect(await viewer.snapshot((snapshot) => snapshot.playing)).toMatchObject({ position: 100, now: { song: 2, section: 2 } });
+    expect(transport()).toEqual([[JUMP, CUE.betaVerse], [JUMP, CUE.betaChorus], [START]]);
+  });
+
+  it("moves the bar back to the song's last section that plays when none comes after it, never onto the Pad", async () => {
+    const { viewer, leader } = await startSkipRig();
+    leader.send({ kind: 'seek', beat: 48 });
+    await viewer.snapshot((snapshot) => snapshot.position === 48);
+
+    leader.send({ kind: 'set-skip', song: 1, section: 4, skip: true });
+
+    // Alpha's Bridge skipped, with the Tag before it skipped already: the Chorus is the last one left.
+    expect(await viewer.snapshot(skipped(1, 4))).toMatchObject({ position: 20, now: { song: 1, section: 2 } });
+  });
+
+  it('leaves a bar sought in a section already skipped where it is, through a skip of another section', async () => {
+    const { viewer, leader } = await startSkipRig();
+    // Bar 1 of Alpha's Tag, which Planning Center skipped.
+    leader.send({ kind: 'seek', beat: 36 });
+    await viewer.snapshot((snapshot) => snapshot.position === 36);
+
+    leader.send({ kind: 'set-skip', song: 1, section: 1, skip: true });
+
+    expect((await viewer.snapshot(skipped(1, 1))).position).toBe(36);
+    expect(transport()).toEqual([[JUMP, CUE.alphaTag]]);
   });
 });
 
