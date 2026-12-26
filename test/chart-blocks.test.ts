@@ -1,3 +1,6 @@
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { ChartView } from '../web/src/ChartView.tsx';
 import { describe, expect, it } from 'vitest';
 import { parseChart, type ChartLine } from '../src/shared/chart.ts';
 import type { NowPlaying, SetList } from '../src/shared/snapshot.ts';
@@ -53,6 +56,30 @@ const SET: SetList = {
 const on = (song: number, section: number): NowPlaying => ({ song, section, next: section + 1, bar: 1, bars: 4, fraction: 0 });
 
 describe('the chart blocks', () => {
+  it.each([
+    { meter: '6/8', next: '4/4', verse: 8, pad: 18 },
+    { meter: '4/4', next: '6/8', verse: 6, pad: 24 },
+    { meter: '6/8', next: undefined, verse: 8, pad: 18 },
+    { meter: '6/8', next: 'last', verse: 8, pad: 24 },
+  ])('counts the Pad in $meter into $next before, during and after it plays', ({ meter, next, verse, pad }) => {
+    const set: SetList = {
+      warnings: [],
+      songs: [{
+        number: 1, title: 'First', end: 96, endCue: 2,
+        sections: [{ name: 'Verse', time: 0, end: 24, cue: 0 }, { name: 'Pad', time: 24, end: 96, cue: 1 }],
+      }],
+    };
+    if (next !== 'last') set.songs.push({
+      number: 3, title: 'Next', end: 108, endCue: 4, sections: [{ name: 'Intro', time: 96, end: 108, cue: 3 }],
+    });
+    const charts = { revision: 1, songs: [{ title: 'First', stemsKey: null, meter }, { title: 'Next', stemsKey: null, meter: next }] };
+    for (const now of [{ ...on(1, 0), bars: verse }, { ...on(1, 1), bars: pad }, next === 'last' ? null : on(3, 0)]) {
+      const html = renderToStaticMarkup(createElement(ChartView, { set, now, charts, view: 'set', loop: null, jump: null }));
+      const counts = [...html.matchAll(/class="chart-block-bars">(\d+) bars/g)].map((match) => Number(match[1]));
+      expect(counts.slice(0, 2)).toEqual([verse, pad]);
+    }
+  });
+
   it.each([
     {
       what: 'a song with a Count Off, a repeated Chorus, a Pad and an End',

@@ -135,7 +135,8 @@ function SongChart({
   const { title } = song;
   const capo = title === null ? 0 : capoOf(title);
   const chart = sectionsOf(charted, set.songs.length, chordNames === 'numbers', capo);
-  const beats = beatsPerBar(charts?.songs.find((candidate) => title !== null && namesMatch(candidate.title, title))?.meter);
+  const meterOf = (name: string | null) => beatsPerBar(charts?.songs.find((candidate) => name !== null && namesMatch(candidate.title, name))?.meter);
+  const next = set.songs[set.songs.indexOf(song) + 1];
   // Not before the first fetch, so the line never flashes on a song that has a chart.
   const missing = charts !== null && chartText === undefined;
   return (
@@ -149,12 +150,12 @@ function SongChart({
         </div>
       )}
       <ol className="chart-blocks">
-        {chartBlocks(set, song.number, chart, beats).map((block) => {
+        {chartBlocks(set, song.number, chart, meterOf(title), next && meterOf(next.title)).map((block) => {
           const { section } = block;
           // End is a point past the song's last section, so it is never marked.
           const classes = section === 'end' ? '' : sectionState({ song: block.song, section }, now, jump, loop, block).classes;
           const isCurrent = section !== 'end' && now?.song === block.song && now.section === section;
-          // The current block counts as Live counts it, in the song's own signature.
+          // The current block counts as Live counts it.
           const bars = isCurrent ? now.bars : block.bars;
           const lines = displayLines(block.lines, display);
           return (
