@@ -149,6 +149,20 @@ describe('a skipped section', () => {
     expect(target.cues.map(({ name }) => name)).not.toContain('Verse 2');
   });
 
+  it("mutes the guide from the downbeat of the section's last bar, not from the first report after it", async () => {
+    const leader = await playingFrom(7);
+    await advance(leader, 3, 10);
+    await vi.waitFor(() => expect(fires()).toEqual([[CUES, CHORUS_SLOT]]));
+    await advance(leader, 1.875, 11.875);
+
+    // Live reaches the downbeat at 12, where the call starts, and its report has not come yet.
+    rig!.live.holdReplies();
+    rig!.live.advance(0.125 * BEAT_MS);
+    rig!.clock.advance(0.125 * BEAT_MS);
+    expect(rig!.live.playingClip(CUES)).toBe(CHORUS_SLOT);
+    await vi.waitFor(() => expect(guideMuted()).toBe(true));
+  });
+
   // Live started by hand in Verse 1's last bar, so no report there finds it playing: the first one that does is in
   // Verse 2, less than a bar on, and the jump still goes, a bar late, so Verse 2 plays one bar and not all of it.
   it('is still passed over, a bar late, when the first report playing comes in the bar after the section before it', async () => {

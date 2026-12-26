@@ -1,0 +1,132 @@
+import { describe, expect, it } from 'vitest';
+import type { CuePoint } from '../src/fake-live/fake-live.ts';
+import { manualClock } from '../src/server/clock.ts';
+import { startPlaybackController } from '../src/server/playback-controller.ts';
+import { cueClipName } from '../src/shared/spoken-cues.ts';
+
+// The guide's mute at a bar line, on the clock. Live reports the playhead about once per AbletonOSC tick, so the first
+// report past a bar line comes up to a tick late, and the guide's own call starts on the bar line. The controller times
+// the bar line from the last report before it. The controller runs on its own here, so each test sets both the clock
+// and the reports.
+
+// One song in 4/4 at 120 BPM, so a beat is 500 ms. The Verse skips to the Chorus, so its last bar, 12 to 16, is the
+// cue bar.
+const SET: CuePoint[] = [
+  { name: '1 - Intro', time: 0 },
+  { name: '1 - Verse', time: 8 },
+  { name: '1 - Verse 2 +SKIP', time: 16 },
+  { name: '1 - Chorus', time: 24 },
+  { name: '1 - Bridge', time: 40 },
+  { name: '1 - End', time: 56 },
+];
+
+function playing(cuePoints = SET, clips = ['Intro', 'Verse', 'Verse 2', 'Chorus', 'Bridge', 'Tag', 'Vamp']) {
+  const mutes: boolean[] = [];
+  const noop = () => {};
+  const clock = manualClock();
+  const controller = startPlaybackController(
+    {
+      onChange: noop,
+      jump: noop,
+      continuePlaying: noop,
+      startPlaying: noop,
+      stopPlaying: noop,
+      setSongTime: noop,
+      loopOn: noop,
+      loopOff: noop,
+      setMetronome: noop,
+      requestCuePoints: noop,
+      renameCuePoint: noop,
+      fadeOut: noop,
+      fadeIn: noop,
+      countOff: noop,
+      fireCue: noop,
+      stopCue: noop,
+      requestClipNames: noop,
+      muteGuide: (_track, muted) => mutes.push(muted),
+    },
+    clock,
+  );
+  controller.fromLive({ kind: 'connection', connected: true });
+  controller.fromLive({ kind: 'cue-points', cuePoints });
+  controller.fromLive({ kind: 'track-names', names: ['GUIDE', 'CUES'] });
+  controller.fromLive({ kind: 'clip-names', track: 1, names: clips.map((name) => cueClipName(1, name)) });
+  controller.fromLive({ kind: 'tempo', bpm: 120 });
+  controller.fromLive({ kind: 'playing', playing: true });
+  return {
+    controller,
+    clock,
+    muted: () => mutes.at(-1),
+    mutes,
+    // Reports the playhead at each beat in turn, the clock moving on by the time between them.
+    play(...beats: number[]) {
+      let last: number | undefined;
+      for (const beat of beats) {
+        if (last !== undefined && beat > last) clock.advance((beat - last) * 500);
+        last = beat;
+        controller.fromLive({ kind: 'position', beats: beat });
+      }
+    },
+  };
+}
+
+describe("a planned jump's cue bar", () => {
+  it('mutes the guide on its downbeat, not before it and not a report later', () => {
+    const { clock, muted, play } = playing();
+    play(10, 11.8);
+    clock.advance(99);
+    expect(muted()).toBe(false);
+    clock.advance(1);
+    expect(muted()).toBe(true);
+  });
+
+  it('mutes the guide on the downbeat of a one-bar section that is all cue bar', () => {
+    const oneBar: CuePoint[] = [
+      { name: '1 - Verse', time: 8 },
+      { name: '1 - Tag', time: 16 },
+      { name: '1 - Verse 2 +SKIP', time: 20 },
+      { name: '1 - Chorus', time: 28 },
+      { name: '1 - End', time: 36 },
+    ];
+    const { clock, muted, play } = playing(oneBar);
+    play(14, 15.8);
+    expect(muted()).toBe(false);
+    clock.advance(100);
+    expect(muted()).toBe(true);
+  });
+
+  it('times the downbeat again when Live reports another tempo on the way to it', () => {
+    const { controller, clock, muted, play } = playing();
+    play(10, 11.9);
+    // The tenth of a beat left takes 50 ms at 120 BPM, and 75 at 80.
+    controller.fromLive({ kind: 'tempo', bpm: 80 });
+    clock.advance(74);
+    expect(muted()).toBe(false);
+    clock.advance(1);
+    expect(muted()).toBe(true);
+  });
+
+  it('leaves the guide on when Live stops on the way to it', () => {
+    const { controller, clock, mutes, play } = playing();
+    play(10, 11.9);
+    controller.fromLive({ kind: 'playing', playing: false });
+    clock.advance(1000);
+    expect(mutes).toEqual([false]);
+  });
+
+  it('leaves the guide on when the playhead moves back on the way to it', () => {
+    const { controller, clock, muted, play } = playing();
+    play(10, 11.9);
+    controller.fromLive({ kind: 'position', beats: 8 });
+    clock.advance(1000);
+    expect(muted()).toBe(false);
+  });
+
+  it('leaves the guide on for a planned next whose call has no clip', () => {
+    const { clock, mutes, play } = playing(SET, ['Intro', 'Verse']);
+    play(10, 11.9);
+    clock.advance(100);
+    play(12.1);
+    expect(mutes).toEqual([false]);
+  });
+});

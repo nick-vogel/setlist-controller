@@ -167,6 +167,11 @@ export const CUE_CLIPS_READ_MS = 1000;
 // the last of them for the rest, unless another report of Live's comes first.
 export const METER_SETTLE_MS = 50;
 
+// The controller times the guide's mute to a bar line only from a report this close to it: a little over
+// one AbletonOSC tick, about 100 ms, so a playing Live always reports once inside it, and a tempo change
+// or a stop on the way has at most this long to put the time out.
+const GUIDE_BAR_LINE_MS = 120;
+
 // The clock times a jump tapped while stopped, which no report of the playhead may ever clear, and a
 // loop asked for, which no report of the loop may ever answer.
 export function startPlaybackController(
@@ -347,6 +352,11 @@ export function startPlaybackController(
   // Whether the last names Live sent for the set held no GUIDE track. A lost Live keeps it, as it
   // keeps the CUES track, since the set stays.
   let guideMissing = false;
+  // The bar line the clock says Live has reached, ahead of Live's report past it (followBarLine), where
+  // the guide's mute changes. Null once a report past it is in, and while none is near.
+  let clockedLine: number | null = null;
+  // Stops the timer that waits for that bar line, while one runs.
+  let stopLineTimer: (() => void) | null = null;
   const forgetGuide = () => {
     guideTrack = 'unknown';
     guideSent = null;
@@ -1400,6 +1410,47 @@ export function startPlaybackController(
     if (!current || current.length <= 0 || position === null) return false;
     return position >= current.start - EPSILON && position <= current.start + current.length + EPSILON;
   };
+  // The start of the cue bar the playhead is on its way to, the last bar of a section whose planned next
+  // leaves the file order, which mutes the guide from its downbeat: this section's, or, for a one-bar
+  // section playback carries it into next, that one's own start. Null when there is none, or when the call
+  // it makes room for has no clip.
+  const cueBarStart = () => {
+    const here = now(position);
+    if (!here || waitingJump || countIn) return null;
+    const leaving = plannedLeave(here);
+    if (leaving) return mutesFor(leaving) ? leaving.end - barLength() : null;
+    if (here.next === 'end' || sameSection(intended()?.section, here)) return null;
+    const ahead = plannedLeave({ ...here, section: here.next });
+    return ahead && !ahead.section.plannedLoop && mutesFor(ahead) && ahead.end - barLength() <= ahead.section.time + EPSILON ? ahead.section.time : null;
+  };
+  // Whether the planned jump out of a section goes, and mutes the guide.
+  const mutesFor = ({ song, next }: { song: Song; next: number | 'end' }) =>
+    next === 'end' ? song.endCue !== null && song.end !== null : !callMissing({ song: song.number, section: next });
+  // Runs after every report of Live's and every command: with the playhead reported close before a bar
+  // line where the guide's mute changes, a timer takes the change to that bar line, since the report past
+  // it comes up to a tick late (setlist-controller#139). The time runs from the last report at Live's
+  // tempo, so each report, and a new tempo, sets it again. A report reaches the controller a moment after
+  // the playhead was there, so at a steady tempo the timer never comes before the bar line. The report
+  // past the bar line then decides, as with no timer, and a stopped Live ends the wait.
+  const followBarLine = () => {
+    stopLineTimer?.();
+    stopLineTimer = null;
+    const line = playing && position !== null && anchor ? cueBarStart() : null;
+    const left = line === null || !anchor ? Infinity : ((line - anchor.position) * 60_000) / tempo;
+    if (left <= 0 || left > GUIDE_BAR_LINE_MS) {
+      clockedLine = null;
+      return;
+    }
+    if (clockedLine === line) return;
+    clockedLine = null;
+    // The timer fires outside fromLive and command. The mute is on no page, so it publishes nothing.
+    stopLineTimer = clock.every(Math.max(0, left - (clock.now() - anchor!.at)), () => {
+      stopLineTimer?.();
+      stopLineTimer = null;
+      clockedLine = line;
+      syncGuide();
+    });
+  };
   // The mute window: the guide is muted while Live plays, with both a CUES track and a GUIDE track
   // found, and either a jump that leaves the file order waits or a loop plays. A set with no CUES
   // track has no spoken cue to fill the gap, so its guide never mutes, and neither does a jump to or a
@@ -1409,7 +1460,8 @@ export function startPlaybackController(
     // A held count-in whose jump has not gone to Live never leaves it, since playback carries it onto
     // its target in file order.
     const jumpLeaves = waitingJump !== null && waitingLeaves && !(countIn && !countIn.sent) && !callMissing(waitingJump);
-    return jumpLeaves || (inLoop() && !callMissing(intended()?.section));
+    const inCueBar = clockedLine !== null && clockedLine === cueBarStart();
+    return jumpLeaves || inCueBar || (inLoop() && !callMissing(intended()?.section));
   };
   // Sends the wanted mute to GUIDE when it differs from the one last sent. Runs after every report of
   // Live's and every command, whichever way either returns. While the first read of the CUES track's
@@ -2100,6 +2152,7 @@ export function startPlaybackController(
     },
     close() {
       closed = true;
+      stopLineTimer?.();
       dropMeter();
       forgetAskedLoop();
       forget(() => true);
@@ -2115,12 +2168,14 @@ export function startPlaybackController(
       if (closed) return;
       controller.fromLive(event);
       syncCall();
+      followBarLine();
       syncGuide();
     },
     command(command) {
       if (closed) return;
       controller.command(command);
       syncCall();
+      followBarLine();
       syncGuide();
     },
   };
