@@ -169,7 +169,7 @@ function SongChart({
                 ))}
               </span>
               {bars !== null && <span className="chart-block-bars">{bars === 1 ? '1 bar' : `${bars} bars`}</span>}
-              {lines.length > 0 && <ChartLines lines={lines} />}
+              {lines.length > 0 && <ChartLines lines={lines} numbers={chordNames === 'numbers'} />}
             </li>
           );
         })}
@@ -201,7 +201,7 @@ function sectionsOf(song: ManifestSong | undefined, songs: number, numbers: bool
 // A block's lines. A line with chords is a row of chunks, each its chord over the text it falls on, so
 // a long line wraps between chunks and every chord stays over its syllable. A line with none is its
 // words alone.
-function ChartLines({ lines }: { lines: ChartLine[] }) {
+function ChartLines({ lines, numbers }: { lines: ChartLine[]; numbers: boolean }) {
   return (
     <div className="chart-lines">
       {lines.map((line, index) => {
@@ -219,7 +219,7 @@ function ChartLines({ lines }: { lines: ChartLine[] }) {
             {line.chunks.map(({ chord, text }, chunk) => (
               <span key={chunk} className="chart-chunk">
                 {/* A chunk with no chord keeps the chord row's height, so its words sit on the line's. */}
-                <span className="chart-chord">{chord ?? '\u00a0'}</span>
+                <span className="chart-chord">{chord === null ? '\u00a0' : numbers ? raisedSuffixes(chord) : chord}</span>
                 <span className="chart-lyric">{text}</span>
               </span>
             ))}
@@ -228,4 +228,11 @@ function ChartLines({ lines }: { lines: ChartLine[] }) {
       })}
     </div>
   );
+}
+
+// numberChord puts a nonbreaking space before a numeric suffix. Keep that separation
+// for speech, but raise the digits so a chord-only line cannot read as two chords.
+function raisedSuffixes(chord: string) {
+  if (!chord.includes('\u00a0')) return chord;
+  return chord.split(/(\u00a0\d+)/).map((part, index) => index % 2 === 0 ? part : <sup key={index}>{part}</sup>);
 }

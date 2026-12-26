@@ -68,7 +68,10 @@ test('number and suffix read separately and sit over the same syllable at every 
   await expect(chords).toHaveText(['D7', 'G9', 'D13', 'G/B', 'Cmaj7', 'Em']);
   await page.getByLabel('Chord names').selectOption('numbers');
   await expect(chords).toHaveText(['5 7', '1 9', '5 13', '1/3', '4maj7', '6m']);
-  expect(await chords.first().ariaSnapshot()).toMatch(/5\s7/);
+  await expect(chords.first()).toMatchAriaSnapshot(`
+    - text: "5"
+    - superscript: "7"
+  `);
   for (const size of ['Small', 'Medium', 'Large', 'Larger', 'Largest']) {
     await page.getByLabel('Font size').selectOption({ label: size });
     const aligned = await verse(page).locator('.chart-chunk').evaluateAll((chunks) =>
@@ -79,6 +82,25 @@ test('number and suffix read separately and sit over the same syllable at every 
       }),
     );
     expect(aligned, size).toBe(true);
+  }
+});
+
+test('on a line of chords alone the 7 sits above the 5, apart from the next chord', async ({ page }) => {
+  const rig = await rigWithTwoCharts('[C] [D7] [G] [Em]');
+  await page.goto(rig.viewerUrl);
+  await page.getByLabel('Part').selectOption('Keys');
+  await page.getByLabel('Chord names').selectOption('numbers');
+  const chords = verse(page).locator('.chart-chord');
+  await expect(chords).toHaveText(['4', '5 7', '1', '6m']);
+  for (const size of ['Small', 'Medium', 'Large', 'Larger', 'Largest']) {
+    await page.getByLabel('Font size').selectOption({ label: size });
+    const raised = await chords.nth(1).evaluate((chord) => {
+      const range = document.createRange();
+      range.selectNodeContents(chord);
+      const boxes = Array.from(range.getClientRects()).filter((box) => box.width > 0);
+      return boxes[0]!.bottom - boxes[boxes.length - 1]!.bottom;
+    });
+    expect(raised, size).toBeGreaterThan(2);
   }
 });
 

@@ -631,6 +631,16 @@ main.leader-page {
   white-space: pre;
 }
 
+/* Lift the suffix without making its chord row taller than the one next to it. */
+.chart-chord sup {
+  position: relative;
+  top: -0.45em;
+  vertical-align: baseline;
+  font-size: 0.75em;
+  line-height: 0;
+  margin-left: -0.16em;
+}
+
 .chart-block.current .chart-chord {
   color: #fff;
 }
