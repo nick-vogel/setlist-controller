@@ -12,7 +12,7 @@ import { jumpsMadeIn } from './section-names.ts';
 type Timings = Snapshot['songTimings'];
 
 // Where the playhead is, what waits to move it, and the planned jumps made in this play of the song.
-export type Playhead = Pick<Snapshot, 'now' | 'position' | 'jump' | 'countIn' | 'loop' | 'playing' | 'jumpsMade' | 'jumpMakes'>;
+export type Playhead = Pick<Snapshot, 'now' | 'position' | 'jump' | 'countIn' | 'loop' | 'playing' | 'jumpsMade' | 'jumpMakes' | 'countInBeats'>;
 
 // Seconds, and whether they are a minimum: some part of what they count is not known.
 export type Total = { seconds: number; atLeast: boolean };
@@ -38,13 +38,13 @@ export function setSeconds(set: SetList, timings: Timings): Total | null {
 }
 
 // What is left at the playhead: of the song it is in, through the song's End, and of the set, through its last song's
-// End. A jump that waits lands before long, on the next bar line or at the end of a count-in's Count Off, so the time left
-// counts from where it lands: a count-in also counts the target song's Count Off. Between songs, only the set has time left.
+// End. A jump that waits lands before long, on the next bar line or at the end of a count-in, so the time left counts
+// from where it lands: a count-in also counts the bars it still plays. Between songs, only the set has time left.
 // Before the first song, all of the set is left.
 //
 // The rest of the section the playhead is in is its share of the section's beats. Across a tempo change inside that one
 // section, the share of seconds differs a little, which the per-section timings cannot tell.
-export function timeLeft(set: SetList, timings: Timings, { now, position, jump, countIn, loop, playing, jumpsMade, jumpMakes }: Playhead): TimeLeft {
+export function timeLeft(set: SetList, timings: Timings, { now, position, jump, countIn, loop, playing, jumpsMade, jumpMakes, countInBeats }: Playhead): TimeLeft {
   const approximate = loop !== null;
   const nothing = { song: null, set: null, approximate };
   if (position === null) return nothing;
@@ -56,7 +56,7 @@ export function timeLeft(set: SetList, timings: Timings, { now, position, jump, 
     // A planned jump on its way is made once it lands, where the time left counts from.
     const made = jumpsMadeIn([...(jumpsMade ?? []), ...(jumpMakes ? [jumpMakes] : [])], song.number);
     const landed = jump.section === 'end' ? 0 : playedFrom(song, timing, jump.section, 1, made);
-    const lead = countIn ? countInLead(set, timings, song, playing ? now : null, position) : 0;
+    const lead = countInBeats ? countLead(song, timing, countInBeats, playing, position) : countIn ? countOffLead(set, timings, song, playing ? now : null, position) : 0;
     const left = landed === null || lead === null ? null : lead + landed;
     return { song: left, set: setLeft(set, timings, index, left), approximate };
   }
@@ -119,10 +119,24 @@ function playedAfter(song: Song, timing: SongTiming | undefined, index: number, 
   }
 }
 
-// The seconds a count-in plays before it lands: the rest of the target song's Count Off once Live plays in it, and all of
+// The seconds a count-in still plays before it lands: its beats from the playhead once Live plays in them, all of them
+// before then, each at the time of the section it plays through. Null when one of those is not timed.
+function countLead(song: Song, timing: SongTiming | undefined, { from, to }: NonNullable<Snapshot['countInBeats']>, playing: boolean, position: number): number | null {
+  const at = playing && position >= from && position < to ? position : from;
+  let seconds = 0;
+  for (const [index, section] of song.sections.entries()) {
+    if (section.end === null || section.time >= to || section.end <= at) continue;
+    const part = timing?.sections[index];
+    if (part === null || part === undefined) return null;
+    seconds += part * (ahead(at, section.time, section.end) - ahead(to, section.time, section.end));
+  }
+  return seconds;
+}
+
+// The same from a server that does not send the count's beats, which counts the Count Off in their place: the rest of the target song's Count Off once Live plays in it, and all of
 // it before then, while the playhead is still where Live stood, even inside that Count Off. `now` is null until Live
 // plays. None for a song with no Count Off.
-function countInLead(set: SetList, timings: Timings, song: Song, now: Playhead['now'], position: number): number | null {
+function countOffLead(set: SetList, timings: Timings, song: Song, now: Playhead['now'], position: number): number | null {
   const countOff = countOffIndex(song);
   if (countOff === -1) return 0;
   if (now?.song === song.number && now.section === countOff) return restOfSection(set, timings, song.number, countOff, position);

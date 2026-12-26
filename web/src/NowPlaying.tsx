@@ -27,6 +27,7 @@ export function NowPlaying({
   playing,
   jumpsMade,
   jumpMakes,
+  countInBeats,
 }: {
   live: Snapshot['live'];
   set: SetList | null;
@@ -40,6 +41,7 @@ export function NowPlaying({
   playing: Snapshot['playing'];
   jumpsMade?: Snapshot['jumpsMade'];
   jumpMakes?: Snapshot['jumpMakes'];
+  countInBeats?: Snapshot['countInBeats'];
 }) {
   if (live === 'not-connected') return <LiveNotConnected />;
   if (!set) return null;
@@ -56,7 +58,7 @@ export function NowPlaying({
   const passes = loop?.left === undefined ? '' : `, ${morePasses(loop.left)}`;
   const loopLine = <p className="now-loop">{looped ? `Looping ${looped.name}${passes}.` : loop ? 'Loop on.' : '\u00a0'}</p>;
   // The same for the time left, which is not known for a set the build did not time until Live plays in it.
-  const timeLine = <p className="now-time-left">{timeLeftText(timeLeft(set, timings, { now, position, jump, countIn, loop, playing, jumpsMade, jumpMakes })) || '\u00a0'}</p>;
+  const timeLine = <p className="now-time-left">{timeLeftText(timeLeft(set, timings, { now, position, jump, countIn, loop, playing, jumpsMade, jumpMakes, countInBeats })) || '\u00a0'}</p>;
 
   if (!now || !song || !section) {
     return (

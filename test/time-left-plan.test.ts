@@ -1,6 +1,9 @@
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import type { CuePoint } from '../src/fake-live/fake-live.ts';
 import type { Snapshot } from '../src/shared/snapshot.ts';
+import { Page } from '../web/src/App.tsx';
 import { setSeconds, songSeconds, timeLeft } from '../web/src/durations.ts';
 import { startController } from './controller-rig.ts';
 
@@ -25,7 +28,7 @@ const TIMINGS: Snapshot['songTimings'] = {
   1: { sections: [8, 4, 2, 8, 4, 4], gap: 2, source: 'build' },
   2: { sections: [4, 8, 4], gap: null, source: 'build' },
 };
-const [VERSE, CHORUS] = [1, 3];
+const [VERSE, TURN, CHORUS, BRIDGE] = [1, 2, 3, 4];
 // Song 1 with its step back: 8 + 4 + 2 + 8 + 4, the Chorus and the Bridge again, then the Tag. Song 2's Verse and Bridge twice.
 const SONG_1 = 42;
 const SONG_2 = 28;
@@ -51,6 +54,55 @@ function start(position: number, playing = true) {
     },
   };
 }
+
+describe('the time left during a count-in', () => {
+  // A 4 bar count to the Chorus at 28 starts at 12, in the Count Off, and plays the Verse and the Turn: 8 seconds.
+  const countIn = (section: number, bars = 4) => {
+    const live = start(56, false);
+    live.controller.fromLive({ kind: 'count-in-length', bars });
+    live.controller.command({ kind: 'count-in', song: 1, section });
+    return live;
+  };
+  const FROM_CHORUS = 8 + 4 + 8 + 4 + 4;
+
+  it("counts the count's bars, all of them until Live plays the first", () => {
+    const { controller, left, at } = countIn(CHORUS);
+    expect(left()).toBe(8 + FROM_CHORUS);
+    expect(at(0)).toBe(8 + FROM_CHORUS);
+    controller.fromLive({ kind: 'playing', playing: true });
+    expect(left()).toBe(8 + FROM_CHORUS);
+    expect(at(12)).toBe(8 + FROM_CHORUS);
+    expect(at(20)).toBe(4 + FROM_CHORUS);
+    expect(at(26)).toBe(1 + FROM_CHORUS);
+    expect(at(28)).toBe(FROM_CHORUS);
+  });
+
+  it("counts as many bars as Live's count-in setting gives", () => {
+    expect(countIn(CHORUS, 1).left()).toBe(2 + FROM_CHORUS);
+  });
+
+  it('keeps the count and changes what follows it when the target moves, and stops at a target inside the count', () => {
+    const { controller, left, at } = countIn(CHORUS);
+    at(0);
+    controller.fromLive({ kind: 'playing', playing: true });
+    at(12);
+    controller.command({ kind: 'jump', song: 1, section: BRIDGE });
+    expect(left()).toBe(8 + 4 + 8 + 4 + 4);
+    controller.command({ kind: 'jump', song: 1, section: TURN });
+    expect(left()).toBe(6 + 2 + FROM_CHORUS);
+    // In the count's last bar the jump to the Bridge goes to Live, and past the count nothing of it is left.
+    controller.command({ kind: 'jump', song: 1, section: BRIDGE });
+    expect(at(26)).toBe(1 + 4 + 8 + 4 + 4);
+    expect(at(28.1)).toBe(4 + 8 + 4 + 4);
+  });
+
+  it('shows on the leader page', () => {
+    const { controller } = countIn(CHORUS, 1);
+    const snapshot: Snapshot = { ...controller.snapshot(), fade: null, chartRevision: 1, songMeters: { 1: 4, 2: 4 }, songTimings: TIMINGS, power: { source: 'ac', percent: 100 }, cuesTrack: null };
+    const markup = renderToStaticMarkup(createElement(Page, { role: 'leader', snapshot, connected: true, send: () => {} }));
+    expect(markup).toContain('0:30 left in song \u00b7 1:00 left in set');
+  });
+});
 
 describe("a planned step back's second pass", () => {
   it("counts in the song's duration, the set's total, and the time left from the top", () => {

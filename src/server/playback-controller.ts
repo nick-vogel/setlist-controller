@@ -503,6 +503,7 @@ export function startPlaybackController(
     jump: waitingJump,
     ...jumpBars(),
     countIn: countIn !== null,
+    ...countInBeats(),
     ...countInNext(),
     ...jumpsMade(),
     ...(waitingJump && waitingSpend && { jumpMakes: waitingSpend }),
@@ -546,6 +547,23 @@ export function startPlaybackController(
     return { countInNext: plannedNext(song.sections, target.section, spentIn(song.number)) };
   };
 
+  // A held count-in's count: the beat Live has reported in it, or its start before the first one, and the beat it lands
+  // on, its end or the start of a target inside it that playback enters first. Null while no count-in is held.
+  const countLeft = () => {
+    if (!countIn || !waitingJump) return null;
+    const { time, end } = countIn.count;
+    const at = playing && countIn.reached && position !== null ? Math.max(position, time) : time;
+    const start = startOf(waitingJump);
+    const to = !countIn.sent && start !== undefined && start > at + EPSILON && start < end ? start : end;
+    return { from: time, at, to };
+  };
+  // The count's beats as the snapshot carries them, the start and not the beat playing, so they do not change with every
+  // report of the playhead.
+  const countInBeats = (): Pick<PlaybackState, 'countInBeats'> => {
+    const count = countLeft();
+    return count ? { countInBeats: { from: count.at < count.to - EPSILON ? count.from : count.to, to: count.to } } : {};
+  };
+
   // The bars left until the waiting jump lands, as the snapshot carries them, the one playing included. A jump sent to
   // Live lands on barLine, or a bar later for a tap that reached Live too late. One held for its spoken cue lands a bar
   // after the bar line it waits for, or two while that bar line only fires the cue. A loop that wraps on the way changes
@@ -557,11 +575,9 @@ export function startPlaybackController(
   const jumpBars = (): Pick<PlaybackState, 'jumpBars'> => {
     if (!waitingJump || position === null) return {};
     const start = startOf(waitingJump);
-    if (countIn && !countIn.sent) {
-      const { time, end } = countIn.count;
-      const from = playing && countIn.reached ? Math.max(position, time) : time;
-      const lands = start !== undefined && start > from + EPSILON && start < end ? start : end;
-      return { jumpBars: Math.max(1, Math.ceil((lands - from) / (meters.get(waitingJump.song) ?? barLength()) - EPSILON)) };
+    const count = countLeft();
+    if (count && !countIn?.sent) {
+      return { jumpBars: Math.max(1, Math.ceil((count.to - count.at) / (meters.get(waitingJump.song) ?? barLength()) - EPSILON)) };
     }
     const line = cueWait?.at ?? barLine;
     if (line === null) return {};

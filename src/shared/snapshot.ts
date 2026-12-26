@@ -135,6 +135,10 @@ export type PlaybackState = {
   // stopped, Live plays the song's Count Off, and the jump lands where the Count Off ends. False
   // whenever jump is null, and for a tap, Next, Previous or Play from start.
   countIn: boolean;
+  // Present while countIn is true: the beats the count plays, from its start to where it lands, which the pages cannot
+  // tell, since they do not know Live's count-in setting (setlist-controller#158). The two are the same beat once the
+  // count has played out and its jump still waits.
+  countInBeats?: { from: number; to: number };
   // Present while countIn is true: the section the song plays after the count-in's target, an index into its
   // sections, or 'end' for its End. It leaves out a planned jump already made in this play of the song, which the
   // pages cannot tell, so they name it as Next and never work it out (setlist-controller#141).
