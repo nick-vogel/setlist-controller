@@ -496,6 +496,20 @@ describe('the setup screen', () => {
     expect(setup({ ...SNAPSHOT, cuesTrack: 'missing' })).not.toContain('No warnings.');
   });
 
+  it('warns, as one more line, when the set in Live has no GUIDE track, and says nothing of it otherwise', () => {
+    const NO_GUIDE = 'The set in Live has no GUIDE track, so the guide cannot be muted. Build the set again from a template with a GUIDE track.';
+    const lines = (snapshot: Snapshot) => {
+      const list = /<ul class="warnings">(.*?)<\/ul>/.exec(renderToStaticMarkup(createElement(Setup, { snapshot, connected: true })))?.[1] ?? '';
+      return [...list.matchAll(/<li>([^<]*)<\/li>/g)].map(([, item]) => item);
+    };
+
+    expect(lines({ ...SNAPSHOT, guideMissing: true })).toEqual([NO_GUIDE]);
+    expect(lines({ ...SNAPSHOT, cuesTrack: 'missing', guideMissing: true })).toEqual([NO_CUES, NO_GUIDE]);
+    expect(setup({ ...SNAPSHOT, guideMissing: false })).toContain('No warnings.');
+    expect(setup(SNAPSHOT)).toContain('No warnings.');
+    expect(setup({ ...SNAPSHOT, set: null, guideMissing: true })).not.toContain('GUIDE');
+  });
+
   it('gives no CUES warning while the set has the track, or before Live has named its tracks', () => {
     expect(setup({ ...SNAPSHOT, cuesTrack: 'found' })).toContain('No warnings.');
     expect(setup({ ...SNAPSHOT, cuesTrack: null })).toContain('No warnings.');

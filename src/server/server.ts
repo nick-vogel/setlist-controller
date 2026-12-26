@@ -373,6 +373,7 @@ export async function startServer(options: ServerOptions): Promise<Server> {
       songTimings: timeSongs(state.set, manifest.charts().songs, { now: state.now, playing: state.playing, tempo: controller.reportedTempo() }),
       power: powerSource?.current() ?? UNKNOWN_POWER,
       cuesTrack: cuesTrackOf(controller.cuesTrack()),
+      guideMissing: controller.guideMissing(),
       cueClips: controller.cueClips(),
     };
   };

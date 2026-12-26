@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { CuePoint, Track } from '../src/fake-live/fake-live.ts';
+import { manualClock } from '../src/server/clock.ts';
 import { PROBE_INTERVAL_MS } from '../src/server/live-bridge.ts';
+import { startPlaybackController } from '../src/server/playback-controller.ts';
 import type { Snapshot } from '../src/shared/snapshot.ts';
 import { heardCountIn, loaded, startRig, type Client, type Rig } from './harness.ts';
 
@@ -492,5 +494,80 @@ describe('a set with no CUES track', () => {
     expect(muteMessages().filter(([, muted]) => muted !== 0)).toEqual([]);
     expect(guideMuted()).toBe(false);
     expect(rig?.live.mutes()).toEqual([false, false]);
+  });
+});
+
+// The setup screen warns of a set with no GUIDE track, whose guide is never muted.
+describe('a set with no GUIDE track', () => {
+  const RENAMED: Track[] = TRACKS.map((track, index) => (index === GUIDE ? { ...track, name: 'Guide' } : track));
+  // A song for a controller of its own, with no server.
+  const POINTS = [
+    { name: '1 - Verse', time: 0 },
+    { name: '1 - End', time: 16 },
+  ];
+
+  it('is reported once Live has named its tracks, never before, and its guide is not muted', async () => {
+    rig = await startRig(SET, { playing: true, position: 17, tracks: RENAMED });
+    const leader = await rig.connectLeader();
+
+    await leader.snapshot((snapshot) => at(17)(snapshot) && snapshot.cuesTrack === 'found' && snapshot.guideMissing === true);
+    // Nothing says so of a set whose tracks Live has not named.
+    expect(leader.received.filter((snapshot) => snapshot.set === null && snapshot.guideMissing)).toEqual([]);
+
+    leader.send(tap(BRIDGE));
+    await leader.snapshot((snapshot) => snapshot.jump?.section === BRIDGE);
+    await settled();
+    expect(muteMessages()).toEqual([]);
+  });
+
+  it('tells the pages as the track goes and comes back, and forgets it with a new set', () => {
+    const published: boolean[] = [];
+    const noop = () => {};
+    const controller = startPlaybackController(
+      {
+        onChange: () => published.push(controller.guideMissing()),
+        jump: noop,
+        continuePlaying: noop,
+        startPlaying: noop,
+        stopPlaying: noop,
+        setSongTime: noop,
+        loopOn: noop,
+        loopOff: noop,
+        setMetronome: noop,
+        requestCuePoints: noop,
+        renameCuePoint: noop,
+        fadeOut: noop,
+        fadeIn: noop,
+        countOff: noop,
+        fireCue: noop,
+        requestClipNames: noop,
+        muteGuide: noop,
+      },
+      manualClock(),
+    );
+    controller.fromLive({ kind: 'connection', connected: true });
+    controller.fromLive({ kind: 'cue-points', cuePoints: POINTS });
+    controller.fromLive({ kind: 'track-names', names: ['GUIDE', 'CUES'] });
+    controller.fromLive({ kind: 'clip-names', track: 1, names: [] });
+    expect(published).not.toContain(true);
+
+    // The same set read again, with GUIDE renamed since: only the guide's part changes.
+    published.length = 0;
+    controller.fromLive({ kind: 'track-names', names: ['Guide', 'CUES'] });
+    expect(published).toEqual([true]);
+    controller.fromLive({ kind: 'track-names', names: ['Guide', 'CUES'] });
+    expect(published).toEqual([true]);
+    controller.fromLive({ kind: 'track-names', names: ['GUIDE', 'CUES'] });
+    expect(published).toEqual([true, false]);
+
+    // With no CUES track either, as before.
+    controller.fromLive({ kind: 'track-names', names: ['CLICK'] });
+    controller.fromLive({ kind: 'track-names', names: ['GUIDE'] });
+    controller.fromLive({ kind: 'track-names', names: ['CLICK'] });
+    expect(published).toEqual([true, false, true, false, true]);
+
+    controller.fromLive({ kind: 'cue-points', cuePoints: [...POINTS, { name: '2 - Verse', time: 32 }, { name: '2 - End', time: 48 }] });
+    expect(controller.guideMissing()).toBe(false);
+    controller.close();
   });
 });

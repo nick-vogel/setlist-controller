@@ -76,6 +76,10 @@ export type PlaybackController = {
   // CUES track's clips since the set was read, or the read of the clips has failed. Kept out of
   // PlaybackState; the server puts it on the snapshot for the setup screen.
   cuesTrack(): CuesTrack;
+  // Whether Live has named its tracks since the set was read, with no GUIDE track among them, so the
+  // guide is never muted. False while the tracks are not known. Kept out of PlaybackState; the server
+  // puts it on the snapshot for the setup screen.
+  guideMissing(): boolean;
   // How the clips on the CUES track match the set's locators (checkCueClips), 'failed' when Live never
   // answered the read of their names for this set, and null while the CUES track is not known or the
   // set has none. Kept out of PlaybackState; the server puts it on the snapshot for the setup screen.
@@ -327,6 +331,9 @@ export function startPlaybackController(
   // unless a mute window is open. That is what unmutes GUIDE on connect and on set load.
   let guideTrack: CuesTrack = 'unknown';
   let guideSent: boolean | null = null;
+  // Whether the last names Live sent for the set held no GUIDE track. A lost Live keeps it, as it
+  // keeps the CUES track, since the set stays.
+  let guideMissing = false;
   const forgetGuide = () => {
     guideTrack = 'unknown';
     guideSent = null;
@@ -1499,6 +1506,7 @@ export function startPlaybackController(
           clipNames = null;
           cancelClipRead();
           forgetGuide();
+          guideMissing = false;
           passCued = null;
           // The meters were read against the old set's songs. The song the playhead sits in takes
           // Live's at once.
@@ -1609,10 +1617,12 @@ export function startPlaybackController(
         case 'track-names': {
           const guide = event.names.indexOf(GUIDE_TRACK);
           guideTrack = guide === -1 ? 'missing' : guide;
+          const guideTold = guideMissing === (guideTrack === 'missing');
+          guideMissing = guideTrack === 'missing';
           const index = event.names.indexOf(CUES_TRACK);
           if (index === -1) {
             cancelClipRead();
-            if (cuesTrack === 'missing') return unchanged();
+            if (cuesTrack === 'missing' && guideTold) return unchanged();
             cuesTrack = 'missing';
             clipNames = null;
             break;
@@ -1620,7 +1630,10 @@ export function startPlaybackController(
           // Every read of the set reads the CUES track's clip names again, so a build or an edit that Live
           // opens shows. A CUES track at another index holds the clips the names were read from no more.
           readClipNames(index);
-          if (cuesTrack === index || cuesTrack === 'unknown') return unchanged();
+          if (cuesTrack === index || cuesTrack === 'unknown') {
+            if (guideTold) return unchanged();
+            break;
+          }
           cuesTrack = 'unknown';
           clipNames = null;
           break;
@@ -1933,6 +1946,7 @@ export function startPlaybackController(
     meters: () => meters,
     loop: intended,
     cuesTrack: () => cuesTrack,
+    guideMissing: () => guideMissing,
     cueClips: () => {
       if (typeof cuesTrack !== 'number' || !set) return null;
       return clipNames === 'failed' ? 'failed' : checkCueClips(set.songs, clipNames ?? []);

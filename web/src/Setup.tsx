@@ -47,7 +47,7 @@ export function Setup({
           <section className="set-actions" aria-label="Set">
             <RefreshButton live={snapshot.live} playing={snapshot.playing} available={connected} send={refreshFromLaptop} />
           </section>
-          <Warnings set={snapshot.set} cuesTrack={snapshot.cuesTrack} cueClips={snapshot.cueClips} />
+          <Warnings set={snapshot.set} cuesTrack={snapshot.cuesTrack} cueClips={snapshot.cueClips} guideMissing={snapshot.guideMissing} />
         </>
       ) : (
         <p className="status">Connecting to the server.</p>
@@ -67,6 +67,9 @@ function refreshFromLaptop() {
 
 // The line the Warnings list adds, after the locators' own, while Live's set has no CUES track.
 const NO_CUES_TRACK = 'The set in Live has no CUES track, so no spoken cue plays. Build the set again from a template with a CUES track.';
+
+// The line the Warnings list adds while Live's set has no GUIDE track, as with the track renamed.
+const NO_GUIDE_TRACK = 'The set in Live has no GUIDE track, so the guide cannot be muted. Build the set again from a template with a GUIDE track.';
 
 // The line the Warnings list adds while Live never sent the names of the CUES track's clips.
 const CUE_CLIPS_UNREAD = 'Live did not send the names of the clips on the CUES track, so no spoken cue plays. The server asks again while Live is stopped.';
@@ -90,8 +93,13 @@ function cueClipsWarning(cueClips: Snapshot['cueClips']): string[] {
 // Names in a sentence: "a", "a and b", "a, b and c".
 const listed = (names: string[]) => (names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`);
 
-function Warnings({ set, cuesTrack, cueClips }: { set: Snapshot['set']; cuesTrack: Snapshot['cuesTrack']; cueClips: Snapshot['cueClips'] }) {
-  const warnings = [...(set?.warnings.map((warning) => warning.message) ?? []), ...(cuesTrack === 'missing' ? [NO_CUES_TRACK] : []), ...cueClipsWarning(cueClips)];
+function Warnings({ set, cuesTrack, cueClips, guideMissing = false }: Pick<Snapshot, 'set' | 'cuesTrack' | 'cueClips' | 'guideMissing'>) {
+  const warnings = [
+    ...(set?.warnings.map((warning) => warning.message) ?? []),
+    ...(cuesTrack === 'missing' ? [NO_CUES_TRACK] : []),
+    ...cueClipsWarning(cueClips),
+    ...(guideMissing ? [NO_GUIDE_TRACK] : []),
+  ];
   return (
     <section className="setup-section" aria-labelledby="warnings">
       <h2 id="warnings">Warnings</h2>

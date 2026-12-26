@@ -183,7 +183,9 @@ export type SongTiming = {
 //
 // cuesTrack says whether Live's set has a CUES track, the track the spoken cues play on: 'found' or
 // 'missing', and null until Live has named its tracks since the set was read. A set with none plays no
-// spoken cue, and the setup screen warns of it. cueClips says how the clips on the CUES track match the
+// spoken cue, and the setup screen warns of it. guideMissing says that Live has named its tracks and
+// none is the GUIDE track, so the guide is never muted, which the setup screen warns of too: false until
+// the tracks are known. The server always sends it; a page given none takes it for false. cueClips says how the clips on the CUES track match the
 // locators: each locator's cue clip name with no clip (missing) and each cue clip with no locator
 // (unused), 'failed' when Live never sent the clips' names, and null while the CUES track is not known
 // or the set has none. The setup screen warns of a mismatch and of a failed read. The server always
@@ -195,6 +197,7 @@ export type Snapshot = PlaybackState & {
   songTimings: Record<number, SongTiming>;
   power: PowerState;
   cuesTrack: 'found' | 'missing' | null;
+  guideMissing?: boolean;
   cueClips?: { missing: string[]; unused: string[] } | 'failed' | null;
 };
 
