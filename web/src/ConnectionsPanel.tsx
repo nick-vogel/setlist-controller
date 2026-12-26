@@ -192,7 +192,11 @@ function PickField({
     if (choice !== null) onPick(choice);
     focusAfterTap(select.current);
   };
-  useLayoutEffect(() => refocus(select.current), [picked?.id]);
+  // Only for a pick that asks: a playlist is sent as its name is typed, and the rest of the name would be lost.
+  const asks = options.some((option) => option.question !== undefined);
+  useLayoutEffect(() => {
+    if (asks) refocus(select.current);
+  }, [asks, picked?.id]);
   const noun = label.toLowerCase();
   const shown = picked && !options.some(({ id }) => id === picked.id) ? [...options, picked] : options;
   const choose = (choice: string) => {

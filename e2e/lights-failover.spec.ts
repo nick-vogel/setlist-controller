@@ -285,7 +285,7 @@ test('picking the first Mac again asks when another producer page moved the ligh
   await expect(mac).toHaveValue('Production Mac');
 });
 
-test("the ProPresenter row's playlist pick still sends at once, with no question", async ({ page }) => {
+test("the ProPresenter row's playlist pick still sends at once, with no question, and its menu keeps the focus", async ({ page }) => {
   pro = await startFakeProPresenter();
   const iMac = await startFakeEos();
   first = iMac;
@@ -305,10 +305,20 @@ test("the ProPresenter row's playlist pick still sends at once, with no question
   const playlist = row.getByRole('combobox', { name: 'Playlist' });
   await expect(playlist).toBeEnabled();
 
+  // A name typed into the menu picks as it goes, and a menu that lost the focus on the way would lose the rest.
+  await playlist.focus();
+  const blurs = await playlist.evaluateHandle((select) => {
+    const seen: string[] = [];
+    select.addEventListener('blur', () => seen.push('blur'));
+    return seen;
+  });
+
   await playlist.selectOption({ label: OCTOBER_25.name });
 
   await expect(connections.getByRole('dialog')).toHaveCount(0);
   await expect(row).toContainText(`Playlist: ${OCTOBER_25.name}`);
   await expect(playlist).toHaveValue(OCTOBER_25.id);
+  await expect(playlist).toBeFocused();
+  expect(await blurs.jsonValue()).toEqual([]);
   await expect.poll(() => pro?.requests.some(({ path }) => path === `/v1/playlist/${OCTOBER_25.id}`)).toBe(true);
 });
