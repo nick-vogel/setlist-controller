@@ -244,6 +244,65 @@ describe('an open planned loop', () => {
   });
 });
 
+describe('a planned loop whose brace was lost on its way to Live', () => {
+  // The controller waits 1 s for Live to report the loop.
+  const REPORT_MS = 1000;
+
+  async function lostBrace(address: string): Promise<{ viewer: Client; leader: Client }> {
+    const clients = await playingFrom(14);
+    rig?.live.loseNext(address);
+    await advance(clients.viewer, 4, 18);
+    await vi.waitFor(() => expect(rig?.live.lost.map((message) => message.address)).toEqual([address]));
+    return clients;
+  }
+
+  it.each([
+    ['switch', LOOP],
+    ['start', LOOP_START],
+    ['length', LOOP_LENGTH],
+  ])('braces its section again after a lost loop %s, and counts its passes on', async (_name, address) => {
+    const { viewer } = await lostBrace(address);
+    await rig?.advanceConnected(REPORT_MS);
+    const braced = await viewer.snapshot((snapshot) => snapshot.loop?.section?.section === CHORUS);
+    expect(braced.loop).toEqual({ start: 16, length: 16, section: { song: 1, section: CHORUS }, left: 2 });
+
+    await advance(viewer, 12, 30);
+    expect((await advance(viewer, 4, 18)).loop?.left).toBe(1);
+    await advance(viewer, 12, 30);
+    const off = next(viewer, (snapshot) => snapshot.loop === null);
+    await advance(viewer, 4, 18);
+    await off;
+    expect((await advance(viewer, 16, 34)).now?.section).toBe(VERSE);
+  });
+
+  it('stays released when the leader releases it before it is braced again', async () => {
+    const { viewer, leader } = await lostBrace(LOOP);
+    leader.send({ kind: 'loop' });
+    await vi.waitFor(() => expect(loopSwitches()).toEqual([0]));
+    await rig?.advanceConnected(REPORT_MS);
+    await rig?.advanceConnected(REPORT_MS);
+    expect(loopSwitches()).toEqual([0]);
+    expect((await advance(viewer, 16, 34)).now?.section).toBe(VERSE);
+  });
+
+  it('is not braced again once a jump out of it waits', async () => {
+    const { viewer, leader } = await lostBrace(LOOP);
+    leader.send({ kind: 'jump', song: 1, section: INTRO });
+    await vi.waitFor(() => expect(rig?.received(JUMP)).toHaveLength(1));
+    await rig?.advanceConnected(REPORT_MS);
+    expect(loopSwitches()).toEqual([0]);
+    expect((await advance(viewer, 3, 1)).now?.section).toBe(INTRO);
+  });
+
+  it('is not braced again in the last moment before its end, which a late brace would miss', async () => {
+    const { viewer } = await lostBrace(LOOP);
+    await advance(viewer, 13.75, 31.75);
+    await rig?.advanceConnected(REPORT_MS);
+    expect(loopSwitches()).toEqual([]);
+    expect((await advance(viewer, 2.25, 34)).now?.section).toBe(VERSE);
+  });
+});
+
 describe('a jump onto a planned loop', () => {
   it('braces the section once the jump lands', async () => {
     const { viewer, leader } = await playingFrom(2);

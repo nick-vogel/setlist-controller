@@ -383,11 +383,11 @@ export function startPlaybackController(
   // window it fires in or the loop wraps. Null while no pass has had one.
   let passCued: SectionAddress | null = null;
   // The planned loop the playhead is in (followPlannedLoop): its section, the pass playing, from 1,
-  // and whether its count still runs, which it does while the loop the controller sees braces the
-  // section. Null while the playhead is in no planned loop's section, and while it sits in one it
-  // reached with Live stopped or a jump waiting, until a report there with Live playing and no jump
-  // waiting starts the visit.
-  let visit: { section: SectionAddress; pass: number; counting: boolean } | null = null;
+  // whether its count still runs, which it does while the loop the controller sees braces the section,
+  // and whether the visit's own brace is on its way, until Live reports it. Null while the playhead is
+  // in no planned loop's section, and while it sits in one it reached with Live stopped or a jump
+  // waiting, until a report there with Live playing and no jump waiting starts the visit.
+  let visit: { section: SectionAddress; pass: number; counting: boolean; bracing: boolean } | null = null;
   // The planned jumps the controller has made in the song the playhead is in, by the index of the
   // section that carries each, so a step back then plays on in file order (planned-order.ts). Kept
   // for spentSong alone, and forgotten when a report puts the playhead in another song, on Play from
@@ -688,6 +688,7 @@ export function startPlaybackController(
   };
 
   const loopOff = () => {
+    if (visit) visit.bracing = false;
     ask({ on: false, start: liveLoop.start, length: liveLoop.length });
     sendLoopOff();
   };
@@ -699,7 +700,25 @@ export function startPlaybackController(
   const ask = (asked: { on: boolean; start: number; length: number }) => {
     forgetAskedLoop();
     askedLoop = asked;
-    stopLoopTimer = clock.every(LOOP_REPORT_MS, forgetAskedLoop);
+    stopLoopTimer = clock.every(LOOP_REPORT_MS, () => {
+      forgetAskedLoop();
+      checkBrace();
+    });
+  };
+
+  // With the planned loop's own brace asked for, and Live's word on it in or its time for one up, sends
+  // a brace Live does not have again, while the playhead is in the section, no jump out of it waits, and
+  // the section's end is far enough for Live to take it in time (setlist-controller#186).
+  const checkBrace = () => {
+    if (!visit?.bracing) return;
+    const section = sectionAt(set, visit.section);
+    const braced = sameSection(intended()?.section, visit.section);
+    const leaves = waitingJump !== null && !sameSection(waitingJump, visit.section);
+    if (braced || leaves || !section || section.end === null || position === null || position >= section.end - lateWindow()) {
+      visit.bracing = false;
+      return;
+    }
+    loopOn(section.time, section.end - section.time);
   };
 
   const forgetAskedLoop = () => {
@@ -1548,8 +1567,8 @@ export function startPlaybackController(
   // a wrap or a restart, is the next pass, and a counted loop goes off at the start of its last pass,
   // so Live plays it out and goes on in file order. A move back while stopped, a tap that restarts
   // the section, replays nothing, so it counts no pass. Once the loop the controller sees no longer braces the
-  // section, by a release, a jump away or a lost loop message, the count stops for the rest of the
-  // visit, so a release holds and a later Loop press there is a manual loop.
+  // section, by a release or a jump away, the count stops for the rest of the visit, so a release holds
+  // and a later Loop press there is a manual loop. A brace lost on its way goes out again (checkBrace).
   const followPlannedLoop = (before: number | null, after: number, wrapping: boolean) => {
     if (wrapping) return;
     const here = now(after);
@@ -1569,8 +1588,9 @@ export function startPlaybackController(
     const section = sectionAt(set, here);
     if (!section?.plannedLoop || section.end === null) return;
     const address = { song: here.song, section: here.section };
-    visit = { section: address, pass: 1, counting: true };
-    if (!sameSection(intended()?.section, address)) loopOn(section.time, section.end - section.time);
+    const bracing = !sameSection(intended()?.section, address);
+    visit = { section: address, pass: 1, counting: true, bracing };
+    if (bracing) loopOn(section.time, section.end - section.time);
   };
 
   // The section at that address while its planned next leaves the file order (plannedNext: not the
@@ -1917,6 +1937,7 @@ export function startPlaybackController(
           // report carries Live's whole loop and ends any wait for it.
           liveLoop.on = event.on;
           forgetAskedLoop();
+          checkBrace();
           break;
         case 'loop-start':
           liveLoop.start = event.beats;
