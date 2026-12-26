@@ -1,5 +1,8 @@
+import { once } from 'node:events';
+import { WebSocket } from 'ws';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { CuePoint } from '../src/fake-live/fake-live.ts';
+import { manualClock, realClock } from '../src/server/clock.ts';
 import { leaderSocketPath, SOCKET_PATHS } from '../src/shared/routes.ts';
 import type { Snapshot } from '../src/shared/snapshot.ts';
 import { connectToServer, retryDelay, type ServerConnection } from '../web/src/server-connection.ts';
@@ -36,6 +39,51 @@ function jumpsReceived() {
 }
 
 describe('a client that reconnects to the hub', () => {
+  it('drops a silent phone but keeps one that misses several pings and answers late', async () => {
+    const clock = manualClock();
+    const timer = vi.spyOn(realClock, 'every').mockImplementation(clock.every);
+    const clients: WebSocket[] = [];
+    try {
+      rig = await startRig(SET, { playing: false, position: 0 });
+      const url = `ws://127.0.0.1:${rig.server.httpPort}${SOCKET_PATHS.viewer}`;
+      const phone = async (client: string) => {
+        const socket = new WebSocket(url, { autoPong: false });
+        clients.push(socket);
+        await once(socket, 'open');
+        socket.send(JSON.stringify({ kind: 'hello', client, name: client, battery: null }));
+        await rig!.devices((rows) => rows.some((row) => row.client === client && row.online));
+        return socket;
+      };
+      const silent = await phone('silent');
+      const slow = await phone('slow');
+      let pings = 0;
+      slow.on('ping', () => pings++);
+      clock.advance(60_000);
+      await vi.waitFor(() => expect(pings).toBe(6));
+      expect(silent.readyState).toBe(WebSocket.OPEN);
+      // The reply reaches the server before the next check. A ping from the phone after
+      // its reply lets the test wait for that round trip without sleeping.
+      const reply = async () => {
+        const received = once(slow, 'pong');
+        slow.pong();
+        slow.ping();
+        await received;
+      };
+      await reply();
+      clock.advance(10_000);
+      await vi.waitFor(() => expect(silent.readyState).toBe(WebSocket.CLOSED));
+      await rig.devices((rows) => rows.some((row) => row.client === 'silent' && !row.online));
+      for (let round = 0; round < 3; round++) {
+        clock.advance(50_000);
+        await reply();
+      }
+      expect(slow.readyState).toBe(WebSocket.OPEN);
+    } finally {
+      for (const socket of clients) socket.terminate();
+      timer.mockRestore();
+    }
+  });
+
   it('gets the current snapshot on connect, with a change made while it was away', async () => {
     rig = await startRig(SET, { playing: false, position: 0 });
     const away = await rig.connectViewer();

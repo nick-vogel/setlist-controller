@@ -61,6 +61,11 @@ import { createMessageBoard } from './messages.ts';
 // Minimum interval between position-only broadcasts on the server's clock (~20 Hz).
 export const POSITION_BROADCAST_MS = 50;
 
+// Give a phone a minute from the first unanswered ping. Count ticks so a stall on the
+// playback Mac cannot use up that minute before the server has read the replies.
+const PING_MS = 10_000;
+const MISSED_PINGS = 6;
+
 export type Hub = {
   publish(snapshot: Snapshot, connections: ConnectionsPart): void;
   // Every device in the registry, as the producer's snapshot carries it.
@@ -76,6 +81,7 @@ type ClientState = {
   role: Role;
   // The client ID of the socket's last hello, or null before one.
   client: string | null;
+  unanswered: number;
   inFlight: boolean;
   // Frames for this socket alone, sent in order ahead of the next snapshot.
   frames: string[];
@@ -207,6 +213,7 @@ export function startHub(
     const state: ClientState = {
       role,
       client: null,
+      unanswered: 0,
       inFlight: false,
       frames: [],
       dirty: false,
@@ -218,7 +225,11 @@ export function startHub(
       if (devices.leave(socket)) devicesChanged();
     });
     socket.on('error', (error) => console.error('Setlist server: WebSocket client error', error));
+    socket.on('pong', () => {
+      state.unanswered = 0;
+    });
     socket.on('message', (data) => {
+      state.unanswered = 0;
       const hello = parseHello(data);
       if (hello) {
         state.client = hello.client;
@@ -274,6 +285,18 @@ export function startHub(
   // ws forwards the HTTP server's errors here, and an error with no listener throws. The HTTP
   // server's owner handles them, such as a port that is taken.
   sockets.on('error', () => {});
+  // A busy socket needs checking too, even while a snapshot is still in flight.
+  const stopPings = realClock.every(PING_MS, () => {
+    for (const [socket, state] of clients) {
+      if (socket.readyState !== WebSocket.OPEN) continue;
+      if (state.unanswered >= MISSED_PINGS) {
+        socket.terminate();
+        continue;
+      }
+      state.unanswered++;
+      socket.ping();
+    }
+  });
   const stopHeartbeat = realClock.every(heartbeatMs, () => {
     for (const [socket, state] of clients) {
       if (socket.readyState !== WebSocket.OPEN || state.inFlight) continue;
@@ -330,6 +353,7 @@ export function startHub(
       closed = true;
       cancelFlush();
       stopHeartbeat();
+      stopPings();
       for (const socket of clients.keys()) socket.terminate();
       clients.clear();
       return new Promise((resolve, reject) => sockets.close((error) => (error ? reject(error) : resolve())));
