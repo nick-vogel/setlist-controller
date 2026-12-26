@@ -214,8 +214,8 @@ const page = (role: Role, changes: Partial<Snapshot> = {}) =>
 const line = (markup: string, name: string) => text(new RegExp(`<p class="${name}">(.*?)</p>`).exec(markup)?.[1] ?? 'missing');
 const all = (markup: string, name: string) => [...markup.matchAll(new RegExp(`<p class="${name}">(.*?)</p>`, 'g'))].map((match) => text(match[1]!));
 const panel = (changes: Partial<Snapshot> = {}) => {
-  const { live, set, now, jump, countIn, countInNext, loop, songTimings, position, playing } = { ...SNAPSHOT, ...changes };
-  return renderToStaticMarkup(createElement(NowPlayingPanel, { live, set, now, jump, countIn, countInNext, loop, timings: songTimings, position, playing }));
+  const { live, set, now, jump, countIn, countInNext, loop, songTimings, position, playing, jumpsMade, jumpMakes, countInBeats } = { ...SNAPSHOT, ...changes };
+  return renderToStaticMarkup(createElement(NowPlayingPanel, { live, set, now, jump, countIn, countInNext, loop, timings: songTimings, position, playing, jumpsMade, jumpMakes, countInBeats }));
 };
 
 describe('the durations a page shows', () => {

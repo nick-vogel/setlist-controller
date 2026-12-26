@@ -39,9 +39,9 @@ export function NowPlaying({
   timings: Snapshot['songTimings'];
   position: Snapshot['position'];
   playing: Snapshot['playing'];
-  jumpsMade?: Snapshot['jumpsMade'];
-  jumpMakes?: Snapshot['jumpMakes'];
-  countInBeats?: Snapshot['countInBeats'];
+  jumpsMade: Snapshot['jumpsMade'];
+  jumpMakes: Snapshot['jumpMakes'];
+  countInBeats: Snapshot['countInBeats'];
 }) {
   if (live === 'not-connected') return <LiveNotConnected />;
   if (!set) return null;

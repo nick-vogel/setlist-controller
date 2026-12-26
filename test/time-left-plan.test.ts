@@ -5,6 +5,7 @@ import type { CuePoint } from '../src/fake-live/fake-live.ts';
 import type { Snapshot } from '../src/shared/snapshot.ts';
 import { Page } from '../web/src/App.tsx';
 import { setSeconds, songSeconds, timeLeft } from '../web/src/durations.ts';
+import { Setup } from '../web/src/Setup.tsx';
 import { startController } from './controller-rig.ts';
 
 // The time left in the song and the set by the way the song plays from here, on the controller's own snapshots: a count-in
@@ -55,6 +56,15 @@ function start(position: number, playing = true) {
   };
 }
 
+// The time left line, as the leader page and the setup screen each show it.
+function lines(controller: ReturnType<typeof startController>['controller']) {
+  const snapshot: Snapshot = { ...controller.snapshot(), fade: null, chartRevision: 1, songMeters: { 1: 4, 2: 4 }, songTimings: TIMINGS, power: { source: 'ac', percent: 100 }, cuesTrack: null };
+  return [
+    createElement(Page, { role: 'leader', snapshot, connected: true, send: () => {} }),
+    createElement(Setup, { snapshot, connected: true, dismissedPower: null, onDismissPower: () => {} }),
+  ].map((page) => /<p class="now-time-left">(.*?)<\/p>/.exec(renderToStaticMarkup(page))?.[1]);
+}
+
 describe('the time left during a count-in', () => {
   // A 4 bar count to the Chorus at 28 starts at 12, in the Count Off, and plays the Verse and the Turn: 8 seconds.
   const countIn = (section: number, bars = 4) => {
@@ -96,11 +106,9 @@ describe('the time left during a count-in', () => {
     expect(at(28.1)).toBe(4 + 8 + 4 + 4);
   });
 
-  it('shows on the leader page', () => {
-    const { controller } = countIn(CHORUS, 1);
-    const snapshot: Snapshot = { ...controller.snapshot(), fade: null, chartRevision: 1, songMeters: { 1: 4, 2: 4 }, songTimings: TIMINGS, power: { source: 'ac', percent: 100 }, cuesTrack: null };
-    const markup = renderToStaticMarkup(createElement(Page, { role: 'leader', snapshot, connected: true, send: () => {} }));
-    expect(markup).toContain('0:30 left in song \u00b7 1:00 left in set');
+  it('shows on the leader page and the setup screen', () => {
+    const line = '0:30 left in song \u00b7 1:00 left in set';
+    expect(lines(countIn(CHORUS, 1).controller)).toEqual([line, line]);
   });
 });
 
@@ -124,6 +132,15 @@ describe("a planned step back's second pass", () => {
     expect(at(28)).toBe(8 + 4 + 4);
     expect(at(48)).toBe(2 + 4);
     expect(at(52)).toBe(4);
+  });
+
+  it('shows on the leader page and the setup screen, while the jump waits and once it is made', () => {
+    const { controller, at } = start(46);
+    at(49);
+    const line = '0:16 left in song \u00b7 0:46 left in set';
+    expect(lines(controller)).toEqual([line, line]);
+    at(28);
+    expect(lines(controller)).toEqual([line, line]);
   });
 
   it('is counted again after a tap that goes back to the same section, which makes no planned jump', () => {
