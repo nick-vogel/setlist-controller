@@ -442,7 +442,7 @@ export function Page({
           {role === 'leader' && <LeaderViewSwitcher leaderView={leaderView} onLeaderView={onLeaderView} />}
         </div>
       )}
-      <NowPlaying live={live} set={snapshot.set} now={now} jump={jump} countIn={countIn} countInNext={snapshot.countInNext} loop={loop} timings={snapshot.songTimings} position={snapshot.position} playing={playing} />
+      <NowPlaying live={live} set={snapshot.set} now={now} jump={jump} countIn={countIn} countInNext={snapshot.countInNext} loop={loop} timings={snapshot.songTimings} position={snapshot.position} playing={playing} jumpsMade={snapshot.jumpsMade} jumpMakes={snapshot.jumpMakes} countInBeats={snapshot.countInBeats} />
       {controlsLive && (
         <section className="transport" aria-label="Transport">
           <StopButton available={liveReady} send={send} />

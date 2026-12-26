@@ -135,6 +135,10 @@ export type PlaybackState = {
   // stopped, Live plays the song's Count Off, and the jump lands where the Count Off ends. False
   // whenever jump is null, and for a tap, Next, Previous or Play from start.
   countIn: boolean;
+  // Present while countIn is true: the beats the count plays, from its start to where it lands, which the pages cannot
+  // tell, since they do not know Live's count-in setting (setlist-controller#158). The two are the same beat once the
+  // count has played out and its jump still waits.
+  countInBeats?: { from: number; to: number };
   // Present while countIn is true: the section the song plays after the count-in's target, an index into its
   // sections, or 'end' for its End. It leaves out a planned jump already made in this play of the song, which the
   // pages cannot tell, so they name it as Next and never work it out (setlist-controller#141).
@@ -143,6 +147,9 @@ export type PlaybackState = {
   // the section that carries each jump made, which playback then passes in file order. The pages cannot tell, since
   // Live's playhead says nothing of the way it came (setlist-controller#140).
   jumpsMade?: SectionAddress[];
+  // Present while the waiting jump is a planned one: the section that carries it, whose jump is made once this one lands.
+  // A tap on the same target makes no planned jump, and the two look alike without this (setlist-controller#161).
+  jumpMakes?: SectionAddress;
   // Whether a start the server sent while Live was stopped (Play, Play from start or Count in) waits
   // for Live to report it. The leader's Play is off until it does, or until the start counts as lost.
   starting: boolean;
