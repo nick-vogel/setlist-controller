@@ -396,6 +396,7 @@ export function Page({
           set={snapshot.set}
           now={now}
           jump={jump}
+          jumpBars={snapshot.jumpBars}
           countIn={countIn}
           loop={loop}
           charts={charts}

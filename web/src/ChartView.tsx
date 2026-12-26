@@ -25,6 +25,7 @@ export function ChartView({
   set,
   now,
   jump,
+  jumpBars,
   countIn = false,
   loop,
   charts = null,
@@ -37,6 +38,7 @@ export function ChartView({
   set: SetList;
   now: Snapshot['now'];
   jump: Snapshot['jump'];
+  jumpBars?: Snapshot['jumpBars'];
   countIn?: Snapshot['countIn'];
   loop: Snapshot['loop'];
   charts?: SetCharts | null;
@@ -84,7 +86,7 @@ export function ChartView({
   // whole-set view keeps one strip for every song.
   return (
     <>
-      <ChartStrip ref={strip} set={set} now={now} jump={jump} countIn={countIn} loop={loop} />
+      <ChartStrip ref={strip} set={set} now={now} jump={jump} jumpBars={jumpBars} countIn={countIn} loop={loop} />
       {view === 'set' ? (
         <div className="chart-set">
           {set.songs.map((each) => (

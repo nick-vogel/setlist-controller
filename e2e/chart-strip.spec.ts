@@ -177,6 +177,8 @@ test("the leader's jump moves the highlight at once, stopped and on the bar line
   await watcher.snapshot((snapshot) => snapshot.jump?.section === BRIDGE);
   // The jump reaches Live before the playhead moves, or Live would wait on the bar line after.
   await expect.poll(() => rig.received(JUMP).length).toBe(2);
+  // Until it lands, the strip counts to the jump's bar line, not to the end of the Chorus.
+  await expect(strip(page)).toHaveText(/^Next\s*Bridge\s*in 1 bar$/);
   rig.live.advance(BAR_MS);
   await watcher.snapshot((snapshot) => snapshot.now?.section === BRIDGE);
   await expect(blocks(page).nth(BRIDGE)).toHaveClass(/\bcurrent\b/);
