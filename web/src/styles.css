@@ -123,9 +123,11 @@ main.leader-page {
   font-size: 1.125rem;
 }
 
+/* White on the blue, where the page's #eee reads at 4.15:1, under the 4.5:1 normal text needs. */
 .sections li.current,
 .chart-block.current {
   background: #2f6fd6;
+  color: #fff;
 }
 
 /* The stage status line: one line pinned to the top of the leader page in the page's top layer.
@@ -273,7 +275,10 @@ main.leader-page {
 }
 
 .sections li.current.skipped,
-.chart-block.current.skipped,
+.chart-block.current.skipped {
+  color: #fff;
+}
+
 .jump-target.current.skipped {
   color: inherit;
 }
@@ -596,7 +601,7 @@ main.leader-page {
 }
 
 .chart-block.current .chart-block-bars {
-  color: #eee;
+  color: #fff;
 }
 
 .chart-lines {
@@ -640,7 +645,7 @@ main.leader-page {
 }
 
 .chart-block.current .chart-note {
-  color: #eee;
+  color: #fff;
 }
 
 .chart-gap {

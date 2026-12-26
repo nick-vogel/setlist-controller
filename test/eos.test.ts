@@ -4100,17 +4100,17 @@ describe('the lights on a list of named Macs', () => {
     {
       problem: 'an empty "hosts" list',
       section: () => ({ hosts: [], cueList: 1 }),
-      reason: 'The lights\' "hosts" must list the Macs that run Eos, each with a "name" and a "host", such as [{ "name": "iMac", "host": "192.168.10.113" }].',
+      reason: 'The lights\' "hosts" must list the Macs that run Eos, each with a "name" and a "host", such as [{ "name": "iMac", "host": "192.0.2.21" }].',
     },
     {
       problem: 'a "hosts" that is no list',
       section: (port: number) => ({ hosts: { name: 'iMac', host: '127.0.0.1', port }, cueList: 1 }),
-      reason: 'The lights\' "hosts" must list the Macs that run Eos, each with a "name" and a "host", such as [{ "name": "iMac", "host": "192.168.10.113" }].',
+      reason: 'The lights\' "hosts" must list the Macs that run Eos, each with a "name" and a "host", such as [{ "name": "iMac", "host": "192.0.2.21" }].',
     },
     {
       problem: 'an entry that is no object',
       section: (port: number) => ({ hosts: [{ name: 'iMac', host: '127.0.0.1', port }, '127.0.0.1'], cueList: 1 }),
-      reason: 'Mac 2 in the lights\' "hosts" must have a "name" and a "host", such as { "name": "iMac", "host": "192.168.10.113" }.',
+      reason: 'Mac 2 in the lights\' "hosts" must have a "name" and a "host", such as { "name": "iMac", "host": "192.0.2.21" }.',
     },
     { problem: 'an entry with no name', section: NAMELESS, reason: 'Mac 2 in the lights\' "hosts" needs a "name", such as "iMac".' },
     {
@@ -4121,7 +4121,7 @@ describe('the lights on a list of named Macs', () => {
     {
       problem: 'an entry with no host',
       section: (port: number) => ({ hosts: [{ name: 'iMac', host: '127.0.0.1', port }, { name: 'Production Mac', port }], cueList: 1 }),
-      reason: 'The lights\' Mac "Production Mac" needs a "host", the address of the Mac that runs Eos, such as "192.168.10.113".',
+      reason: 'The lights\' Mac "Production Mac" needs a "host", the address of the Mac that runs Eos, such as "192.0.2.21".',
     },
     {
       problem: 'two entries whose names match by the name rule',

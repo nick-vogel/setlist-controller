@@ -1,3 +1,4 @@
+import { resolve } from 'node:path';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -26,6 +27,7 @@ import { marksOf, sectionState } from '../web/src/section-state.ts';
 import { Setup } from '../web/src/Setup.tsx';
 import { SongHeading } from '../web/src/SongHeading.tsx';
 import { SongStepButton } from '../web/src/SongStepButton.tsx';
+import { contrast, readStylesheet, type Element } from './css.ts';
 
 // The pages, rendered without a browser.
 
@@ -2191,6 +2193,30 @@ describe('the chart view', () => {
     expect(page(null)).not.toContain('chart-strip');
     expect(text(page('Keys', {}, false))).toContain('Reconnecting to the server.');
     expect(text(page('Keys', { live: 'not-connected', now: null }))).toContain('Live not connected');
+  });
+});
+
+describe("the current section's stylesheet", () => {
+  const stylesheet = readStylesheet(resolve(import.meta.dirname, '../web/src/styles.css'));
+  const main: Element[] = [{ tag: 'html' }, { tag: 'body' }, { tag: 'div' }, { tag: 'main' }];
+  const row = (classes: string[]): Element[] => [...main, { tag: 'section', classes: ['song'] }, { tag: 'ol', classes: ['sections'] }, { tag: 'li', classes }];
+  const block: Element[] = [...main, { tag: 'section', classes: ['chart'] }, { tag: 'ol', classes: ['chart-blocks'] }, { tag: 'li', classes: ['chart-block', 'current'] }];
+  const lines: Element = { tag: 'div', classes: ['chart-lines'] };
+  // A rule's own `inherit` takes the parent's colour.
+  const color = (path: Element[]): string => {
+    const found = stylesheet.inherited(path, 'color');
+    return found === 'inherit' ? color(path.slice(0, -1)) : found;
+  };
+
+  // WCAG 2.1 AA asks 4.5:1 of normal text, and each of these is normal text by its size or weight.
+  it.each<{ name: string; surface: Element[]; inside?: Element[] }>([
+    { name: 'the setlist row', surface: row(['current']) },
+    { name: 'the setlist row of a skipped section a leader called back', surface: row(['current', 'skipped']) },
+    { name: "the chart block's lyrics", surface: block, inside: [lines, { tag: 'p', classes: ['chart-line'] }, { tag: 'span', classes: ['chart-lyric'] }] },
+    { name: "the chart block's bar count", surface: block, inside: [{ tag: 'span', classes: ['chart-block-bars'] }] },
+    { name: "the chart block's notes", surface: block, inside: [lines, { tag: 'p', classes: ['chart-note'] }] },
+  ])('keeps $name at 4.5:1 or more on the highlight', ({ surface, inside = [] }) => {
+    expect(contrast(color([...surface, ...inside]), stylesheet.value(surface, 'background')!)).toBeGreaterThanOrEqual(4.5);
   });
 });
 

@@ -22,8 +22,8 @@ import type { Target, TargetReport } from './target.ts';
 //
 //   "eos": {
 //     "hosts": [
-//       { "name": "iMac", "host": "192.168.10.113" },
-//       { "name": "Production Mac", "host": "192.168.10.111" }
+//       { "name": "iMac", "host": "192.0.2.21" },
+//       { "name": "Production Mac", "host": "192.0.2.22" }
 //     ],
 //     "cueList": 1
 //   }
@@ -125,20 +125,20 @@ function sectionProblems(section: Record<string, unknown>): string[] {
 // by the shared name rule. Each names the Mac by its name, with its address where it has one, or by
 // its place in the list when it has no name.
 function hostsProblems(hosts: unknown): string[] {
-  if (!Array.isArray(hosts) || hosts.length === 0) return ['The lights\' "hosts" must list the Macs that run Eos, each with a "name" and a "host", such as [{ "name": "iMac", "host": "192.168.10.113" }].'];
+  if (!Array.isArray(hosts) || hosts.length === 0) return ['The lights\' "hosts" must list the Macs that run Eos, each with a "name" and a "host", such as [{ "name": "iMac", "host": "192.0.2.21" }].'];
   const problems: string[] = [];
   // The first name of each name key, as written, so a later name that matches it names both.
   const names = new Map<string, string>();
   hosts.forEach((entry: unknown, index) => {
     const place = `Mac ${index + 1} in the lights' "hosts"`;
     if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) {
-      problems.push(`${place} must have a "name" and a "host", such as { "name": "iMac", "host": "192.168.10.113" }.`);
+      problems.push(`${place} must have a "name" and a "host", such as { "name": "iMac", "host": "192.0.2.21" }.`);
       return;
     }
     const { name, host, port } = entry as Record<string, unknown>;
     const mac = filled(name) ? `the lights' Mac "${name}"` : place;
     if (!filled(name)) problems.push(`${place} needs a "name", such as "iMac".`);
-    if (!filled(host)) problems.push(`${capitalized(mac)} needs a "host", the address of the Mac that runs Eos, such as "192.168.10.113".`);
+    if (!filled(host)) problems.push(`${capitalized(mac)} needs a "host", the address of the Mac that runs Eos, such as "192.0.2.21".`);
     if (port !== undefined && !whole(port, 1, 65535)) problems.push(`The "port" of ${mac}${filled(host) ? ` at ${host}` : ''} must be Eos's OSC TCP port, a whole number from 1 to 65535. Leave it out for 3032.`);
     if (!filled(name)) return;
     const first = names.get(nameKey(name));
