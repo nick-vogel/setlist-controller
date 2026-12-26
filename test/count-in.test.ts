@@ -979,6 +979,66 @@ describe('the lost-jump timer', () => {
   });
 });
 
+describe("the wait for a count-in's start, into a song at another tempo", () => {
+  // Live is stopped in song 1 at 120 BPM, and song 2 is at 60, so a count into it lasts twice as long as
+  // the same beats at the tempo Live had before the move. Live reports the jump, then the new tempo, and
+  // the start is lost, so nothing but the wait for the count's length ends the count-in. 1 Bar before song
+  // 2's Bridge is inside its Verse, so its start waits for the jump's report; 2 Bars is on the Verse's
+  // locator, so its start goes with the jump.
+  function pressedInto(bars: number) {
+    const noop = () => {};
+    const clock = manualClock();
+    const starts: string[] = [];
+    const controller = startPlaybackController(
+      {
+        onChange: noop,
+        jump: noop,
+        continuePlaying: noop,
+        startPlaying: () => starts.push('start'),
+        stopPlaying: noop,
+        setSongTime: noop,
+        loopOn: noop,
+        loopOff: noop,
+        setMetronome: noop,
+        requestCuePoints: noop,
+        renameCuePoint: noop,
+        fadeOut: noop,
+        fadeIn: noop,
+        countOff: noop,
+        fireCue: noop,
+        requestClipNames: noop,
+        muteGuide: noop,
+      },
+      clock,
+    );
+    controller.fromLive({ kind: 'connection', connected: true });
+    controller.fromLive({ kind: 'cue-points', cuePoints: OVERLAP_SET });
+    controller.fromLive({ kind: 'playing', playing: false });
+    controller.fromLive({ kind: 'tempo', bpm: 120 });
+    controller.fromLive({ kind: 'position', beats: 4 });
+    controller.fromLive({ kind: 'count-in-length', bars });
+
+    controller.command({ kind: 'count-in', song: 2, section: 3 });
+    controller.fromLive({ kind: 'position', beats: 32 });
+    controller.fromLive({ kind: 'tempo', bpm: 60 });
+    return { controller, clock, starts };
+  }
+
+  it.each([
+    { what: '1 bar, whose start waits for the jump', bars: 1, countMs: 4000 },
+    { what: '2 bars, whose start goes with the jump', bars: 2, countMs: 8000 },
+  ])("lasts the whole count at that song's tempo, for $what", ({ bars, countMs }) => {
+    const { controller, clock, starts } = pressedInto(bars);
+
+    clock.advance(countMs - 500);
+    expect(starts).toEqual(['start']);
+    expect(controller.snapshot()).toMatchObject({ playing: false, countIn: true, jump: { song: 2, section: 3 } });
+
+    clock.advance(1000);
+    expect(controller.snapshot()).toMatchObject({ playing: false, countIn: false, jump: null });
+  });
+});
+
 describe('the auto-stop', () => {
   // A 4-bar count: to song 1's Bridge from its Verse, and to song 2's Verse from its Count Off, which
   // sits on song 1's End.

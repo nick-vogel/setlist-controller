@@ -281,9 +281,13 @@ export function startPlaybackController(
   // Stops the timer that ends a held count-in Live never reported starting, once its whole count
   // would have played, or once a Stop's report would have come, while one runs.
   let startWait: (() => void) | null = null;
+  // The count that timer runs for, its beats and the clock time its start went, so a tempo Live reports
+  // since works its length out again. Null while no timer runs, and for a Stop's.
+  let countWait: { beats: number; since: number } | null = null;
   const cancelStartWait = () => {
     startWait?.();
     startWait = null;
+    countWait = null;
   };
   // Stops the timer that sends a held count-in's start once Live has had time to report its jump,
   // while one runs.
@@ -486,6 +490,7 @@ export function startPlaybackController(
     now: now(shown()),
     jump: waitingJump,
     countIn: countIn !== null,
+    ...countInNext(),
     starting: startSent(),
     ...(renameWaiting && { renaming: true as const }),
     endToggles,
@@ -515,6 +520,15 @@ export function startPlaybackController(
       return target !== null && target.song !== song;
     }
     return false;
+  };
+
+  // The section the song plays after a held count-in's target, by the planned jumps still to make, as the
+  // snapshot carries it. Nothing while no count-in is held.
+  const countInNext = (): Pick<PlaybackState, 'countInNext'> => {
+    const target = countIn && waitingJump;
+    const song = target && set?.songs.find((candidate) => candidate.number === target.song);
+    if (!target || target.section === 'end' || !song) return {};
+    return { countInNext: plannedNext(song.sections, target.section, spentIn(song.number)) };
   };
 
   // Whether a count-in holds its target, which Previous and Next move inside its song.
@@ -964,7 +978,9 @@ export function startPlaybackController(
   // into the count (abletonosc.ts setSongTime). The music comes back over the whole count, once: the
   // reports that move the playhead through it say nothing while the count-in is held
   // (enteredCountOff). The count, and the timer that ends a count-in Live never reports starting,
-  // run from here, where Live's count begins.
+  // run from here, where Live's count begins. Live reports a move's tempo after the move, so into a
+  // song at another tempo the timer is set again on that report (retimeStartWait). The fade in is not:
+  // none runs here, since a count-in starts from stopped, and a stop ends any fade.
   const startCount = () => {
     cancelLandingWait();
     if (!startWaits(countIn)) return false;
@@ -978,7 +994,16 @@ export function startPlaybackController(
     const ms = ((end - from) * 60_000) / tempo;
     countOff(ms, true);
     waitForStart(ms);
+    countWait = { beats: end - from, since: clock.now() };
     return true;
+  };
+
+  // Runs the timer of the count's start to the end of the count at Live's new tempo.
+  const retimeStartWait = () => {
+    if (!countWait) return;
+    const held = countWait;
+    waitForStart(Math.max(1, held.since + (held.beats * 60_000) / tempo - clock.now()));
+    countWait = held;
   };
 
   // Sends the held count-in's start once COUNT_IN_LANDING_MS passes with no report of its landing. It
@@ -1081,7 +1106,7 @@ export function startPlaybackController(
     const held = waitingJump;
     const song = held && set?.songs.find((candidate) => candidate.number === held.song);
     if (!held || held.section === 'end' || !song) return false;
-    const section = countInStep(song, held.section, direction);
+    const section = countInStep(song, held.section, direction, countInNext().countInNext ?? 'end');
     if (section === null) return false;
     retarget({ song: held.song, section });
     return true;
@@ -1576,6 +1601,7 @@ export function startPlaybackController(
           if (event.bpm > 0) {
             tempo = event.bpm;
             tempoReported = true;
+            retimeStartWait();
           }
           if (first && tempoReported && playing) break;
           return;

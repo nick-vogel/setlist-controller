@@ -20,6 +20,7 @@ export function NowPlaying({
   now,
   jump,
   countIn,
+  countInNext,
   loop,
   timings,
   position,
@@ -30,6 +31,7 @@ export function NowPlaying({
   now: Snapshot['now'];
   jump: Snapshot['jump'];
   countIn: Snapshot['countIn'];
+  countInNext: Snapshot['countInNext'];
   loop: Snapshot['loop'];
   timings: Snapshot['songTimings'];
   position: Snapshot['position'];
@@ -63,7 +65,7 @@ export function NowPlaying({
     );
   }
 
-  const next = nextSectionName(set, song, now, jump, countIn);
+  const next = nextSectionName(set, song, now, jump, countInNext);
 
   return (
     <section className="now-playing" aria-label="Now playing">

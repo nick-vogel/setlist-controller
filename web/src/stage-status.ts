@@ -20,11 +20,11 @@ export type StageStatus =
   | { kind: 'active'; song: string; section: string; next: string | null; transport: StageTransport };
 
 // The part of a snapshot the line reads.
-export type StageSnapshot = Pick<Snapshot, 'live' | 'set' | 'playing' | 'now' | 'jump' | 'countIn'>;
+export type StageSnapshot = Pick<Snapshot, 'live' | 'set' | 'playing' | 'now' | 'jump' | 'countIn' | 'countInNext'>;
 
 // The server out of reach comes first, since the snapshot is then the last one the page had; then
 // Live out of reach, then no set, then the playhead.
-export function stageStatus({ live, set, playing, now, jump, countIn }: StageSnapshot, connected: boolean): StageStatus {
+export function stageStatus({ live, set, playing, now, jump, countIn, countInNext }: StageSnapshot, connected: boolean): StageStatus {
   if (!connected) return { kind: 'server-lost', label: 'Reconnecting to the server.' };
   if (live === 'not-connected') return { kind: 'live-lost', label: 'Live not connected' };
   if (!set) return { kind: 'empty', label: 'Waiting for Live' };
@@ -43,5 +43,5 @@ export function stageStatus({ live, set, playing, now, jump, countIn }: StageSna
   const section = now && song?.sections[now.section];
   if (!now || !song || !section) return { kind: 'between', label: 'Between songs', transport };
 
-  return { kind: 'active', song: songTitle(song), section: section.name, next: nextSectionName(set, song, now, jump, countIn), transport };
+  return { kind: 'active', song: songTitle(song), section: section.name, next: nextSectionName(set, song, now, jump, countInNext), transport };
 }

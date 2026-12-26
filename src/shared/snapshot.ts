@@ -129,6 +129,10 @@ export type PlaybackState = {
   // stopped, Live plays the song's Count Off, and the jump lands where the Count Off ends. False
   // whenever jump is null, and for a tap, Next, Previous or Play from start.
   countIn: boolean;
+  // Present while countIn is true: the section the song plays after the count-in's target, an index into its
+  // sections, or 'end' for its End. It leaves out a planned jump already made in this play of the song, which the
+  // pages cannot tell, so they name it as Next and never work it out (setlist-controller#141).
+  countInNext?: number | 'end';
   // Whether a start the server sent while Live was stopped (Play, Play from start or Count in) waits
   // for Live to report it. The leader's Play is off until it does, or until the start counts as lost.
   starting: boolean;

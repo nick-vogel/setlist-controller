@@ -440,7 +440,7 @@ export function Page({
           {role === 'leader' && <LeaderViewSwitcher leaderView={leaderView} onLeaderView={onLeaderView} />}
         </div>
       )}
-      <NowPlaying live={live} set={snapshot.set} now={now} jump={jump} countIn={countIn} loop={loop} timings={snapshot.songTimings} position={snapshot.position} playing={playing} />
+      <NowPlaying live={live} set={snapshot.set} now={now} jump={jump} countIn={countIn} countInNext={snapshot.countInNext} loop={loop} timings={snapshot.songTimings} position={snapshot.position} playing={playing} />
       {controlsLive && (
         <section className="transport" aria-label="Transport">
           <StopButton available={liveReady} send={send} />
@@ -453,7 +453,7 @@ export function Page({
           <ClickButton metronome={metronome} available={liveReady} send={send} />
         </section>
       )}
-      {controlsLive && <SectionControls set={snapshot.set} now={now} jump={jump} countIn={countIn} loop={loop} available={connected} send={send} />}
+      {controlsLive && <SectionControls set={snapshot.set} now={now} jump={jump} countIn={countIn} countInNext={snapshot.countInNext} loop={loop} available={connected} send={send} />}
       {controlsLive && <JumpTargets set={snapshot.set} now={now} jump={jump} countIn={countIn} loop={loop} available={connected} send={send} />}
       {controlsLive && (
         <section className="set-actions" aria-label="Set">

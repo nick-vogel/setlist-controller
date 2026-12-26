@@ -138,7 +138,7 @@ const nowPlaying = (
   live: Snapshot['live'] = 'connected',
   loop: Snapshot['loop'] = null,
   countIn = false,
-) => renderToStaticMarkup(createElement(NowPlaying, { live, set: SET, now, jump, countIn, loop, timings: {}, position: null, playing: false }));
+) => renderToStaticMarkup(createElement(NowPlaying, { live, set: SET, now, jump, countIn, countInNext: undefined, loop, timings: {}, position: null, playing: false }));
 // The text a page shows, without its markup.
 const text = (markup: string) => markup.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
 // A pre-service check's problem lines, and the names under its Cannot match:, as the markup holds them.
@@ -174,29 +174,29 @@ describe('the now-playing block', () => {
   });
 
   it('shows no Next on the last section of a song with no End, and keeps the line in its place', () => {
-    const markup = renderToStaticMarkup(createElement(NowPlaying, { live: 'connected', set: NO_END_SET, now: NO_END_LAST, jump: null, countIn: false, loop: null, timings: {}, position: null, playing: false }));
+    const markup = renderToStaticMarkup(createElement(NowPlaying, { live: 'connected', set: NO_END_SET, now: NO_END_LAST, jump: null, countIn: false, countInNext: undefined, loop: null, timings: {}, position: null, playing: false }));
     expect(text(markup)).not.toContain('Next');
     expect(text(nowPlaying(PLAYING, null))).toContain('Next');
     expect(markup).toContain('class="now-next"');
   });
 
   // During a count-in the Count Off plays, but the band comes in on the target, so the Next line names
-  // the section after the target, in the target's song.
+  // the section after the target, in the target's song, which the server sends.
   it("names the section after a count-in's target on the Next line, and the one after the playhead for a tap", () => {
-    const markup = (set: SetList, section: number, countIn: boolean) =>
-      renderToStaticMarkup(createElement(NowPlaying, { live: 'connected', set, now: onSection(1, 0), jump: { song: 1, section }, countIn, loop: null, timings: {}, position: null, playing: false }));
-    const nextLine = (set: SetList, section: number, countIn: boolean) => text(/<p class="now-next">(.*?)<\/p>/.exec(markup(set, section, countIn))?.[1] ?? 'missing');
-    expect(nextLine(COUNT_IN_SET, 1, true)).toBe('Next Verse');
-    expect(nextLine(COUNT_IN_SET, 2, true)).toBe('Next Bridge');
-    expect(nextLine(COUNT_IN_SET, 3, true)).toBe('Next Pad');
-    expect(nextLine(COUNT_OFF_TO_END_SET, 2, true)).toBe('Next End');
-    expect(nextLine(COUNT_OFF_NO_END_SET, 2, true)).toBe('');
-    expect(markup(COUNT_OFF_NO_END_SET, 2, true)).toContain('class="now-next"');
+    const markup = (set: SetList, section: number, next?: number | 'end') =>
+      renderToStaticMarkup(createElement(NowPlaying, { live: 'connected', set, now: onSection(1, 0), jump: { song: 1, section }, countIn: next !== undefined, countInNext: next, loop: null, timings: {}, position: null, playing: false }));
+    const nextLine = (set: SetList, section: number, next?: number | 'end') => text(/<p class="now-next">(.*?)<\/p>/.exec(markup(set, section, next))?.[1] ?? 'missing');
+    expect(nextLine(COUNT_IN_SET, 1, 2)).toBe('Next Verse');
+    expect(nextLine(COUNT_IN_SET, 2, 3)).toBe('Next Bridge');
+    expect(nextLine(COUNT_IN_SET, 3, 4)).toBe('Next Pad');
+    expect(nextLine(COUNT_OFF_TO_END_SET, 2, 'end')).toBe('Next End');
+    expect(nextLine(COUNT_OFF_NO_END_SET, 2, 'end')).toBe('');
+    expect(markup(COUNT_OFF_NO_END_SET, 2, 'end')).toContain('class="now-next"');
     for (const section of [1, 2, 3]) {
-      expect(nextLine(COUNT_IN_SET, section, false), `tap to ${section}`).toBe('Next Intro');
-      expect(shape(markup(COUNT_IN_SET, section, true))).toBe(shape(markup(COUNT_IN_SET, section, false)));
+      expect(nextLine(COUNT_IN_SET, section), `tap to ${section}`).toBe('Next Intro');
+      expect(shape(markup(COUNT_IN_SET, section, section + 1))).toBe(shape(markup(COUNT_IN_SET, section)));
     }
-    expect(nextLine(COUNT_OFF_NO_END_SET, 2, false)).toBe('Next Intro');
+    expect(nextLine(COUNT_OFF_NO_END_SET, 2)).toBe('Next Intro');
   });
 });
 
@@ -225,8 +225,8 @@ describe('the loop line', () => {
 });
 
 describe('the section controls', () => {
-  const controls = (now: Snapshot['now'], loop: Snapshot['loop'], set: SetList = SET, jump: Snapshot['jump'] = null, countIn = false) =>
-    renderToStaticMarkup(createElement(SectionControls, { set, now, jump, countIn, loop, available: true, send: () => {} }));
+  const controls = (now: Snapshot['now'], loop: Snapshot['loop'], set: SetList = SET, jump: Snapshot['jump'] = null, countInNext?: number | 'end') =>
+    renderToStaticMarkup(createElement(SectionControls, { set, now, jump, countIn: countInNext !== undefined, countInNext, loop, available: true, send: () => {} }));
   // Each button's label and whether it is pressed and disabled, in order.
   const buttons = (markup: string) =>
     [...markup.matchAll(/<button([^>]*)>([^<]*)<\/button>/g)].map(([, attributes = '', label]) => ({
@@ -271,11 +271,11 @@ describe('the section controls', () => {
   // target cannot move: Previous on the section right after the Count Off, Next on the last section
   // before a Pad or End.
   it('enables Previous and Next during a count-in from its target, as the server judges them', () => {
-    const disabled = (set: SetList, section: number) => buttons(controls(onSection(1, 0), null, set, { song: 1, section }, true)).map((button) => button.disabled);
-    expect(disabled(COUNT_IN_SET, 1), 'Intro').toEqual([true, false, false]);
-    expect(disabled(COUNT_IN_SET, 2), 'Verse').toEqual([false, false, false]);
-    expect(disabled(COUNT_IN_SET, 3), 'Bridge, before the Pad').toEqual([false, false, true]);
-    expect(disabled(COUNT_OFF_TO_END_SET, 2), 'Chorus, before End').toEqual([false, false, true]);
+    const disabled = (set: SetList, section: number, next: number | 'end') => buttons(controls(onSection(1, 0), null, set, { song: 1, section }, next)).map((button) => button.disabled);
+    expect(disabled(COUNT_IN_SET, 1, 2), 'Intro').toEqual([true, false, false]);
+    expect(disabled(COUNT_IN_SET, 2, 3), 'Verse').toEqual([false, false, false]);
+    expect(disabled(COUNT_IN_SET, 3, 4), 'Bridge, before the Pad').toEqual([false, false, true]);
+    expect(disabled(COUNT_OFF_TO_END_SET, 2, 'end'), 'Chorus, before End').toEqual([false, false, true]);
   });
 
   it('enables Previous and Next from the section playing for a tap, as it does outside a count-in', () => {
@@ -298,6 +298,7 @@ describe('the section controls', () => {
       now: onSection(1, 0),
       jump: { song: 1, section },
       countIn: true,
+      countInNext: section + 1,
       connections: [],
       connectionProblems: [],
       devices: [],
@@ -2327,14 +2328,5 @@ describe('a skipped section and a planned jump', () => {
     const sections = song!.sections.map((section) => (section.name === 'Chorus' ? { ...section, skip: true as const } : section));
     expect(marksOf(sections, 3)).toEqual([]);
     expect(chartBlocks({ songs: [{ ...song!, sections }], warnings: [] }, 1).map(({ jump }) => jump)).toEqual([undefined, undefined, undefined, undefined, undefined]);
-  });
-
-  // The band comes in on a count-in's target, and from it the playhead goes where the flags send it.
-  it("names a count-in's target's planned next on the Next line, past a skip and along a planned jump", () => {
-    const nextLine = (section: number) =>
-      text(/<p class="now-next">(.*?)<\/p>/.exec(renderToStaticMarkup(createElement(NowPlaying, { live: 'connected', set: FLAGGED_SET, now: onSection(1, 0), jump: { song: 1, section }, countIn: true, loop: null, timings: {}, position: null, playing: false })))?.[1] ?? 'missing');
-    expect(nextLine(0)).toBe('Next Chorus');
-    expect(nextLine(2)).toBe('Next Bridge');
-    expect(nextLine(3)).toBe('Next Chorus');
   });
 });

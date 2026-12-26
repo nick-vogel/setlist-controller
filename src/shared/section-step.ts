@@ -1,5 +1,4 @@
 import { countInLandsOn, hasCountOff, isPad } from './count-in.ts';
-import { plannedNext } from './planned-order.ts';
 import { gapAfter, type JumpTarget, type SectionAddress, type SetList, type Song } from './snapshot.ts';
 
 // The rule for where Previous and Next go, which the server keeps, Safe Mode refuses by, and the
@@ -97,12 +96,11 @@ function sectionBefore(song: Song, index: number): number | null {
 }
 
 // The section Previous or Next moves a held count-in's target to from the one at `index`, or null when the
-// press does nothing. Next goes where the page's Next line says, the planned next with every planned jump
-// still to make, and Previous to the nearest section before that is not skipped, each only onto a section
-// a count-in can land on (setlist-controller#145).
-export function countInStep(song: Song, index: number, direction: 'next' | 'previous'): number | null {
-  const { sections } = song;
-  const target = direction === 'next' ? plannedNext(sections, index, new Set()) : sections.findLastIndex((section, at) => at < index && !section.skip);
+// press does nothing. Next goes where the page's Next line says, `next`, the snapshot's countInNext, and
+// Previous to the nearest section before that is not skipped, each only onto a section a count-in can land
+// on (setlist-controller#145).
+export function countInStep(song: Song, index: number, direction: 'next' | 'previous', next: number | 'end'): number | null {
+  const target = direction === 'next' ? next : song.sections.findLastIndex((section, at) => at < index && !section.skip);
   return target !== 'end' && countInLandsOn(song, target) ? target : null;
 }
 
