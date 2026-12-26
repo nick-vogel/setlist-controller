@@ -99,6 +99,9 @@ export type LiveBridge = {
   // Fires the clip in a Session slot. Live starts it on the next bar line while playing, and sends no
   // reply.
   fireClipSlot(track: number, slot: number): void;
+  // Stops the track's Session clips: one that waits for the bar line never starts, and one that plays stops on the next
+  // bar line. Live sends no reply.
+  stopTrackClips(track: number): void;
   // Asks Live for a track's volume, which comes back as a track-volume event.
   requestTrackVolume(track: number): void;
   // Sets a track's volume, 0 to 1. Live sends no reply.
@@ -243,6 +246,7 @@ export function startLiveBridge({ sendPort, receivePort, clock, onLiveEvent }: L
         requestTrackNames: () => send(abletonosc.getTrackNames()),
         requestClipNames: (track) => send(abletonosc.getClipNames(track)),
         fireClipSlot: (track, slot) => send(abletonosc.fireClipSlot(track, slot)),
+        stopTrackClips: (track) => send(abletonosc.stopTrackClips(track)),
         requestTrackVolume: (track) => send(abletonosc.getTrackVolume(track)),
         setTrackVolume: (track, volume) => send(abletonosc.setTrackVolume(track, volume)),
         setTrackMute: (track, muted) => send(abletonosc.setTrackMute(track, muted)),

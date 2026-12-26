@@ -169,6 +169,14 @@ export const fireClipSlot = (track: number, slot: number): OutMessage => ({
   args: [{ int: track }, { int: slot }],
 });
 
+// Stops a track's Session clips, and sends no reply (abletonosc/track.py at the pinned commit, which calls the track's
+// stop_all_clips with no argument, so Live's default, Quantized=True). Live's API documents it as "Stop running and
+// triggered clip and slots on this track", so it takes back a clip that waits for the bar line, and a clip that plays
+// stops by the 1-bar launch quantization, on the next bar line. AbletonOSC's /live/clip_slot/stop is not enough: Live
+// documents a slot's stop for clips that play or record, and says nothing of one that only waits. Read in the source
+// and the docs, not yet seen on real Live: the contract check's clip-stop step is what confirms it.
+export const stopTrackClips = (track: number): OutMessage => ({ address: '/live/track/stop_all_clips', args: [{ int: track }] });
+
 // Whether the clip in a Session slot plays. AbletonOSC answers on this address with the track's index,
 // the slot's index and the value. Only the contract check reads it.
 export const CLIP_SLOT_IS_PLAYING = '/live/clip_slot/get/is_playing';

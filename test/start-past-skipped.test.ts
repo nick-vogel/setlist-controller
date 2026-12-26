@@ -39,6 +39,7 @@ function sentFor(cuePoints: CuePoint[], position: number, command: Command) {
       fadeIn: noop,
       countOff: (ms) => sent.push(`music back in ${ms}`),
       fireCue: noop,
+      stopCue: noop,
       requestClipNames: noop,
       muteGuide: noop,
     },

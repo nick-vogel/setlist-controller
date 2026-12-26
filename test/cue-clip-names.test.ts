@@ -356,6 +356,7 @@ describe("a read of the cue clips' names, in the controller alone", () => {
         fadeIn: noop,
         countOff: noop,
         fireCue: noop,
+        stopCue: noop,
         requestClipNames: (track) => reads.push(track),
         muteGuide: noop,
       },

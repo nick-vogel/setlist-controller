@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { toReport } from '../src/contract/report.ts';
 import { INTERRUPTED } from '../src/contract/run.ts';
 import { TEST_SET_TRACKS } from '../src/contract/test-set.ts';
-import { CLIP_NAMES, FIRE, GET_MUTE, GET_VOLUME, SET_MUTE, SET_VOLUME, START, START_VOLUMES, STOP, TRACK_DATA, TRACK_NAMES, closeLive, interruptedRun, live } from './contract-harness.ts';
+import { CLIP_NAMES, FIRE, GET_MUTE, GET_VOLUME, SET_MUTE, SET_VOLUME, START, START_VOLUMES, STOP, STOP_CLIPS, TRACK_DATA, TRACK_NAMES, closeLive, interruptedRun, live } from './contract-harness.ts';
 
 // The contract check against the in-process fake Live: the fade's volumes, the guide's mute, the track names and the
 // CUES track's clip.
@@ -119,9 +119,9 @@ describe('the contract check, the tracks', () => {
     expect(live?.received.filter((message) => message.address === CLIP_NAMES)).toEqual([{ address: CLIP_NAMES, args: [3], types: 'i' }]);
   }, 10_000);
 
-  it('records that a fired clip starts on the next bar line, from the CUES track first slot', async () => {
-    // The stop the continue-after-stop step sends first comes after the fire step has recorded what it
-    // saw. The run takes about 14 s to get there, the metronome step included.
+  it('records that a fired clip starts on the next bar line, from the CUES track first slot, and what a stop of its track does to it', async () => {
+    // The stop the continue-after-stop step sends first comes after the fire step and the clip-stop step have
+    // recorded what they saw. The run takes about 22 s to get there, the metronome step included.
     const { running, interrupt } = await interruptedRun(
       (message) => {
         const received = live?.received ?? [];
@@ -129,13 +129,16 @@ describe('the contract check, the tracks', () => {
         return fired >= 0 && message.address === STOP && received.indexOf(message) > fired;
       },
       TEST_SET_TRACKS,
-      18_000,
+      28_000,
     );
 
     interrupt();
     const record = await running;
 
-    expect(live?.received.filter((message) => message.address === FIRE)).toEqual([{ address: FIRE, args: [3, 0], types: 'ii' }]);
+    // The fire step's one fire, then the clip-stop step's stops and fires.
+    const fire = { address: FIRE, args: [3, 0], types: 'ii' };
+    const stop = { address: STOP_CLIPS, args: [3], types: 'i' };
+    expect(live?.received.filter((message) => message.address === FIRE || message.address === STOP_CLIPS)).toEqual([fire, stop, fire, stop, fire, stop, fire]);
     expect(record.steps.find((step) => step.name === 'clip-slot-fire')?.observations).toEqual({
       'is_playing reply types': 'iiF iiT',
       'playing before the bar line': 'no',
@@ -143,8 +146,17 @@ describe('the contract check, the tracks', () => {
       'starts on the next bar line': 'yes',
     });
     expect(toReport(record)).toContain('| A fired clip starts on the next bar line | yes | yes |');
+    expect(record.steps.find((step) => step.name === 'clip-stop')).toMatchObject({
+      observations: {
+        'a playing clip plays on to the bar line': 'yes',
+        'a waiting clip never starts': 'yes',
+        'a clip fired after the stop starts': 'yes',
+      },
+      notes: [],
+    });
+    expect(toReport(record)).toContain("| A stop of the track's clips takes back a fired clip that waits for the bar line | yes | yes |");
     expect(toReport(record)).toContain('- CUES (not grouped)');
-  }, 24_000);
+  }, 34_000);
 
   it("warns when the set's tracks are not the test set's, naming both lists", async () => {
     // The metronome and mute steps both run before Live starts, and with no track at the mute step's index the mute

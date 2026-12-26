@@ -540,6 +540,7 @@ describe('a set with no GUIDE track', () => {
         fadeIn: noop,
         countOff: noop,
         fireCue: noop,
+        stopCue: noop,
         requestClipNames: noop,
         muteGuide: noop,
       },

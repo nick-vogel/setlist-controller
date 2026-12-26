@@ -253,23 +253,31 @@ export function startFakeLive({
   // A Session clip fired while playing waits for the next bar line, as Live's 1-bar global launch
   // quantization makes it, then plays until the transport stops or a newer fire on its track starts.
   // The wait is counted in beats played, so a jump or a loop wrap on the way does not move it. A newer
-  // fire on the track replaces a waiting one. Every slot holds a clip, and a clip plays on past its
+  // fire on the track replaces a waiting one, and so does a stop of the track's clips, which waits for
+  // the same bar line: the clip that waited never starts, one that plays stops there, and a fire after
+  // the stop replaces it (abletonosc.ts stopTrackClips; the contract check's clip-stop step). Every slot holds a clip, and a clip plays on past its
   // end, since the fake Live knows no clip's length. What Live does with a fire while stopped is
   // unconfirmed; here it waits for nothing and never starts, and the controller never sends one.
   const fired: { track: number; slot: number }[] = [];
-  const queued = new Map<number, { slot: number; beatsLeft: number }>();
+  // The slot is null for a stop.
+  const queued = new Map<number, { slot: number | null; beatsLeft: number }>();
   const playingClips = new Map<number, number>();
   const fire = (track: number, slot: number) => {
     fired.push({ track, slot });
     if (!transport.playing) return;
     queued.set(track, { slot, beatsLeft: barLineAfter(transport.position) - transport.position });
   };
+  const stopClips = (track: number) => {
+    if (!transport.playing) return;
+    queued.set(track, { slot: null, beatsLeft: barLineAfter(transport.position) - transport.position });
+  };
   const startQueued = (beats: number) => {
     for (const [track, clip] of queued) {
       clip.beatsLeft -= beats;
       if (clip.beatsLeft > 0) continue;
       queued.delete(track);
-      playingClips.set(track, clip.slot);
+      if (clip.slot === null) playingClips.delete(track);
+      else playingClips.set(track, clip.slot);
     }
   };
 
@@ -447,6 +455,11 @@ export function startFakeLive({
       // The track and the slot as python-osc decodes two ints. Sends no reply.
       const [track, slot] = message.args;
       if (message.types.startsWith('ii') && typeof track === 'number' && typeof slot === 'number' && tracks[track]) fire(track, slot);
+    } else if (message.address === '/live/track/stop_all_clips') {
+      // AbletonOSC reads the index as int() does, so a float names a track too. Sends no reply.
+      const [index] = message.args;
+      const track = typeof index === 'number' ? Math.trunc(index) : -1;
+      if (tracks[track]) stopClips(track);
     } else if (message.address === '/live/clip_slot/get/is_playing') {
       // Answers with the track's index, the slot's index and the value. A track that is not in the set
       // gets no answer.
