@@ -1,4 +1,5 @@
 import { countInLandsOn, hasCountOff, isPad } from './count-in.ts';
+import { plannedNext } from './planned-order.ts';
 import { gapAfter, type JumpTarget, type SectionAddress, type SetList, type Song } from './snapshot.ts';
 
 // The rule for where Previous and Next go, which the server keeps, Safe Mode refuses by, and the
@@ -15,8 +16,8 @@ import { gapAfter, type JumpTarget, type SectionAddress, type SetList, type Song
 // section, and from a song's End back to that song's last section. A Pad after the last section is not
 // part of it, so an `across` Next from the last section passes over the Pad, to the End or into the next
 // song at once (setlist-controller#94), but steps onto it where there is no End and no song to cross to.
-// Only the adjacent song counts, and one with no section to land on refuses the step. A held
-// count-in is not this rule's business: its callers keep it inside the held song.
+// Only the adjacent song counts, and one with no section to land on refuses the step. While a
+// count-in is held both move its target instead, by countInStep below, which never leaves the held song.
 
 const EPSILON = 1e-4;
 
@@ -86,6 +87,15 @@ function sectionBefore(song: Song, index: number): number | null {
   const before = song.sections.findLastIndex((section, at) => at < index && !section.skip);
   if (before !== -1) return before;
   return song.sections[index]?.skip ? null : index;
+}
+
+// The section Previous or Next moves a held count-in's target to from the one at `index`, or null when the
+// press does nothing. Next goes where the page's Next line says, the planned next with every planned jump
+// still to make, and Previous to the nearest section before that is not skipped, each only onto a section
+// a count-in can land on (setlist-controller#145).
+export function countInStep(song: Song, index: number, direction: 'next' | 'previous'): number | null {
+  const target = direction === 'next' ? plannedNext(song.sections, index, new Set()) : song.sections.findLastIndex((section, at) => at < index && !section.skip);
+  return target !== 'end' && countInLandsOn(song, target) ? target : null;
 }
 
 // Whether a step from the section at `from` to the one at `to` goes from the song's music onto the Pad

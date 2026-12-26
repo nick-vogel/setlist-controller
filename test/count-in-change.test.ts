@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { CuePoint } from '../src/fake-live/fake-live.ts';
 import { PROBE_INTERVAL_MS } from '../src/server/live-bridge.ts';
 import type { ProducerSnapshot, Snapshot } from '../src/shared/snapshot.ts';
+import { stageStatus } from '../web/src/stage-status.ts';
 import { fakeTarget } from './fake-target.ts';
 import { heardCountIn, loaded, startRig, type Client, type Rig } from './harness.ts';
 
@@ -309,6 +310,56 @@ describe('Next and Previous during the count', () => {
     expect(landed.now?.section).toBe(INTRO);
     expect(landed.jump).toBeNull();
     expect(landed.countIn).toBe(false);
+  });
+
+  it('Next passes over a skipped section, to the section the Next line names', async () => {
+    rig = await startRig(
+      [
+        { name: '1 - Count Off', time: 0 },
+        { name: '1 - Intro', time: 8 },
+        { name: '1 - Verse 1', time: 24 },
+        { name: '1 - Verse 2 +SKIP', time: 40 },
+        { name: '1 - Chorus', time: 48 },
+        { name: '1 - End', time: 56 },
+      ],
+      { playing: false, position: 40 },
+    );
+    const leader = await rig.connectLeader();
+    await leader.snapshot(at(40));
+    leader.send(countIn(2));
+    const held = await leader.snapshot((snapshot) => target(2)(snapshot) && snapshot.playing);
+    expect(stageStatus(held, true)).toMatchObject({ next: 'Chorus' });
+
+    leader.send({ kind: 'next' });
+    await leader.flush();
+    const moved = leader.received.at(-1)!;
+    expect(moved.countIn).toBe(true);
+    expect(stageStatus(moved, true)).toMatchObject({ transport: { kind: 'count-in', label: 'Count in to Chorus' } });
+  });
+
+  // The Bridge plays the Chorus after it, by its planned jump.
+  it('Next goes to a planned jump\'s target as the Next line says, and Previous passes over a skipped section', async () => {
+    rig = await startRig(
+      [
+        { name: '1 - Count Off', time: 0 },
+        { name: '1 - Intro', time: 8 },
+        { name: '1 - Chorus', time: 24 },
+        { name: '1 - Verse 2 +SKIP', time: 40 },
+        { name: '1 - Bridge >>> Chorus', time: 48 },
+        { name: '1 - Ending', time: 56 },
+        { name: '1 - End', time: 64 },
+      ],
+      { playing: false, position: 48 },
+    );
+    const leader = await rig.connectLeader();
+    await leader.snapshot(at(48));
+    leader.send(countIn(4));
+    const held = await leader.snapshot((snapshot) => target(4)(snapshot) && snapshot.playing);
+    expect(stageStatus(held, true)).toMatchObject({ next: 'Chorus' });
+
+    await press('next', 2, leader);
+    await press('next', 4, leader);
+    await press('previous', 2, leader);
   });
 
   it('Next stops on the last section before End, in 6/8', async () => {
