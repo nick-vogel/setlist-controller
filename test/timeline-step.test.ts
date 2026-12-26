@@ -10,8 +10,8 @@ import { fakeTarget, type FakeTarget } from './fake-target.ts';
 import { loaded, startRig, type Client, type Rig } from './harness.ts';
 
 // Timeline view's Previous and Next cross into the neighbouring song (setlist-controller#53). The page
-// says so with `across` on the command; Setlist view, the producer page and the pedal send the bare
-// command, which never leaves the song.
+// says so with `across` on the command; Setlist view and the producer page send the bare
+// command, which never leaves the song; the pedal is in pedal.test.ts.
 
 let rig: Rig | undefined;
 

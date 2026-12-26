@@ -495,7 +495,7 @@ export function startPlaybackController(
 
   // Whether Safe Mode refuses this command while Live plays: any jump or Play from start aimed at
   // another song is blocked while safeMode is true and Live is playing, and so is a Previous or Next
-  // from Timeline view that would cross into another song. A held count-in keeps Previous and Next
+  // from Timeline view or the pedal that would cross into another song. A held count-in keeps Previous and Next
   // inside its song, so they are never refused then. Play from start after a Stop whose report has
   // not arrived yet starts Live from stopped rather than jumping while playing, so it is not guarded.
   const refuses = (command: Command): boolean => {
@@ -520,13 +520,13 @@ export function startPlaybackController(
   // section gets its spoken cue as a tap does (cueJump). A step that goes nowhere is ignored, and so
   // is one to a section or End the set does not have. A step from Timeline view, `across`, made while
   // Live is stopped with nothing on its way, parks at the start of its target section, or on the End, as
-  // a seek does, so Play starts there; a bare step leaves Play to resume from the stop point
-  // (setlist-controller#13).
-  const step = (direction: 'next' | 'previous', across: boolean) => {
+  // a seek does, so Play starts there; a bare step, and one from the foot pedal, leaves Play to
+  // resume from the stop point (setlist-controller#13).
+  const step = ({ kind: direction, across, pedal }: Extract<Command, { kind: 'next' | 'previous' }>) => {
     const current = now(shown());
-    const target = set ? stepTarget(set, current, shown(), direction, across) : null;
+    const target = set ? stepTarget(set, current, shown(), direction, across === true) : null;
     if (!target) return false;
-    const parks = across && !playing && !stopSent() && !startSent() && !countIn;
+    const parks = across && !pedal && !playing && !stopSent() && !startSent() && !countIn;
     const landings = parked?.landings ?? [];
     if (target.section !== 'end') {
       const section = sectionAt(set, target);
@@ -1806,7 +1806,7 @@ export function startPlaybackController(
         }
         // Both count from the section playing, not from a waiting jump, so a second press before the
         // downbeat asks for the same section again. With no section playing both are ignored, but from
-        // a song's End. A bare Previous or Next never leaves the song; one from Timeline view, with
+        // a song's End. A bare Previous or Next never leaves the song; one from Timeline view or the pedal, with
         // `across`, crosses into the neighbouring song by the rule in section-step.ts, which Safe Mode
         // refuses while Live plays (refuses). During a count-in both count from its target instead, with
         // or without `across`, and move it by countInStep, Next to the section the Next line names and
@@ -1817,7 +1817,7 @@ export function startPlaybackController(
             if (!stepCountIn('next')) return;
             break;
           }
-          if (!step('next', command.across === true)) return;
+          if (!step(command)) return;
           break;
         }
         case 'previous': {
@@ -1825,7 +1825,7 @@ export function startPlaybackController(
             if (!stepCountIn('previous')) return;
             break;
           }
-          if (!step('previous', command.across === true)) return;
+          if (!step(command)) return;
           break;
         }
         case 'refresh':

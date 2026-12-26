@@ -29,12 +29,14 @@ export type Command =
   | { kind: 'loop' }
   // Jump to the next section in the current song, or to its End from its last section. Timeline view
   // sends `across`, which lets Next leave the song: from the last section of a song with no End cue,
-  // or from a song's End, it goes to the next song's first section (section-step.ts).
-  | { kind: 'next'; across?: true }
+  // or from a song's End, it goes to the next song's first section (section-step.ts). The foot pedal sends
+  // `across` too, with `pedal`, which no page can send: pressed while Live is stopped, it leaves Play to
+  // resume from the stop point (setlist-controller#95).
+  | { kind: 'next'; across?: true; pedal?: true }
   // Jump to the previous section in the current song, or back to the start of its first section.
   // Timeline view sends `across`, which lets Previous leave the song: on its first section, or from
-  // its End, it goes to the last section of the song before (section-step.ts).
-  | { kind: 'previous'; across?: true }
+  // its End, it goes to the last section of the song before (section-step.ts). `pedal` is as for Next.
+  | { kind: 'previous'; across?: true; pedal?: true }
   // Read the set from Live again, at once.
   | { kind: 'refresh' }
   // Fade the music to silence over 6 seconds. Live plays on.
