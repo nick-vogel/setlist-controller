@@ -1,6 +1,7 @@
 import {
   CLIP_STARTS_ON_BAR_LINE,
   CONTINUE_IGNORES_SET,
+  FIRE_REPLACES_STOP,
   LOCATORS,
   PARKED_PLAYS_FROM_BAR,
   PLAYHEAD_AFTER_STOP,
@@ -15,6 +16,8 @@ import {
   SET_LEAVES_LOOP_ON,
   SET_REPORTED,
   START_IGNORES_SET,
+  STOP_LETS_CLIP_PLAY_ON,
+  STOP_TAKES_BACK_WAITING_CLIP,
   type RunRecord,
   type Value,
 } from './run.ts';
@@ -62,6 +65,9 @@ const BEHAVIOURS: { label: string; step: string; observation: string; fake: stri
   { label: 'continue_playing after a stop and a jump resumes at the stop point', ...RESUMES_AT_STOP_POINT, fake: 'yes' },
   { label: 'A second quantized jump replaces a waiting one', ...SECOND_JUMP_REPLACES, fake: 'yes' },
   { label: 'A fired clip starts on the next bar line', ...CLIP_STARTS_ON_BAR_LINE, fake: 'yes' },
+  { label: "A stop of the track's clips takes back a fired clip that waits for the bar line", ...STOP_TAKES_BACK_WAITING_CLIP, fake: 'yes' },
+  { label: "A stop of the track's clips lets a playing clip play on to the bar line", ...STOP_LETS_CLIP_PLAY_ON, fake: 'yes' },
+  { label: "A clip fired after a stop of the track's clips starts on the bar line", ...FIRE_REPLACES_STOP, fake: 'yes' },
   { label: 'Where Live leaves the playhead after stop_playing', ...PLAYHEAD_AFTER_STOP, fake: 'at stop point' },
   { label: 'A set current_song_time while stopped is reported at once', ...SET_REPORTED, fake: 'yes' },
   { label: 'A set current_song_time while stopped leaves the loop on', ...SET_LEAVES_LOOP_ON, fake: 'yes' },

@@ -32,7 +32,7 @@ describe('the contract check, starting and stopping Live', () => {
         return continued >= 0 && message.address === JUMP && received.indexOf(message) > continued;
       },
       TEST_SET_TRACKS,
-      22_000,
+      32_000,
     );
 
     interrupt();
@@ -41,7 +41,7 @@ describe('the contract check, starting and stopping Live', () => {
     const observed = (step: string, observation: string) => record.steps.find((candidate) => candidate.name === step)?.observations[observation];
     expect(observed('jump-then-start', 'plays from the locator')).toBe('yes');
     expect(observed('continue-after-stop', 'resumes at the stop point')).toBe('yes');
-  }, 28_000);
+  }, 38_000);
 
   it('records how a set current_song_time while stopped behaves, as the fake Live assumes from setlist-controller-archive#619', async () => {
     // The parked seek step starts Live in the Chorus again once it has recorded what it saw: the third
@@ -55,7 +55,7 @@ describe('the contract check, starting and stopping Live', () => {
         return firstSet >= 0 && message.address === START && received.slice(firstSet).filter((candidate) => candidate.address === START).length >= 3;
       },
       TEST_SET_TRACKS,
-      25_000,
+      35_000,
     );
 
     interrupt();
@@ -74,5 +74,5 @@ describe('the contract check, starting and stopping Live', () => {
       [START],
       [SET_TIME, 24],
     ]);
-  }, 30_000);
+  }, 40_000);
 });
