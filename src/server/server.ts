@@ -238,8 +238,11 @@ export async function startServer(options: ServerOptions): Promise<Server> {
     // The names of the CUES track's clips, which the controller reads after the track names.
     requestClipNames: (track) => live.requestClipNames(track),
     // The GUIDE track goes quiet while a spoken cue takes its place. The fade sets volumes only, and
-    // keeps GUIDE's level, so mute and fade never fight.
-    muteGuide: (track, muted) => live.setTrackMute(track, muted),
+    // keeps GUIDE's level, so mute and fade never fight. The read after it tells whether Live got it.
+    muteGuide: (track, muted) => {
+      live.setTrackMute(track, muted);
+      live.requestTrackMute(track);
+    },
     // Every Fade out the controller accepts pauses the targets that follow the track timing, whatever
     // the fade then does with it, since the band is leaving the track timing either way.
     fadeOut: () => {

@@ -194,7 +194,7 @@ export const setTrackMute = (track: number, muted: boolean): OutMessage => ({
 });
 
 // A track's mute. AbletonOSC answers on this address with the track's index (an int) and the value,
-// Live's bool going out as T or F. Only the contract check reads it.
+// Live's bool going out as T or F. The controller reads GUIDE's back after each mute it sends.
 export const TRACK_MUTE = '/live/track/get/mute';
 
 export const getTrackMute = (track: number): OutMessage => ({ address: TRACK_MUTE, args: [{ int: track }] });

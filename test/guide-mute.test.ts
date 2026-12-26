@@ -302,6 +302,91 @@ describe('the file order', () => {
     await settled();
     expect(guideMuted()).toBe(true);
   });
+
+  // A count-in to the Bridge at 48, moved to the Tag, whose jump has gone to Live. Previous in the late window before
+  // 48 asks for the Bridge again, but Live has already jumped to the Tag, so it plays the Tag's one bar and goes back.
+  it('keeps the guide muted for a late change whose replaced jump Live has already made, through the bar it plays out of the file order', async () => {
+    rig = await startRig(SET, { playing: false, position: 17, tracks: TRACKS, countInDuration: 3 });
+    const leader = await rig.connectLeader();
+    await leader.snapshot((snapshot) => at(17)(snapshot) && snapshot.cuesTrack === 'found');
+    await heardCountIn(rig, leader, 18);
+    leader.send({ kind: 'count-in', song: 1, section: BRIDGE });
+    await leader.snapshot((snapshot) => snapshot.countIn && snapshot.playing && snapshot.position === 32);
+    leader.send({ kind: 'next' });
+    await leader.snapshot((snapshot) => snapshot.jump?.section === TAG);
+    await advance(leader, 12.25, 44.25);
+    // The count-in's own jump, then the Tag's.
+    await vi.waitFor(() => expect(rig?.received(JUMP)).toHaveLength(2));
+    await vi.waitFor(() => expect(guideMuted()).toBe(true));
+    await advance(leader, 3.625, 47.875);
+
+    // Live crosses the bar line at 48 into the Tag before Previous reaches it, and before the server hears of it.
+    rig.live.holdReplies();
+    rig.live.advance(0.25 * BEAT_MS);
+    leader.send({ kind: 'previous' });
+    await vi.waitFor(() => expect(rig?.received(JUMP)).toHaveLength(3));
+    rig.live.releaseReplies();
+
+    const inTag = await leader.snapshot(at(56.125));
+    expect(inTag.now?.section).toBe(TAG);
+    expect(inTag.jump?.section).toBe(BRIDGE);
+    await settled();
+    expect(guideMuted()).toBe(true);
+
+    const landed = await advance(leader, 4, 48.125);
+    expect(landed.now?.section).toBe(BRIDGE);
+    await vi.waitFor(() => expect(guideMuted()).toBe(false));
+  });
+
+  // The same presses, with Live taking Previous before the bar line, so it goes to the Bridge as the song file does.
+  it('unmutes the guide at the bar line for a late change Live took in time, which plays in the file order', async () => {
+    rig = await startRig(SET, { playing: false, position: 17, tracks: TRACKS, countInDuration: 3 });
+    const leader = await rig.connectLeader();
+    await leader.snapshot((snapshot) => at(17)(snapshot) && snapshot.cuesTrack === 'found');
+    await heardCountIn(rig, leader, 18);
+    leader.send({ kind: 'count-in', song: 1, section: BRIDGE });
+    await leader.snapshot((snapshot) => snapshot.countIn && snapshot.playing && snapshot.position === 32);
+    leader.send({ kind: 'next' });
+    await leader.snapshot((snapshot) => snapshot.jump?.section === TAG);
+    await advance(leader, 12.25, 44.25);
+    await vi.waitFor(() => expect(rig?.received(JUMP)).toHaveLength(2));
+    await advance(leader, 3.625, 47.875);
+    leader.send({ kind: 'previous' });
+    await vi.waitFor(() => expect(rig?.received(JUMP)).toHaveLength(3));
+    expect(guideMuted()).toBe(true);
+
+    const inBridge = await advance(leader, 0.25, 48.125);
+    expect(inBridge.now?.section).toBe(BRIDGE);
+    await vi.waitFor(() => expect(guideMuted()).toBe(false));
+  });
+});
+
+// Next pressed just after a downbeat, before Live's report of it: the server still sees the section before, whose next
+// one is the section Live has just started, so Live plays its first bar and then goes back to its start.
+describe('Next just after a downbeat Live has not reported yet', () => {
+  it.each([
+    ['a section', 31.875, CHORUS, 32.125],
+    ['a one-bar section', 55.875, TAG, 56.125],
+  ])('mutes the guide until the restart of %s lands', async (_name, reported, section, played) => {
+    const leader = await playingFrom(reported - 1);
+    await advance(leader, 1, reported);
+    rig!.live.holdReplies();
+    rig!.live.advance(0.25 * BEAT_MS);
+    rig!.clock.advance(0.25 * BEAT_MS);
+    leader.send({ kind: 'next' });
+    await vi.waitFor(() => expect(rig?.received(JUMP)).toHaveLength(1));
+    await vi.waitFor(() => expect(guideMuted()).toBe(true));
+    rig!.live.releaseReplies();
+
+    const inside = await advance(leader, 3.5, played + 3.5);
+    expect(inside).toMatchObject({ now: { section }, jump: { section } });
+    await settled();
+    expect(guideMuted()).toBe(true);
+
+    const landed = await advance(leader, 0.5, played);
+    expect(landed.now?.section).toBe(section);
+    await vi.waitFor(() => expect(guideMuted()).toBe(false));
+  });
 });
 
 describe('a loop', () => {
@@ -410,6 +495,52 @@ describe('the mute window closing early', () => {
     const lost = await advance(leader, 4, 28.25);
     expect(lost.jump).toBeNull();
     await vi.waitFor(() => expect(guideMuted()).toBe(false));
+  });
+});
+
+describe('a guide message lost on its way to Live', () => {
+  const GET_MUTE = '/live/track/get/mute';
+
+  // On the landing at 24 the guide's unmute goes out. From there to the end no other mute window opens.
+  async function landing(lose: string): Promise<Client> {
+    const leader = await playingFrom(17);
+    leader.send(tap(BRIDGE));
+    await vi.waitFor(() => expect(guideMuted()).toBe(true));
+    await advance(leader, 3.25, 20.25);
+    await settled();
+    await advance(leader, 3.5, 23.75);
+    await settled();
+    rig?.live.loseNext(lose);
+    await advance(leader, 0.5, 48.25);
+    await vi.waitFor(() => expect(rig?.live.lost.map(({ address }) => address)).toEqual([lose]));
+    return leader;
+  }
+
+  it('sends a lost unmute again, so the guide comes back with no new mute window', async () => {
+    await landing(SET_MUTE);
+    await vi.waitFor(() => expect(guideMuted()).toBe(false));
+    onlyGuideMessaged();
+  });
+
+  it('sends the unmute again when Live never answers the read of it', async () => {
+    await landing(GET_MUTE);
+    const sent = muteMessages().length;
+    await settled();
+    expect(muteMessages()).toHaveLength(sent);
+    await settled();
+    await vi.waitFor(() => expect(muteMessages()).toHaveLength(sent + 1));
+    expect(guideMuted()).toBe(false);
+  });
+
+  // The controller checks its own message once, so a mute the operator sets at the laptop later stays.
+  it('leaves a mute the operator sets in Live alone', async () => {
+    await playingFrom(17);
+    await settled();
+    rig?.live.setMute(GUIDE, true);
+    await settled();
+    await settled();
+    expect(guideMuted()).toBe(true);
+    expect(muteMessages()).toEqual([[GUIDE, 0]]);
   });
 });
 
