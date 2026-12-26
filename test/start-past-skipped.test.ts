@@ -145,14 +145,14 @@ const next = (client: Client, matches: (snapshot: Snapshot) => boolean) => {
   return client.snapshot((snapshot) => client.received.indexOf(snapshot) >= start && matches(snapshot));
 };
 
-// The rig in song 1 after a Fade out that is silent, with one target the Fade out paused.
-async function fadedOut() {
+// The rig playing from `position` after a Fade out that is silent, a beat on, with one target the Fade out paused.
+async function fadedOut(position: number) {
   const target = fakeTarget({ name: 'fading', label: 'Fading', pausesOnFade: true });
-  const started = await startRig(TWO_SONGS, { playing: true, position: 1, tracks: TRACKS }, { targets: [target] });
+  const started = await startRig(TWO_SONGS, { playing: true, position, tracks: TRACKS }, { targets: [target] });
   rig = started;
   const producer = await started.connectProducer();
   const leader = await started.connectLeader();
-  await leader.snapshot((snapshot) => loaded(snapshot) && near(snapshot.position, 1));
+  await leader.snapshot((snapshot) => loaded(snapshot) && near(snapshot.position, position));
   await producer.snapshot((snapshot) => loaded(snapshot) && snapshot.connections[0]?.connection === 'online');
   const arm = (snapshot: ProducerSnapshot) => snapshot.connections[0]?.arm;
   const armed = producer.snapshot((snapshot) => arm(snapshot) === 'armed');
@@ -162,7 +162,7 @@ async function fadedOut() {
   leader.send({ kind: 'fade-out' });
   await paused;
   await vi.waitFor(() => expect(started.received(GET_VOLUME)).toHaveLength(TRACKS.length));
-  const moved = next(leader, (snapshot) => near(snapshot.position, 2));
+  const moved = next(leader, (snapshot) => near(snapshot.position, position + 1));
   started.live.advance(BEAT_MS);
   await moved;
   await started.advanceConnected(6000);
@@ -172,12 +172,16 @@ async function fadedOut() {
 }
 
 describe('Play from start of a song with no Count Off and its first section skipped, after a Fade out', () => {
-  it('while Live plays, lands on the first section that is not skipped with the music and the paused target back', async () => {
-    const { started, producer, leader, target } = await fadedOut();
+  it.each([
+    { from: 'song 1', position: 1 },
+    { from: 'the Bridge of the same song', position: 49 },
+    { from: 'the section it starts on', position: 41 },
+  ])('while Live plays $from, lands on the first section that is not skipped with the music and the paused target back', async ({ position }) => {
+    const { started, producer, leader, target } = await fadedOut(position);
     leader.send({ kind: 'play-from-start', song: 2 });
     await vi.waitFor(() => expect(started.received(JUMP).map(({ args }) => args)).toEqual([[VERSE_CUE]]));
 
-    // Live lands it on the bar line at 4.
+    // Live lands it on the next bar line, 2 beats on.
     const landed = next(leader, (snapshot) => near(snapshot.position, 33));
     started.live.advance(3 * BEAT_MS);
     await landed;

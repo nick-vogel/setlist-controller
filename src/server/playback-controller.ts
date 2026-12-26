@@ -408,14 +408,16 @@ export function startPlaybackController(
     else if (!hasCountOff(song) && (address.section === 0 || (fromStart && address.section === songTop(song)))) countOff(0);
   };
   // A report that moves the playhead into a song's Count Off, from another song or by Play from
-  // start, brings the music back. A jump inside the song that plays leaves it as it is, and so does a
+  // start, brings the music back, and so does Play from start's jump back to the start of the section
+  // that plays, `landing`. Any other jump inside the song that plays leaves it as it is, and so does a
   // report on the brace end of a loop that is going round (onBraceEnd), which never leaves the looped
   // section: the report after it is judged against the section from before it, kept in wrapFrom. A
   // held count-in sent its own word for the whole count, so a count that starts inside a Count Off,
   // reached from another song, sends no second, shorter one that would restart the fade in.
-  const enteredCountOff = (before: NowPlaying | null, after: NowPlaying | null, at: number) => {
-    if (!after || sameSection(before, after) || countIn) return;
+  const enteredCountOff = (before: NowPlaying | null, after: NowPlaying | null, at: number, landing: boolean) => {
+    if (!after || countIn) return;
     const fromStart = startedSong === after.song;
+    if (sameSection(before, after) && !(fromStart && landing)) return;
     if (before?.song === after.song && !fromStart) return;
     startedSong = null;
     comesBack(after, at, fromStart);
@@ -1557,7 +1559,7 @@ export function startPlaybackController(
           if (song !== undefined) spentSong = song;
           if (spendOnLanding) spend(spendOnLanding.song, spendOnLanding.section);
           wrapFrom = wrapping ? { from: before } : null;
-          if (!wrapping) enteredCountOff(before, now(position), event.beats);
+          if (!wrapping) enteredCountOff(before, now(position), event.beats, landing);
           // Live has made the count-in's jump, on a tick before this report, so its start can go. A
           // report anywhere else while it waits is a move Live made before the press.
           if (startWaits(countIn) && !playing && near(event.beats, countIn.landing)) startCount();
