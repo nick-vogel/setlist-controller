@@ -545,7 +545,7 @@ export function startConnections({
   const hand = (entry: Entry, raised: Cue, due: number | null, unmeasured: UnmeasuredReason) => {
     const cue = withSlide(entry, raised);
     entry.early = null;
-    if (!(entry.target.actsOn?.(cue) ?? true)) {
+    if (entry.target.actsOn === false || entry.target.actsOn?.(cue) === false) {
       safely(entry, 'take a cue', () => entry.target.cue(cue));
       return;
     }
@@ -945,6 +945,7 @@ export function startConnections({
               configured: true,
               problems: [...entry.problems],
               connection: entry.connection,
+              ...(entry.target.actsOn === false && { followsCues: false as const }),
               arm: entry.arm,
               pause: entry.pause,
               movedTo: entry.movedTo,

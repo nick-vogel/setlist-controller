@@ -81,6 +81,8 @@ test("the producer page's Connections panel shows the Charts row's check", async
   await page.goto(e2e.producerUrl);
 
   await expectCheck(chartsRow(page));
+  await expect(chartsRow(page).locator('.connection-arm')).toHaveCount(0);
+  await expect(chartsRow(page).getByRole('button', { name: /^(Arm|Disarm|Fire again)$/ })).toHaveCount(0);
 });
 
 test("the setup screen shows the Charts row's check", async ({ page }) => {

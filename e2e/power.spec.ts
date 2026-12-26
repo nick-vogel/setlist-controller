@@ -54,6 +54,8 @@ test("the Playback Mac row's pre-service check fails on battery at 95% and passe
   await page.goto(e2e.producerUrl);
   const row = page.getByRole('region', { name: 'Connections' }).getByRole('listitem', { name: 'Playback Mac' });
   await expect(row.locator('.check-note')).toHaveText(['On mains power.']);
+  await expect(row.locator('.connection-arm')).toHaveCount(0);
+  await expect(row.getByRole('button', { name: /^(Arm|Disarm|Fire again)$/ })).toHaveCount(0);
 
   power.set({ source: 'battery', percent: 95 });
   await expect(row.locator('.check-problem')).toHaveText(["On battery at 95%. Plug in the playback Mac's power before the set starts."]);

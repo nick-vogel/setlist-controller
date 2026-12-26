@@ -113,7 +113,7 @@ export function powerTarget(source: PowerSource): PowerTarget {
     name: 'power',
     label: 'Playback Mac',
     pausesOnFade: false,
-    actsOn: () => false,
+    actsOn: false,
     buttons: [],
     start(given) {
       report = given;

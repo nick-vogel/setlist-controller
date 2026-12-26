@@ -276,6 +276,8 @@ export type Connection = {
   problems: string[];
   // Whether the target can be reached, as it last reported. Offline until it first reports.
   connection: 'online' | 'offline';
+  // A check alone, with no cue to arm or fire. Absent for a target that follows cues.
+  followsCues?: false;
   arm: ArmState;
   // Why the target is paused. Null unless arm is paused.
   pause: PauseReason | null;
