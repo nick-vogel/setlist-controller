@@ -543,7 +543,8 @@ describe('a change while a cue waits', () => {
     expect(rig?.live.playingClip(CUES)).toBe(VERSE_SLOT);
   });
 
-  it('changes the waiting jump on the same bar line once it has gone, with no new call', async () => {
+  // The Bridge's call has started, so it stays, and the Tag's own plays over its first bar (setlist-controller#142).
+  it('changes the waiting jump on the same bar line once it has gone, with the new call over the bar it lands on', async () => {
     const leader = await playingFrom(17);
     leader.send(tap(BRIDGE));
     await vi.waitFor(() => expect(fires()).toHaveLength(1));
@@ -555,7 +556,25 @@ describe('a change while a cue waits', () => {
     const landed = await advance(leader, 3.75, 56);
     expect(landed.now?.section).toBe(TAG);
     await settled();
-    expect(fires()).toHaveLength(1);
+    expect(fires()).toEqual([[CUES, BRIDGE_SLOT], [CUES, TAG_SLOT]]);
+    expect(rig?.live.playingClip(CUES)).toBe(TAG_SLOT);
+  });
+
+  it('calls each section once when the leader changes the jump that has gone twice', async () => {
+    const leader = await playingFrom(17);
+    leader.send(tap(BRIDGE));
+    await vi.waitFor(() => expect(fires()).toHaveLength(1));
+    await advance(leader, 3.25, 20.25);
+    await vi.waitFor(() => expect(jumps()).toEqual([BRIDGE_CUE]));
+
+    leader.send(tap(TAG));
+    leader.send(tap(TAG));
+    leader.send(tap(CHORUS));
+    await vi.waitFor(() => expect(jumps()).toEqual([BRIDGE_CUE, TAG_CUE, TAG_CUE, CHORUS_CUE]));
+    const landed = await advance(leader, 4, 32.25);
+    expect(landed.now?.section).toBe(CHORUS);
+    expect(fires()).toEqual([[CUES, BRIDGE_SLOT], [CUES, TAG_SLOT], [CUES, CHORUS_SLOT]]);
+    expect(rig?.live.playingClip(CUES)).toBe(CHORUS_SLOT);
   });
 
   it('drops the wait on Stop, so no jump goes', async () => {
