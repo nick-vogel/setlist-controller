@@ -669,6 +669,32 @@ describe('a fired call whose jump or loop no longer happens', () => {
     expect(ended).toEqual([STOP_CLIPS, '/live/song/stop_playing']);
   });
 
+  // Live can report the playhead once more before it takes a stop. A lost stop message holds that open here.
+  it.each([
+    ['a loop pass', SET, { on: true, start: 32, length: 16 }, 39.75, CHORUS_SLOT],
+    [
+      "a section's planned next",
+      SET.map((cue) => (cue.name === '1 - Chorus' ? { ...cue, name: '1 - Chorus +SKIP' } : cue)),
+      undefined,
+      23.75,
+      BRIDGE_SLOT,
+    ],
+  ])('is not fired again for %s by a report that comes before Live takes the Stop', async (_name, cuePoints, loop, from, slot) => {
+    const leader = await playingFrom(from, TRACKS, loop, cuePoints);
+    await advance(leader, 0.5, from + 0.5);
+    await vi.waitFor(() => expect(fires()).toEqual([[CUES, slot]]));
+
+    rig?.live.loseNext('/live/song/stop_playing');
+    leader.send({ kind: 'stop' });
+    await vi.waitFor(() => expect(rig?.live.lost).toHaveLength(1));
+    await advance(leader, 1, from + 1.5);
+    // On into the section's last bar, where a planned jump goes.
+    await advance(leader, 3, from + 4.5);
+    expect(callStops()).toEqual([[CUES]]);
+    expect(fires()).toEqual([[CUES, slot]]);
+    expect(jumps()).toEqual([]);
+  });
+
   // A call that has started is out, so nothing cuts it: it plays its bar while the jump changes.
   it('is left to play once it has started', async () => {
     const leader = await playingFrom(17);

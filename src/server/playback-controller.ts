@@ -1311,7 +1311,8 @@ export function startPlaybackController(
     const inWindow = after >= start - EPSILON && after < start + bar - lateWindow() - EPSILON;
     const wrapped = before !== null && after < before - EPSILON;
     if (!inWindow || wrapped || !sameSection(passCued, looped)) passCued = null;
-    if (!inWindow || passCued) return;
+    // With a stop on its way the pass never plays on, and a call fired now would reach a stopped Live.
+    if (!inWindow || passCued || stopSent()) return;
     const slot = cueSlotOf(looped);
     if (slot === undefined || typeof cuesTrack !== 'number') return;
     fireCall(cuesTrack, slot, looped, { kind: 'pass' });
@@ -1446,7 +1447,8 @@ export function startPlaybackController(
     }
     const movedBack = before !== null && after < before - EPSILON;
     if (!leaving || movedBack || !sameSection(plannedCued, leaving.address)) plannedCued = null;
-    if (!playing || !leaving || waitingJump || countIn || cueWait) return;
+    // With a stop on its way neither the call nor the jump goes, as for a loop pass.
+    if (!playing || !leaving || waitingJump || countIn || cueWait || stopSent()) return;
     const { song, address, section, end, next } = leaving;
     const bar = barLength();
     const call = () => {
