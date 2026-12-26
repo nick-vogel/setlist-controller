@@ -698,3 +698,67 @@ describe("the start's report on the locator the count-in jumped to", () => {
     expect(played.snapshot()).toMatchObject({ countIn: false, jump: null });
   });
 });
+
+// Song 1's End shares beat 16 with song 2's Count Off, the overlap the set builder writes, so the landing of a count-in
+// to song 2 sits on song 1's End. The set into the count is lost, so Live plays on from the landing. That move is Live's
+// start, not playback carrying song 1 to its End. Live reports no stopped move for the jump, so the start goes once
+// COUNT_IN_LANDING_MS passes; the fake Live always reports one, so this drives the controller directly.
+describe('a lost count-in set where the song before ends on the landing', () => {
+  const SHARED_END_SET: CuePoint[] = [
+    { name: '1 - Intro', time: 0 },
+    { name: '1 - End', time: 16 },
+    { name: '2 - Count Off', time: 16 },
+    { name: '2 - Intro', time: 32 },
+    { name: '2 - Verse', time: 36 },
+    { name: '2 - End', time: 52 },
+  ];
+
+  it.each([
+    { what: 'on the landing', first: 16 },
+    { what: 'a hair past the landing', first: 16.004 },
+  ])("never stops Live at the song before's End, with Live's first report $what", ({ first }) => {
+    const sent: string[] = [];
+    const noop = () => {};
+    const clock = manualClock();
+    const played = startPlaybackController(
+      {
+        onChange: noop,
+        jump: (cue) => sent.push(`jump ${cue}`),
+        continuePlaying: () => sent.push('continue'),
+        startPlaying: () => sent.push('start'),
+        stopPlaying: () => sent.push('stop'),
+        setSongTime: (beat) => sent.push(`set ${beat}`),
+        loopOn: noop,
+        loopOff: noop,
+        setMetronome: noop,
+        requestCuePoints: noop,
+        renameCuePoint: noop,
+        fadeOut: noop,
+        fadeIn: noop,
+        countOff: noop,
+        fireCue: noop,
+        requestClipNames: noop,
+        muteGuide: noop,
+      },
+      clock,
+    );
+    played.fromLive({ kind: 'connection', connected: true });
+    played.fromLive({ kind: 'cue-points', cuePoints: SHARED_END_SET });
+    played.fromLive({ kind: 'playing', playing: false });
+    // Stopped by hand in song 1's last bar.
+    played.fromLive({ kind: 'position', beats: 14 });
+    played.fromLive({ kind: 'count-in-length', bars: 2 });
+    played.command({ kind: 'set-end-toggle', song: 1, toggle: 'stop' });
+    played.command({ kind: 'count-in', song: 2, section: 2 });
+    clock.advance(COUNT_IN_LANDING_MS);
+    expect(sent).toEqual(['jump 2', 'start', 'set 28']);
+
+    // The landing, reported for the first time while playing, then playback on from it, short of the count.
+    played.fromLive({ kind: 'playing', playing: true });
+    played.fromLive({ kind: 'position', beats: first });
+    played.fromLive({ kind: 'position', beats: 17 });
+
+    expect(played.snapshot()).toMatchObject({ playing: true, countIn: false, jump: null });
+    expect(sent).toEqual(['jump 2', 'start', 'set 28']);
+  });
+});

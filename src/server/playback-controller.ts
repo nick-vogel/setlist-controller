@@ -1499,7 +1499,10 @@ export function startPlaybackController(
           // Judged on the jump still waiting, before this report lands it.
           const wrapping = onBraceEnd(event.beats);
           // A jump the report shows lost clears first, so the stop at End sees no jump waiting.
-          const end = endReached(position, event.beats);
+          // Before the first report in a count-in's count, the move is its jump and its start, never playback
+          // that carries a song to its End, which the landing may share (setlist-controller#173).
+          const beforeCount = countIn !== null && !countIn.sent && !countIn.reached;
+          const end = beforeCount ? null : endReached(position, event.beats);
           const jumpLost = lost(event.beats, end);
           if (jumpLost || countLost(event.beats)) clearJump();
           const reached = reachedEnd(end);
