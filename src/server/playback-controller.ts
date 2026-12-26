@@ -403,7 +403,7 @@ export function startPlaybackController(
     spent.clear();
     spentSong = null;
   };
-  // The section whose planned next's spoken cue has fired (followPlannedJump), until the playhead
+  // The section whose planned next's spoken cue has fired (followPlannedJump, callAhead), until the playhead
   // leaves it, moves back inside it, or the leader's command replaces the plan. Null while none has.
   let plannedCued: SectionAddress | null = null;
 
@@ -1035,17 +1035,23 @@ export function startPlaybackController(
     waitingCall = null;
   };
   // Whether what the waiting call calls still comes next: the jump that waits goes to its section, or,
-  // with none waiting, the loop still braces the section for a pass's call, and the section it fired in
-  // still plays it next for a planned one's.
+  // with none waiting, the loop still braces the section for a pass's call. For a planned one's, the
+  // section it is planned from plays, or comes next, and still plays it next.
   const callHolds = ({ target, reason }: Call) => {
-    if (waitingJump) return sameSection(waitingJump, target);
-    if (reason.kind === 'pass') return sameSection(intended()?.section, target);
-    return reason.kind === 'plan' && plannedLeave(now(position))?.next === target.section && sameSection(now(position), reason.from);
+    if (waitingJump && sameSection(waitingJump, target)) return true;
+    if (reason.kind === 'plan') {
+      const playsFrom = (waitingJump === null && sameSection(now(position), reason.from)) || sameSection(comesNext(position)?.address, reason.from);
+      return playsFrom && plannedLeave(reason.from)?.next === target.section;
+    }
+    return waitingJump === null && reason.kind === 'pass' && sameSection(intended()?.section, target);
   };
   // Runs after every report of Live's and every command, as syncGuide does, so whatever ended the jump,
   // the loop or the plan, the call for it goes with it.
   const syncCall = () => {
     if (waitingCall && !callHolds(waitingCall)) takeBackCall();
+    // A planned next's call that still waits keeps its mark (plannedCued), which a command clears, and so
+    // does a report before the section of a call fired ahead. Else the section would fire it again.
+    if (waitingCall?.reason.kind === 'plan') plannedCued = waitingCall.reason.from;
   };
 
   // The playhead now, for a press: its last report, carried on at Live's tempo, since Live may be past a
@@ -1665,8 +1671,8 @@ export function startPlaybackController(
   // in such a section, the first report in the bar before its last bar, earlier than the late window
   // before that bar's end, fires the spoken cue of the section that plays next, as loopPassCue fires a
   // pass's, so Live plays it in the last bar; End has no cue. The first report in the last bar sends
-  // the jump, firing the call first when none fired, as for a one-bar section or one entered late, so
-  // the call plays over the bar it lands on. A report in the bar after the section's end that playback
+  // the jump, firing the call first when none fired, as for a section entered late, so the call plays
+  // over the bar it lands on; a section of one bar has its call fired before it (callAhead). A report in the bar after the section's end that playback
   // carried there, less than a bar on from one inside it and with none in its last bar, still sends
   // it, and Live makes it a bar late, as a late count-in's jump; one that lands a jump, or proves one
   // lost, is the leader's or the plan's move, not playback, so it sends none. jumpTo makes it as for
@@ -1682,7 +1688,8 @@ export function startPlaybackController(
       if (left && !sameSection(here, left.address) && after < left.end + barLength() - EPSILON) leaving = left;
     }
     const movedBack = before !== null && after < before - EPSILON;
-    if (!leaving || movedBack || !sameSection(plannedCued, leaving.address)) plannedCued = null;
+    // The landing may be a move back too, into a section whose call was fired ahead (callAhead).
+    if (!leaving || (movedBack && !landing) || !sameSection(plannedCued, leaving.address)) plannedCued = null;
     // With a stop on its way neither the call nor the jump goes, as for a loop pass.
     if (!playing || !leaving || waitingJump || countIn || cueWait || stopSent()) return;
     const { song, address, section, end, next } = leaving;
@@ -1707,6 +1714,38 @@ export function startPlaybackController(
     }
     const callStart = Math.max(section.time, end - 2 * bar);
     if (after >= callStart - EPSILON && after < end - bar - lateWindow() - EPSILON) call();
+  };
+
+  // The section that plays from the next section change on, and the bar line it starts on: the target of
+  // a jump gone to Live, or else the one the section playing plays next, by playback or by its plan. Null
+  // for End, while the loop holds the section playing, and while a jump waits that Live does not have.
+  const comesNext = (beat: number | null): { address: SectionAddress; line: number } | null => {
+    if (waitingJump) return waitingJump.section === 'end' || barLine === null ? null : { address: { song: waitingJump.song, section: waitingJump.section }, line: barLine };
+    const here = now(beat);
+    const song = here && set?.songs.find((candidate) => candidate.number === here.song);
+    const end = here && song?.sections[here.section]?.end;
+    if (!here || !song || typeof end !== 'number' || sameSection(intended()?.section, here)) return null;
+    const section = plannedNext(song.sections, here.section, spentIn(song.number));
+    return section === 'end' ? null : { address: { song: song.number, section }, line: end };
+  };
+
+  // A planned next out of a section of one bar: its call has only that bar to play in, so it goes to Live
+  // from the last bar of what plays before it, once any call for that section itself has started
+  // (setlist-controller#143). With no report there in time, the section's own first report fires it with
+  // the jump (followPlannedJump), and it plays over the bar the jump lands on.
+  const callAhead = (after: number) => {
+    if (!playing || countIn || cueWait || waitingCall || stopSent()) return;
+    const coming = comesNext(after);
+    const bar = barLength();
+    if (!coming || after < coming.line - bar - EPSILON || after >= coming.line - lateWindow() - EPSILON) return;
+    const leaving = plannedLeave(coming.address);
+    if (!leaving || leaving.next === 'end' || leaving.section.plannedLoop || sameSection(plannedCued, leaving.address)) return;
+    if (leaving.end - leaving.section.time > bar + EPSILON) return;
+    const target = { song: leaving.song.number, section: leaving.next };
+    const slot = cueSlotOf(target);
+    if (slot === undefined || typeof cuesTrack !== 'number') return;
+    plannedCued = leaving.address;
+    fireCall(cuesTrack, slot, target, { kind: 'plan', from: leaving.address });
   };
 
   // Records the planned jump of the section at that index of the song as made.
@@ -1876,6 +1915,7 @@ export function startPlaybackController(
           followCue(previous, event.beats);
           followPlannedLoop(previous, event.beats, wrapping);
           followPlannedJump(previous, event.beats, wrapping, landing, jumpLost);
+          if (!wrapping) callAhead(event.beats);
           loopPassCue(previous, event.beats);
           settleMeter(meterSong(position));
           break;
