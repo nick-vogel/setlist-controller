@@ -1,3 +1,4 @@
+import { isPad } from '../../src/shared/count-in.ts';
 import { plannedJump } from '../../src/shared/planned-order.ts';
 import type { ChartLine, ChartSection } from '../../src/shared/chart.ts';
 import { matchSection } from '../../src/shared/occurrence.ts';
@@ -10,7 +11,8 @@ import type { JumpTarget, NowPlaying, SetList } from '../../src/shared/snapshot.
 
 export type ChartBlock = JumpTarget & {
   name: string;
-  // Whole bars of the song's starting meter from the manifest, 4/4 when it has none, from the
+  // A Pad or Pad Out takes the next song's starting meter when there is a next song.
+  // Otherwise count whole bars in this song's meter, 4/4 when it has none, from the
   // section's locator to the next. Null for End, which is a point, and for the last section of the
   // set's last song with no End, which no later locator closes.
   bars: number | null;
@@ -27,20 +29,21 @@ export type ChartBlock = JumpTarget & {
 // a bar line counts no extra bar.
 const EPSILON = 1e-4;
 
-export function chartBlocks(set: SetList, songNumber: number, chart: readonly ChartSection[] = [], beats = 4): ChartBlock[] {
+export function chartBlocks(set: SetList, songNumber: number, chart: readonly ChartSection[] = [], beats = 4, padBeats = beats): ChartBlock[] {
   const song = set.songs.find((candidate) => candidate.number === songNumber);
   if (!song) return [];
   const start = song.sections[0]?.time;
   // A song with no End runs to the next song's first locator, as the server measures it.
   const nextSong = Math.min(Infinity, ...set.songs.flatMap((other) => (other.sections[0] && start !== undefined && other.sections[0].time > start ? [other.sections[0].time] : [])));
   const blocks: ChartBlock[] = song.sections.map((section, index) => {
+    const bar = isPad(section.name) ? padBeats : beats;
     const jump = plannedJump(song.sections, index);
     const end = section.end ?? (Number.isFinite(nextSong) ? nextSong : null);
     return {
       song: song.number,
       section: index,
       name: section.name,
-      bars: end === null ? null : Math.ceil((end - section.time) / beats - EPSILON),
+      bars: end === null ? null : Math.ceil((end - section.time) / bar - EPSILON),
       lines: matchSection(song.sections, index, chart)?.lines ?? [],
       ...(section.skip && { skip: section.skip }),
       ...(jump !== undefined && song.sections[jump] && { jump: song.sections[jump].name }),

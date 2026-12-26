@@ -401,7 +401,6 @@ export function Page({
           charts={charts}
           display={shownDisplay}
           view={view}
-          fontSize={fontSize}
           chordNames={chordNames}
           capoOf={capoOf}
           onCapo={onCapo}

@@ -7,7 +7,7 @@ import { chartBlocks, shownSong } from './chart-blocks.ts';
 import { ChartStrip } from './ChartStrip.tsx';
 import { displayLines } from './chart-display.ts';
 import { CapoPicker } from './CapoPicker.tsx';
-import type { ChordNames, Display, FontSize, View } from './device-settings.ts';
+import type { ChordNames, Display, View } from './device-settings.ts';
 import { sectionMarks, sectionState } from './section-state.ts';
 
 // The chart view, in place of the now-playing panel and the setlist once a band member picks a part:
@@ -30,7 +30,6 @@ export function ChartView({
   charts = null,
   display = 'chords-over-lyrics',
   view = 'song',
-  fontSize = 'medium',
   chordNames = 'letters',
   capoOf = () => 0,
   onCapo = () => {},
@@ -44,8 +43,6 @@ export function ChartView({
   display?: Display;
   // The shown song alone, or every song in set order under the one strip.
   view?: View;
-  // The chart text's size, which the page sets; a change resizes the strip and moves the block.
-  fontSize?: FontSize;
   chordNames?: ChordNames;
   // The capo the device keeps for a song, by its title, and a change to it.
   capoOf?(title: string): number;
@@ -62,22 +59,20 @@ export function ChartView({
   const song = set.songs.find((candidate) => candidate.number === shown);
   const currentSong = now?.song;
   const currentSection = now?.section;
-  // The capo of each song drawn at or above the current block, as one value the effect can compare: the
-  // shown song in This song, and in the whole set every song up to the current one. A capo on a later
-  // song moves no block above it, so a guitarist setting it keeps the page where it is.
-  const above = view === 'set' ? set.songs.slice(0, set.songs.findIndex((each) => each.number === currentSong) + 1) : song ? [song] : [];
-  const capos = above.map((each) => (each.title === null ? 0 : capoOf(each.title))).join(',');
+  const loaded = charts !== null;
+  const waiting = useRef<{ song: number; section: number; top: number } | null>(null);
   useEffect(() => {
-    // The current block's top goes to the strip's bottom edge, so the strip never covers it. The
-    // strip is measured, since its height follows its text and the font size. A change of view, of
-    // font size, of display, of chord names or of a capo above it moves the block, since each can
-    // rewrap a line, and so do the charts, which arrive after the first scroll on an open or a reload and give every
-    // block above it its lines, so it scrolls again.
     const block = current.current;
-    if (!block) return;
+    const pending = waiting.current;
+    waiting.current = null;
+    if (!block || currentSong === undefined || currentSection === undefined) return;
+    // On a reload, the first chart adds lines above the block. Line it up again unless the
+    // player has already gone back to the controls. Later revisions leave the page alone.
+    if (loaded && pending?.song === currentSong && pending.section === currentSection && window.scrollY < pending.top - 1) return;
     const under = strip.current?.getBoundingClientRect().height ?? 0;
     window.scrollTo({ top: block.getBoundingClientRect().top + window.scrollY - under });
-  }, [currentSong, currentSection, view, fontSize, display, chordNames, capos, charts]);
+    if (!loaded) waiting.current = { song: currentSong, section: currentSection, top: window.scrollY };
+  }, [currentSong, currentSection, loaded]);
 
   if (!song) return null;
 
@@ -140,7 +135,8 @@ function SongChart({
   const { title } = song;
   const capo = title === null ? 0 : capoOf(title);
   const chart = sectionsOf(charted, set.songs.length, chordNames === 'numbers', capo);
-  const beats = beatsPerBar(charts?.songs.find((candidate) => title !== null && namesMatch(candidate.title, title))?.meter);
+  const meterOf = (name: string | null) => beatsPerBar(charts?.songs.find((candidate) => name !== null && namesMatch(candidate.title, name))?.meter);
+  const next = set.songs[set.songs.indexOf(song) + 1];
   // Not before the first fetch, so the line never flashes on a song that has a chart.
   const missing = charts !== null && chartText === undefined;
   return (
@@ -154,12 +150,12 @@ function SongChart({
         </div>
       )}
       <ol className="chart-blocks">
-        {chartBlocks(set, song.number, chart, beats).map((block) => {
+        {chartBlocks(set, song.number, chart, meterOf(title), next && meterOf(next.title)).map((block) => {
           const { section } = block;
           // End is a point past the song's last section, so it is never marked.
           const classes = section === 'end' ? '' : sectionState({ song: block.song, section }, now, jump, loop, block).classes;
           const isCurrent = section !== 'end' && now?.song === block.song && now.section === section;
-          // The current block counts as Live counts it, in the song's own signature.
+          // The current block counts as Live counts it.
           const bars = isCurrent ? now.bars : block.bars;
           const lines = displayLines(block.lines, display);
           return (
@@ -173,7 +169,7 @@ function SongChart({
                 ))}
               </span>
               {bars !== null && <span className="chart-block-bars">{bars === 1 ? '1 bar' : `${bars} bars`}</span>}
-              {lines.length > 0 && <ChartLines lines={lines} />}
+              {lines.length > 0 && <ChartLines lines={lines} numbers={chordNames === 'numbers'} />}
             </li>
           );
         })}
@@ -205,7 +201,7 @@ function sectionsOf(song: ManifestSong | undefined, songs: number, numbers: bool
 // A block's lines. A line with chords is a row of chunks, each its chord over the text it falls on, so
 // a long line wraps between chunks and every chord stays over its syllable. A line with none is its
 // words alone.
-function ChartLines({ lines }: { lines: ChartLine[] }) {
+function ChartLines({ lines, numbers }: { lines: ChartLine[]; numbers: boolean }) {
   return (
     <div className="chart-lines">
       {lines.map((line, index) => {
@@ -223,7 +219,7 @@ function ChartLines({ lines }: { lines: ChartLine[] }) {
             {line.chunks.map(({ chord, text }, chunk) => (
               <span key={chunk} className="chart-chunk">
                 {/* A chunk with no chord keeps the chord row's height, so its words sit on the line's. */}
-                <span className="chart-chord">{chord ?? '\u00a0'}</span>
+                <span className="chart-chord">{chord === null ? '\u00a0' : numbers ? raisedSuffixes(chord) : chord}</span>
                 <span className="chart-lyric">{text}</span>
               </span>
             ))}
@@ -232,4 +228,11 @@ function ChartLines({ lines }: { lines: ChartLine[] }) {
       })}
     </div>
   );
+}
+
+// numberChord puts a nonbreaking space before a numeric suffix. Keep that separation
+// for speech, but raise the digits so a chord-only line cannot read as two chords.
+function raisedSuffixes(chord: string) {
+  if (!chord.includes('\u00a0')) return chord;
+  return chord.split(/(\u00a0\d+)/).map((part, index) => index % 2 === 0 ? part : <sup key={index}>{part}</sup>);
 }

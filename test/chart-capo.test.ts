@@ -73,7 +73,7 @@ describe('Nashville numbers ignore the capo', () => {
     { what: 'a chart in G for stems in G', chart: IN_G, chartKey: 'G', stemsKey: 'G', expected: ['1', '4', '5/7', '6m', '2m7', 'b7', 'b3'] },
     { what: 'a chart in G for stems in Bb', chart: IN_G, chartKey: 'G', stemsKey: 'Bb', expected: ['1', '4', '5/7', '6m', '2m7', 'b7', 'b3'] },
     { what: 'a chart in Ab for stems in Ab', chart: IN_AB, chartKey: 'Ab', stemsKey: 'Ab', expected: ['1', '4', '5/7', '6m', '2m7', 'b7', 'b3'] },
-    { what: 'a chart in Bm for stems in Bm', chart: IN_BM, chartKey: 'Bm', stemsKey: 'Bm', expected: ['1m', '4m7', '57', '6', '7', '3'] },
+    { what: 'a chart in Bm for stems in Bm', chart: IN_BM, chartKey: 'Bm', stemsKey: 'Bm', expected: ['1m', '4m7', '5\u00a07', '6', '7', '3'] },
     { what: 'a chart with no keys, shown as typed', chart: IN_G, chartKey: undefined, stemsKey: undefined, expected: ['G', 'C', 'D/F#', 'Em', 'Am7', 'F', 'Bb'] },
   ])('$what', ({ chart, chartKey, stemsKey, expected }) => {
     for (const capo of capos) expect(chords(chart, { chartKey, stemsKey, capo, numbers: true }), `capo ${capo}`).toEqual(expected);

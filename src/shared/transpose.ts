@@ -205,7 +205,9 @@ export function numberChord(text: string, key: Key): string {
       const chord = CHORD.exec(token);
       if (!chord) return token;
       const [, root = '', accidental = '', rest = '', bass, bassAccidental = ''] = chord;
-      return `${number(root, accidental, DIMINISHED.test(rest) ? {} : borrowed)}${rest}${bass === undefined ? '' : `/${number(bass, bassAccidental, {})}`}`;
+      // Keep a numeric suffix with its degree but separate the two numbers, including in spoken text.
+      const gap = /^\d/.test(rest) ? '\u00a0' : '';
+      return `${number(root, accidental, DIMINISHED.test(rest) ? {} : borrowed)}${gap}${rest}${bass === undefined ? '' : `/${number(bass, bassAccidental, {})}`}`;
     })
     .join('');
 }

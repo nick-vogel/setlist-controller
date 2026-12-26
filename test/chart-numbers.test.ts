@@ -19,13 +19,21 @@ function verse(...typed: string[]): string {
 }
 
 describe('the chart module numbers the chords from the shown key', () => {
+  it('separates only a suffix starting with a digit, and only in numbers', () => {
+    const typed = ['D7', 'G9', 'D13', 'G/B', 'Cmaj7', 'Em', 'F7/A', 'D7  Em', '57'];
+    expect(chords(verse(...typed), { chartKey: 'G', numbers: true })).toEqual([
+      '5\u00a07', '1\u00a09', '5\u00a013', '1/3', '4maj7', '6m', 'b7\u00a07/2', '5\u00a07  6m', '57',
+    ]);
+    expect(chords(verse(...typed), { chartKey: 'G' })).toEqual(typed);
+  });
+
   it.each([
     {
       what: 'the scale of G, its suffixes and slash chords',
       chartKey: 'G',
       stemsKey: 'G',
       typed: ['G', 'Am', 'Bm', 'C', 'D', 'Em', 'F#dim', 'Em7', 'Cmaj7', 'Dsus4', 'Cadd9', 'D7', 'G/B', 'D/F#', 'C/G'],
-      expected: ['1', '2m', '3m', '4', '5', '6m', '7dim', '6m7', '4maj7', '5sus4', '4add9', '57', '1/3', '5/7', '4/1'],
+      expected: ['1', '2m', '3m', '4', '5', '6m', '7dim', '6m7', '4maj7', '5sus4', '4add9', '5\u00a07', '1/3', '5/7', '4/1'],
     },
     {
       what: 'roots and a slash bass outside the scale of G',
@@ -74,21 +82,21 @@ describe('the chart module numbers the chords from the shown key', () => {
       chartKey: 'Em',
       stemsKey: 'Em',
       typed: ['Em', 'F#m7b5', 'G', 'Am', 'B7', 'C', 'D', 'E/G#'],
-      expected: ['1m', '2m7b5', '3', '4m', '57', '6', '7', '1/#3'],
+      expected: ['1m', '2m7b5', '3', '4m', '5\u00a07', '6', '7', '1/#3'],
     },
     {
       what: 'a flat minor key, Cm',
       chartKey: 'Cm',
       stemsKey: 'Cm',
       typed: ['Cm', 'Dm7b5', 'Eb', 'Fm', 'G7', 'Ab', 'Bb', 'C/E'],
-      expected: ['1m', '2m7b5', '3', '4m', '57', '6', '7', '1/#3'],
+      expected: ['1m', '2m7b5', '3', '4m', '5\u00a07', '6', '7', '1/#3'],
     },
     {
       what: 'a chart in Em for stems in its relative G, numbered from G',
       chartKey: 'Em',
       stemsKey: 'G',
       typed: ['Em', 'Am', 'B7', 'C', 'D'],
-      expected: ['6m', '2m', '37', '4', '5'],
+      expected: ['6m', '2m', '3\u00a07', '4', '5'],
     },
     {
       what: 'a key change stems key, read as the key it starts in',
@@ -158,7 +166,7 @@ describe('the chart module numbers the chords from the shown key', () => {
       chartKey: 'Em',
       stemsKeys: ['Em', 'C#m', 'G#m', 'D#m', 'Ebm', 'A#m', 'Bm', 'Fm'],
       typed: ['Em', 'E/G#', 'B7', 'C', 'D', 'Am'],
-      expected: ['1m', '1/#3', '57', '6', '7', '4m'],
+      expected: ['1m', '1/#3', '5\u00a07', '6', '7', '4m'],
     },
   ])('$what numbers alike for every stems key', ({ chartKey, stemsKeys, typed, expected }) => {
     for (const stemsKey of stemsKeys) expect(chords(verse(...typed), { chartKey, stemsKey, numbers: true }), `stems in ${stemsKey}`).toEqual(expected);

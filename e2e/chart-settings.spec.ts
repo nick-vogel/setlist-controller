@@ -67,6 +67,8 @@ test('the whole-set view shows every song in set order, with the highlight on th
   await expect(viewSelect(page)).toHaveValue('song');
   await expect(page.locator('.chart-song')).toHaveText(['Song 1']);
 
+  await expect.poll(() => underStrip(page, SONG_1_SECOND_CHORUS)).toBeLessThanOrEqual(1);
+  await page.evaluate(() => window.scrollTo(0, 0));
   await viewSelect(page).selectOption({ label: 'Whole set' });
   await expect(page.locator('.chart-song')).toHaveText(['Song 1', 'Song 2', 'Song 3']);
   await expect(page.locator('.chart-block-name')).toHaveText([...SONG_1, ...SONG_2, ...SONG_3]);
@@ -74,7 +76,7 @@ test('the whole-set view shows every song in set order, with the highlight on th
   // The playhead is in song 1's second Chorus, and not its first.
   await expect(page.locator('.chart-block.current')).toHaveCount(1);
   await expect(blocks(page).nth(SONG_1_SECOND_CHORUS)).toHaveClass(/\bcurrent\b/);
-  await expect.poll(() => underStrip(page, SONG_1_SECOND_CHORUS)).toBeLessThanOrEqual(1);
+  expect(await page.evaluate(() => window.scrollY)).toBe(0);
 
   // Into song 2's second Chorus: the highlight moves there, song 1 is still drawn above it, and the
   // block scrolls to just under the strip.
