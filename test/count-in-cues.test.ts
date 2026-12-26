@@ -593,7 +593,8 @@ describe("the start's report on the locator the count-in jumped to", () => {
   ];
   const SONG_2_COUNT_OFF_CUE = 2;
 
-  function countingIn() {
+  // Count in pressed with Live stopped at 16, before any report of its jump.
+  function pressed() {
     const words: { ms: number; countIn: boolean | undefined }[] = [];
     const moves: number[] = [];
     const jumps: number[] = [];
@@ -632,11 +633,30 @@ describe("the start's report on the locator the count-in jumped to", () => {
     // The start, the set and the word wait for Live's report of the jump.
     expect(moves).toEqual([]);
     expect(words).toEqual([]);
+    return { played, words, jumps, moves };
+  }
+
+  function countingIn() {
+    const { played, words, jumps, moves } = pressed();
     played.fromLive({ kind: 'position', beats: 64 });
     expect(moves).toEqual([68]);
     expect(words).toEqual([{ ms: 4000, countIn: true }]);
     return { played, words, jumps };
   }
+
+  // A stopped report anywhere else is a move Live made before the press, a tap's on its way, and may
+  // share the jump's tick, where Live may lose the set (setlist-controller#213).
+  it("a count-in's waiting start ignores a stopped report off its landing", () => {
+    const { played, moves, words } = pressed();
+
+    played.fromLive({ kind: 'position', beats: 40 });
+    expect(moves).toEqual([]);
+    expect(words).toEqual([]);
+
+    played.fromLive({ kind: 'position', beats: 64 });
+    expect(moves).toEqual([68]);
+    expect(words).toEqual([{ ms: 4000, countIn: true }]);
+  });
 
   it('holds the count-in through a report on the landing while playing, and the count lands on the target by playback', () => {
     const { played, words, jumps } = countingIn();
