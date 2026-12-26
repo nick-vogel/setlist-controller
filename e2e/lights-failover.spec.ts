@@ -164,7 +164,8 @@ for (const button of ['Cancel', 'Move the lights']) {
     const order = await mac.evaluateHandle((select) => {
       const seen: string[] = [];
       window.addEventListener('click', () => seen.push('tap over'));
-      select.addEventListener('focus', () => seen.push('focus'));
+      // Its first focus only: it gets another when the lights' move is read, well after the tap.
+      select.addEventListener('focus', () => seen.push('focus'), { once: true });
       return seen;
     });
 
@@ -236,7 +237,55 @@ test('a question closes for good once another producer page has moved the lights
   await expect(question).toHaveCount(0);
 });
 
-test("the ProPresenter row's playlist pick still sends at once, with no question", async ({ page }) => {
+// The question for a move back to the iMac, and a choice made with a key on the menu as it stands, focus and
+// all. selectOption sets the value and sends the change itself, so it can't show a choice Safari says nothing of.
+const backToIMac = (row: Locator) => row.getByRole('dialog', { name: 'Move the lights to iMac? Move the Gadget II and open the show file there first.' });
+async function pickByKey(page: Page, mac: Locator, key: string) {
+  await expect(mac).toBeFocused();
+  await page.keyboard.press(key);
+}
+
+for (const { second: answers, when } of [
+  { second: true, when: 'the lights have moved to the second' },
+  { second: false, when: 'the lights have moved to a second that does not answer' },
+]) {
+  test(`picking the first Mac again asks each time once ${when}, and the menu shows the lights' Mac after each answer`, async ({ page }) => {
+    const { iMac, production, row, mac, question } = await lightsOnTwoMacs(page);
+    if (!answers) await production.close();
+    await mac.selectOption('Production Mac');
+    await moveIn(question).tap();
+    await expect(row.locator('.connection-picked')).toHaveText('Mac: Production Mac');
+    await expect(mac).toHaveValue('Production Mac');
+
+    for (const answer of ['Cancel', 'Cancel', 'Move the lights']) {
+      await pickByKey(page, mac, 'i');
+      await expect(backToIMac(row)).toBeVisible();
+      await expect(mac).toHaveValue('Production Mac');
+      expect(iMac.accepted()).toBe(1);
+      await backToIMac(row).getByRole('button', { name: answer, exact: true }).tap();
+      await expect(row.getByRole('dialog')).toHaveCount(0);
+      await expect(mac).toHaveValue(answer === 'Cancel' ? 'Production Mac' : 'iMac');
+    }
+    await expect(row.locator('.connection-picked')).toHaveText('Mac: iMac');
+  });
+}
+
+test('picking the first Mac again asks when another producer page moved the lights while the menu had the focus', async ({ page, context }) => {
+  const { proxied, row, mac } = await lightsOnTwoMacs(page);
+  await mac.focus();
+  const other = await openLights(await context.newPage(), proxied);
+  await other.mac.selectOption('Production Mac');
+  await moveIn(other.question).tap();
+  await page.bringToFront();
+  await expect(mac).toHaveValue('Production Mac');
+
+  await pickByKey(page, mac, 'i');
+
+  await expect(backToIMac(row)).toBeVisible();
+  await expect(mac).toHaveValue('Production Mac');
+});
+
+test("the ProPresenter row's playlist pick still sends at once, with no question, and its menu keeps the focus", async ({ page }) => {
   pro = await startFakeProPresenter();
   const iMac = await startFakeEos();
   first = iMac;
@@ -256,10 +305,20 @@ test("the ProPresenter row's playlist pick still sends at once, with no question
   const playlist = row.getByRole('combobox', { name: 'Playlist' });
   await expect(playlist).toBeEnabled();
 
+  // A name typed into the menu picks as it goes, and a menu that lost the focus on the way would lose the rest.
+  await playlist.focus();
+  const blurs = await playlist.evaluateHandle((select) => {
+    const seen: string[] = [];
+    select.addEventListener('blur', () => seen.push('blur'));
+    return seen;
+  });
+
   await playlist.selectOption({ label: OCTOBER_25.name });
 
   await expect(connections.getByRole('dialog')).toHaveCount(0);
   await expect(row).toContainText(`Playlist: ${OCTOBER_25.name}`);
   await expect(playlist).toHaveValue(OCTOBER_25.id);
+  await expect(playlist).toBeFocused();
+  expect(await blurs.jsonValue()).toEqual([]);
   await expect.poll(() => pro?.requests.some(({ path }) => path === `/v1/playlist/${OCTOBER_25.id}`)).toBe(true);
 });

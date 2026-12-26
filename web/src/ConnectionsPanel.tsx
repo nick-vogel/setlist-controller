@@ -192,6 +192,11 @@ function PickField({
     if (choice !== null) onPick(choice);
     focusAfterTap(select.current);
   };
+  // Only for a pick that asks: a playlist is sent as its name is typed, and the rest of the name would be lost.
+  const asks = options.some((option) => option.question !== undefined);
+  useLayoutEffect(() => {
+    if (asks) refocus(select.current);
+  }, [asks, picked?.id]);
   const noun = label.toLowerCase();
   const shown = picked && !options.some(({ id }) => id === picked.id) ? [...options, picked] : options;
   const choose = (choice: string) => {
@@ -221,6 +226,19 @@ function PickField({
       )}
     </>
   );
+}
+
+// Takes the focus off a select that holds it and puts it back, once the pick under it has changed. Safari
+// compares a choice with the option the select held when it last got the focus, and says nothing when they are
+// the same. So with the lights moved off the iMac under the focus, a choice of the iMac would only show there,
+// with no question asked and nothing sent. The focus comes back a moment later: given back at once, Safari on an
+// iPhone opens no menu at the next tap.
+function refocus(select: HTMLSelectElement | null) {
+  if (!select || document.activeElement !== select) return;
+  select.blur();
+  setTimeout(() => {
+    if (document.activeElement === document.body) select.focus({ preventScroll: true });
+  });
 }
 
 // Focuses a select once the tap that asked for it is over. Safari on an iPad or iPhone opens the menu of a
