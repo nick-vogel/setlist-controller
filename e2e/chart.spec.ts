@@ -287,6 +287,9 @@ test('a changed manifest reaches the open page, with no reload', async ({ page }
   await page.goto(e2e.viewerUrl);
   await pickKeys(page);
   await expect(lines(page, SECOND_CHORUS)).toHaveText(['CSing it Gtwice, a Dsecond sound']);
+  e2e.rig.live.setPosition(150);
+  await expect.poll(() => underStrip(page, LAST_CHORUS)).toBeLessThanOrEqual(1);
+  await page.evaluate(() => window.scrollTo(0, 0));
   // Gone if the page reloads.
   await page.evaluate(() => Object.assign(window, { notReloaded: true }));
 
@@ -298,6 +301,7 @@ test('a changed manifest reaches the open page, with no reload', async ({ page }
   await expect(lines(page, SECOND_CHORUS)).toHaveText(['AmA changed Fchorus line']);
   await expect(lines(page, LAST_CHORUS)).toHaveText(['AmA changed Fchorus line']);
   await expect(lines(page, FIRST_CHORUS)).toHaveText(['CSing it Gonce, the Dfirst time round']);
+  expect(await page.evaluate(() => window.scrollY)).toBe(0);
   expect(await page.evaluate(() => (window as unknown as { notReloaded?: boolean }).notReloaded)).toBe(true);
 });
 
@@ -367,12 +371,27 @@ test('a changed display is kept for the part across a reload', async ({ page }) 
   await expect(lines(page, VERSE)).toHaveText(VERSE_WORDS);
 });
 
+test('a first chart fetch that finishes after I scroll back up leaves me at the controls', async ({ page }) => {
+  const { e2e } = await rigWithManifest();
+  const { promise, resolve } = Promise.withResolvers<void>();
+  await page.route('**/api/charts', async (route) => {
+    await promise;
+    await route.continue();
+  });
+  e2e.rig.live.setPosition(150);
+  await page.goto(e2e.viewerUrl);
+  await pickKeys(page);
+  await expect.poll(() => underStrip(page, LAST_CHORUS)).toBeLessThanOrEqual(1);
+  await page.evaluate(() => window.scrollTo(0, 0));
+  resolve();
+  await expect(lines(page, VERSE)).toHaveText(VERSE_CHORDS);
+  expect(await page.evaluate(() => window.scrollY)).toBe(0);
+});
+
 const viewSelect = (page: Page) => page.getByLabel('View');
 
-// A Display change resizes every block above the current one, so the current block scrolls again,
-// in either view, and is not left behind the strip.
 for (const view of ['This song', 'Whole set'] as const) {
-  test(`a changed display keeps the current block just under the pinned strip, in the ${view} view`, async ({ page }) => {
+  test(`changing the chart controls keeps the page at the top, in the ${view} view`, async ({ page }) => {
     const { e2e } = await rigWithManifest();
     const watcher = await e2e.rig.connectViewer();
     await watcher.snapshot(loaded);
@@ -387,9 +406,22 @@ for (const view of ['This song', 'Whole set'] as const) {
     await expect(blocks(page).nth(LAST_CHORUS)).toHaveClass(/\bcurrent\b/);
     await expect.poll(() => underStrip(page, LAST_CHORUS)).toBeLessThanOrEqual(1);
 
-    await displaySelect(page).selectOption({ label: 'Section map' });
-    await expect(page.locator('.chart-lines')).toHaveCount(0);
-    await expect.poll(() => underStrip(page, LAST_CHORUS)).toBeLessThanOrEqual(1);
+    await page.evaluate(() => window.scrollTo(0, 0));
+    for (const [label, option] of [
+      ['Part', 'Guitar'],
+      ['Font size', 'Large'],
+      ['Chord names', 'Nashville numbers'],
+      ['Capo', '3'],
+      ['View', view === 'This song' ? 'Whole set' : 'This song'],
+      ['Display', 'Section map'],
+    ] as const) {
+      await page.getByLabel(label).first().selectOption({ label: option });
+      await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+      expect(await page.evaluate(() => window.scrollY), label).toBe(0);
+    }
+    e2e.rig.live.setPosition(58);
+    await expect(blocks(page).nth(FIRST_CHORUS)).toHaveClass(/\bcurrent\b/);
+    await expect.poll(() => underStrip(page, FIRST_CHORUS)).toBeLessThanOrEqual(1);
   });
 
   // The page draws the blocks before the charts arrive, and the lines then grow every block above the

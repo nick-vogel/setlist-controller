@@ -7,7 +7,7 @@ import { chartBlocks, shownSong } from './chart-blocks.ts';
 import { ChartStrip } from './ChartStrip.tsx';
 import { displayLines } from './chart-display.ts';
 import { CapoPicker } from './CapoPicker.tsx';
-import type { ChordNames, Display, FontSize, View } from './device-settings.ts';
+import type { ChordNames, Display, View } from './device-settings.ts';
 import { sectionMarks, sectionState } from './section-state.ts';
 
 // The chart view, in place of the now-playing panel and the setlist once a band member picks a part:
@@ -30,7 +30,6 @@ export function ChartView({
   charts = null,
   display = 'chords-over-lyrics',
   view = 'song',
-  fontSize = 'medium',
   chordNames = 'letters',
   capoOf = () => 0,
   onCapo = () => {},
@@ -44,8 +43,6 @@ export function ChartView({
   display?: Display;
   // The shown song alone, or every song in set order under the one strip.
   view?: View;
-  // The chart text's size, which the page sets; a change resizes the strip and moves the block.
-  fontSize?: FontSize;
   chordNames?: ChordNames;
   // The capo the device keeps for a song, by its title, and a change to it.
   capoOf?(title: string): number;
@@ -62,22 +59,20 @@ export function ChartView({
   const song = set.songs.find((candidate) => candidate.number === shown);
   const currentSong = now?.song;
   const currentSection = now?.section;
-  // The capo of each song drawn at or above the current block, as one value the effect can compare: the
-  // shown song in This song, and in the whole set every song up to the current one. A capo on a later
-  // song moves no block above it, so a guitarist setting it keeps the page where it is.
-  const above = view === 'set' ? set.songs.slice(0, set.songs.findIndex((each) => each.number === currentSong) + 1) : song ? [song] : [];
-  const capos = above.map((each) => (each.title === null ? 0 : capoOf(each.title))).join(',');
+  const loaded = charts !== null;
+  const waiting = useRef<{ song: number; section: number; top: number } | null>(null);
   useEffect(() => {
-    // The current block's top goes to the strip's bottom edge, so the strip never covers it. The
-    // strip is measured, since its height follows its text and the font size. A change of view, of
-    // font size, of display, of chord names or of a capo above it moves the block, since each can
-    // rewrap a line, and so do the charts, which arrive after the first scroll on an open or a reload and give every
-    // block above it its lines, so it scrolls again.
     const block = current.current;
-    if (!block) return;
+    const pending = waiting.current;
+    waiting.current = null;
+    if (!block || currentSong === undefined || currentSection === undefined) return;
+    // On a reload, the first chart adds lines above the block. Line it up again unless the
+    // player has already gone back to the controls. Later revisions leave the page alone.
+    if (loaded && pending?.song === currentSong && pending.section === currentSection && window.scrollY < pending.top - 1) return;
     const under = strip.current?.getBoundingClientRect().height ?? 0;
     window.scrollTo({ top: block.getBoundingClientRect().top + window.scrollY - under });
-  }, [currentSong, currentSection, view, fontSize, display, chordNames, capos, charts]);
+    if (!loaded) waiting.current = { song: currentSong, section: currentSection, top: window.scrollY };
+  }, [currentSong, currentSection, loaded]);
 
   if (!song) return null;
 
