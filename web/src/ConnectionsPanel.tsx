@@ -192,11 +192,21 @@ function PickField({
     if (choice !== null) onPick(choice);
     focusAfterTap(select.current);
   };
-  // Only for a pick that asks: a playlist is sent as its name is typed, and the rest of the name would be lost.
-  const asks = options.some((option) => option.question !== undefined);
+  // The place in the menu that Safari compares the next choice with: the one it showed when it last got the
+  // focus, or the last one chosen in it. While it is not the place of the pick, a choice made there is lost
+  // (refocus). A playlist is sent as its name is typed, and the rest of the name would go nowhere while the
+  // focus is away, so the menu keeps it until a second after the last key or choice. A key that chooses in that
+  // time leaves its choice in the menu when Safari says nothing of it, and the key's release sends it.
+  const compared = useRef(-1);
+  const [uses, setUses] = useState(0);
+  useEffect(() => {
+    if (uses === 0) return;
+    const over = setTimeout(() => setUses(0), TYPING_MS);
+    return () => clearTimeout(over);
+  }, [uses]);
   useLayoutEffect(() => {
-    if (asks) refocus(select.current);
-  }, [asks, picked?.id]);
+    if (uses === 0 && select.current?.selectedIndex !== compared.current) refocus(select.current);
+  });
   const noun = label.toLowerCase();
   const shown = picked && !options.some(({ id }) => id === picked.id) ? [...options, picked] : options;
   const choose = (choice: string) => {
@@ -209,7 +219,25 @@ function PickField({
     <>
       <label className="connection-pick">
         <span className="connection-pick-label">{label}</span>
-        <select ref={select} className={enabled ? 'connection-pick-select' : 'connection-pick-select unavailable'} value={picked?.id ?? ''} disabled={!enabled} onChange={(event) => choose(event.target.value)}>
+        <select
+          ref={select}
+          className={enabled ? 'connection-pick-select' : 'connection-pick-select unavailable'}
+          value={picked?.id ?? ''}
+          disabled={!enabled}
+          onFocus={(event) => {
+            compared.current = event.target.selectedIndex;
+            setUses(0);
+          }}
+          onKeyDown={() => setUses((before) => before + 1)}
+          onKeyUp={(event) => {
+            if (event.currentTarget.value !== (picked?.id ?? '')) choose(event.currentTarget.value);
+          }}
+          onChange={(event) => {
+            compared.current = event.target.selectedIndex;
+            setUses((before) => before + 1);
+            choose(event.target.value);
+          }}
+        >
           <option value="" disabled>
             {`Pick a ${noun}`}
           </option>
@@ -228,11 +256,14 @@ function PickField({
   );
 }
 
+// How long the letters typed into a menu still join into one name, in the browsers.
+const TYPING_MS = 1000;
+
 // Takes the focus off a select that holds it and puts it back, once the pick under it has changed. Safari
 // compares a choice with the option the select held when it last got the focus, and says nothing when they are
 // the same. So with the lights moved off the iMac under the focus, a choice of the iMac would only show there,
-// with no question asked and nothing sent. The focus comes back a moment later: given back at once, Safari on an
-// iPhone opens no menu at the next tap.
+// with no question asked and nothing sent. A playlist another page changed is the same. The focus comes back a
+// moment later: given back at once, Safari on an iPhone opens no menu at the next tap.
 function refocus(select: HTMLSelectElement | null) {
   if (!select || document.activeElement !== select) return;
   select.blur();
