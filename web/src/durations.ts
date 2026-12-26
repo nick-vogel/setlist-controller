@@ -1,16 +1,18 @@
 import { countOffIndex } from '../../src/shared/count-in.ts';
+import { plannedNext } from '../../src/shared/planned-order.ts';
 import { gapAfter, type SetList, type Snapshot, type Song, type SongTiming } from '../../src/shared/snapshot.ts';
+import { jumpsMadeIn } from './section-names.ts';
 
 // How long the songs and the set play, and how long is left while Live plays, from each song's timing in the snapshot.
 // A section marked to be skipped (+SKIP) is not played, so no total counts it, unless the playhead is in it or a jump
-// waits for it. The set counts the gaps between songs. A total that is missing a song or a gap is a minimum, and the page
-// says "at least". While a loop is on, the time left is approximate, since the loop plays for as long as the leader keeps
-// it.
+// waits for it, and one a planned jump goes back over counts again, as it plays again, until that jump is made. The set
+// counts the gaps between songs. A total that is missing a song or a gap is a minimum, and the page says "at least". While
+// a loop is on, the time left is approximate, since the loop plays for as long as the leader keeps it.
 
 type Timings = Snapshot['songTimings'];
 
-// Where the playhead is, and what waits to move it.
-export type Playhead = Pick<Snapshot, 'now' | 'position' | 'jump' | 'countIn' | 'loop' | 'playing'>;
+// Where the playhead is, what waits to move it, and the planned jumps made in this play of the song.
+export type Playhead = Pick<Snapshot, 'now' | 'position' | 'jump' | 'countIn' | 'loop' | 'playing' | 'jumpsMade' | 'jumpMakes'>;
 
 // Seconds, and whether they are a minimum: some part of what they count is not known.
 export type Total = { seconds: number; atLeast: boolean };
@@ -19,10 +21,14 @@ export type Total = { seconds: number; atLeast: boolean };
 // approximate.
 export type TimeLeft = { song: number | null; set: Total | null; approximate: boolean };
 
-// The seconds a song plays, its skipped sections left out, or null when any section it plays is not timed.
+// No planned jump made: a song from its top.
+const NONE_MADE: ReadonlySet<number> = new Set();
+
+// The seconds a song plays, its skipped sections left out and the sections a planned jump goes back over counted twice, or
+// null when any section it plays is not timed.
 export function songSeconds(song: Song, timing: SongTiming | undefined): number | null {
   const first = song.sections.findIndex((section) => !section.skip);
-  return first === -1 ? (timing ? 0 : null) : playedFrom(song, timing, first, 1);
+  return first === -1 ? (timing ? 0 : null) : playedFrom(song, timing, first, 1, NONE_MADE);
 }
 
 // The seconds the whole set plays, songs and the gaps between them, or null when no song is timed. Each song and each gap
@@ -38,7 +44,7 @@ export function setSeconds(set: SetList, timings: Timings): Total | null {
 //
 // The rest of the section the playhead is in is its share of the section's beats. Across a tempo change inside that one
 // section, the share of seconds differs a little, which the per-section timings cannot tell.
-export function timeLeft(set: SetList, timings: Timings, { now, position, jump, countIn, loop, playing }: Playhead): TimeLeft {
+export function timeLeft(set: SetList, timings: Timings, { now, position, jump, countIn, loop, playing, jumpsMade, jumpMakes }: Playhead): TimeLeft {
   const approximate = loop !== null;
   const nothing = { song: null, set: null, approximate };
   if (position === null) return nothing;
@@ -47,7 +53,9 @@ export function timeLeft(set: SetList, timings: Timings, { now, position, jump, 
     const song = set.songs[index];
     if (!song) return nothing;
     const timing = timings[song.number];
-    const landed = jump.section === 'end' ? 0 : playedFrom(song, timing, jump.section, 1);
+    // A planned jump on its way is made once it lands, where the time left counts from.
+    const made = jumpsMadeIn([...(jumpsMade ?? []), ...(jumpMakes ? [jumpMakes] : [])], song.number);
+    const landed = jump.section === 'end' ? 0 : playedFrom(song, timing, jump.section, 1, made);
     const lead = countIn ? countInLead(set, timings, song, playing ? now : null, position) : 0;
     const left = landed === null || lead === null ? null : lead + landed;
     return { song: left, set: setLeft(set, timings, index, left), approximate };
@@ -57,7 +65,7 @@ export function timeLeft(set: SetList, timings: Timings, { now, position, jump, 
     const song = set.songs[index];
     if (!song) return nothing;
     const rest = restOfSection(set, timings, now.song, now.section, position);
-    const later = playedAfter(song, timings[song.number], now.section);
+    const later = playedAfter(song, timings[song.number], now.section, jumpsMadeIn(jumpsMade, song.number));
     const left = rest === null || later === null ? null : rest + later;
     return { song: left, set: setLeft(set, timings, index, left), approximate };
   }
@@ -84,26 +92,31 @@ export function formatSeconds(seconds: number, rounding: 'nearest' | 'up' = 'nea
 }
 
 // The seconds from the section at `from`, `share` of it still to play, through the song's End: that section whatever its
-// skip mark, since the playhead is in it or a jump lands on it, and every later section the song plays. Null when any of
-// them is not timed.
-function playedFrom(song: Song, timing: SongTiming | undefined, from: number, share: number): number | null {
+// skip mark, since the playhead is in it or a jump lands on it, and every section the song plays after it, given the
+// planned jumps made. Null when any of them is not timed.
+function playedFrom(song: Song, timing: SongTiming | undefined, from: number, share: number, made: ReadonlySet<number>): number | null {
   const first = timing?.sections[from];
   if (first === null || first === undefined) return null;
-  const later = playedAfter(song, timing, from);
+  const later = playedAfter(song, timing, from, made);
   return later === null ? null : first * share + later;
 }
 
-// The seconds of the sections after the one at `index` that the song plays, or null when any of them is not timed.
-function playedAfter(song: Song, timing: SongTiming | undefined, index: number): number | null {
+// The seconds of the sections the song plays after the one at `index`, by the planned order (plannedNext) with the jumps
+// in `made` already made, or null when any of them is not timed. Each jump is made once, so the walk reaches the End.
+function playedAfter(song: Song, timing: SongTiming | undefined, index: number, made: ReadonlySet<number>): number | null {
   if (!timing) return null;
+  const spent = new Set(made);
   let seconds = 0;
-  for (const [at, section] of song.sections.entries()) {
-    if (at <= index || section.skip) continue;
-    const part = timing.sections[at];
+  let at = index;
+  for (;;) {
+    const next = plannedNext(song.sections, at, spent);
+    if (next === 'end') return seconds;
+    const part = timing.sections[next];
     if (part === null || part === undefined) return null;
     seconds += part;
+    spent.add(at);
+    at = next;
   }
-  return seconds;
 }
 
 // The seconds a count-in plays before it lands: the rest of the target song's Count Off once Live plays in it, and all of

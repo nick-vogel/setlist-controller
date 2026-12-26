@@ -505,6 +505,7 @@ export function startPlaybackController(
     countIn: countIn !== null,
     ...countInNext(),
     ...jumpsMade(),
+    ...(waitingJump && waitingSpend && { jumpMakes: waitingSpend }),
     starting: startSent(),
     ...(renameWaiting && { renaming: true as const }),
     endToggles,

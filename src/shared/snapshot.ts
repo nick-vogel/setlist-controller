@@ -143,6 +143,9 @@ export type PlaybackState = {
   // the section that carries each jump made, which playback then passes in file order. The pages cannot tell, since
   // Live's playhead says nothing of the way it came (setlist-controller#140).
   jumpsMade?: SectionAddress[];
+  // Present while the waiting jump is a planned one: the section that carries it, whose jump is made once this one lands.
+  // A tap on the same target makes no planned jump, and the two look alike without this (setlist-controller#161).
+  jumpMakes?: SectionAddress;
   // Whether a start the server sent while Live was stopped (Play, Play from start or Count in) waits
   // for Live to report it. The leader's Play is off until it does, or until the start counts as lost.
   starting: boolean;
