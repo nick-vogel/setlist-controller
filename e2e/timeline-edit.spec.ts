@@ -45,12 +45,12 @@ test.afterEach(async () => {
   folder = undefined;
 });
 
-async function openTimeline(page: Page, playing = false) {
+async function openTimeline(page: Page, playing = false, cuePoints = EDIT_SET) {
   await mkdir(join(REPO_ROOT, 'dist'), { recursive: true });
   folder = await mkdtemp(join(REPO_ROOT, 'dist/e2e-timeline-edit-'));
   const manifest = join(folder, SET_MANIFEST_FILE);
   await writeFile(manifest, JSON.stringify({ songs: MANIFEST }));
-  e2e = await startE2eRig({ playing, position: 4 }, EDIT_SET, { setManifest: manifest });
+  e2e = await startE2eRig({ playing, position: 4 }, cuePoints, { setManifest: manifest });
   const watcher = await e2e.rig.connectViewer();
   await watcher.snapshot((snapshot) => loaded(snapshot) && snapshot.position === 4 && snapshot.playing === playing);
 
@@ -110,6 +110,27 @@ test('a Skip tap renames the locator in Live, and the leader and a view-only pag
   await expect.poll(() => rig.live.cuePoints()[VERSE_CUE]).toEqual({ name: '1 - Verse', time: 4 });
   await expect(block(page, 1, 1)).not.toHaveClass(/skipped/);
   await expect(viewerVerse).not.toHaveClass(/skipped/);
+});
+
+test("every Skip shows disabled while a skip waits for Live's read, and takes a tap again after it", async ({ page }) => {
+  // A Bridge too, so the song keeps an active section with both the Verse and the Bridge skipped.
+  const { rig, edit } = await openTimeline(page, false, [...EDIT_SET.slice(0, 3), { name: '1 - Bridge', time: 28 }, ...EDIT_SET.slice(3)]);
+  await edit.click();
+  const skip = (name: string) => page.getByRole('button', { name: `Skip ${name}, Build My Life` });
+  await expect(skip('Bridge')).toBeEnabled();
+  await expect(skip('Bridge')).toHaveCSS('opacity', '1');
+
+  rig.live.holdReplies();
+  await skip('Verse').click();
+  await expect(skip('Bridge')).toBeDisabled();
+  await expect(skip('Bridge')).toHaveCSS('opacity', '0.45');
+
+  rig.live.releaseReplies();
+  await expect(block(page, 1, 1)).toHaveClass(/skipped/);
+  await expect(skip('Bridge')).toBeEnabled();
+  await expect(skip('Bridge')).toHaveCSS('opacity', '1');
+  await skip('Bridge').click();
+  await expect(block(page, 1, 3)).toHaveClass(/skipped/);
 });
 
 test('a Restore tap strips the +SKIP Planning Center wrote', async ({ page }) => {

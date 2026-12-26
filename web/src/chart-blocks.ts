@@ -1,3 +1,4 @@
+import { plannedJump } from '../../src/shared/planned-order.ts';
 import type { ChartLine, ChartSection } from '../../src/shared/chart.ts';
 import { matchSection } from '../../src/shared/occurrence.ts';
 import type { JumpTarget, NowPlaying, SetList } from '../../src/shared/snapshot.ts';
@@ -33,6 +34,7 @@ export function chartBlocks(set: SetList, songNumber: number, chart: readonly Ch
   // A song with no End runs to the next song's first locator, as the server measures it.
   const nextSong = Math.min(Infinity, ...set.songs.flatMap((other) => (other.sections[0] && start !== undefined && other.sections[0].time > start ? [other.sections[0].time] : [])));
   const blocks: ChartBlock[] = song.sections.map((section, index) => {
+    const jump = plannedJump(song.sections, index);
     const end = section.end ?? (Number.isFinite(nextSong) ? nextSong : null);
     return {
       song: song.number,
@@ -41,7 +43,7 @@ export function chartBlocks(set: SetList, songNumber: number, chart: readonly Ch
       bars: end === null ? null : Math.ceil((end - section.time) / beats - EPSILON),
       lines: matchSection(song.sections, index, chart)?.lines ?? [],
       ...(section.skip && { skip: section.skip }),
-      ...(section.jump !== undefined && song.sections[section.jump] && { jump: song.sections[section.jump]!.name }),
+      ...(jump !== undefined && song.sections[jump] && { jump: song.sections[jump].name }),
     };
   });
   if (song.end !== null) blocks.push({ song: song.number, section: 'end', name: 'End', bars: null, lines: [] });

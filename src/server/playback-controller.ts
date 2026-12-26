@@ -4,7 +4,7 @@ import { COUNT_OFF, countInFor, countStart, isPad } from '../shared/count-in.ts'
 import { activeSong } from '../shared/safe-mode.ts';
 import { withSkip } from '../shared/locator-flags.ts';
 import { skipChange } from '../shared/section-skip.ts';
-import { countInStep, stepTarget } from '../shared/section-step.ts';
+import { countInStep, sectionAfterSkip, stepTarget } from '../shared/section-step.ts';
 import {
   sameSection,
   gapAfter,
@@ -486,6 +486,7 @@ export function startPlaybackController(
     jump: waitingJump,
     countIn: countIn !== null,
     starting: startSent(),
+    ...(renameWaiting && { renaming: true as const }),
     endToggles,
     loop: withPassesLeft(loop(liveLoop)),
     safeMode,
@@ -677,6 +678,26 @@ export function startPlaybackController(
       onChange(snapshot());
     });
     return true;
+  };
+
+  // Parks the stopped playhead on that beat of the section, for a seek, or on its start once the section
+  // that held the bar is skipped.
+  const parkOn = (beat: number, section: Section) => {
+    clearJump();
+    startedSong = null;
+    // Live's set leaves the loop on, so a bar outside the brace turns it off.
+    const current = intended();
+    if (current && (beat < current.start - EPSILON || beat >= current.start + current.length - EPSILON)) loopOff();
+    jump(section.cue);
+    park(beat, section.time, parked?.landings ?? []);
+  };
+
+  // Moves the parked bar out of the section at that address, skipped since the bar was parked there.
+  const leaveSkipped = (address: SectionAddress) => {
+    const song = set?.songs.find((candidate) => candidate.number === address.song);
+    const target = song && sectionAfterSkip(song, address.section);
+    const section = song && typeof target === 'number' ? song.sections[target] : undefined;
+    if (section) parkOn(section.time, section);
   };
 
   const cancelHeldPlay = () => {
@@ -1417,14 +1438,22 @@ export function startPlaybackController(
           }
           if (set && playing) return unchanged();
           locatorNames = event.cuePoints.map((cuePoint) => cuePoint.name);
+          const waited = renameWaiting;
           renameWaiting = at >= 0;
           const read = parseSet(event.cuePoints);
-          if (set && JSON.stringify(read) === JSON.stringify(set)) return unchanged();
+          if (set && JSON.stringify(read) === JSON.stringify(set)) {
+            if (waited !== renameWaiting) break;
+            return unchanged();
+          }
           // A set that differs only in which sections are skipped, as Edit mode's rename or a +SKIP typed at the
           // laptop leaves it, keeps every index and beat, so the leader's choices stay: the end toggles, the parked
-          // bar, the song meters and the CUES track (setlist-controller#61).
+          // bar, the song meters and the CUES track (setlist-controller#61). Only a bar parked in a section
+          // skipped now moves, or Play would start inside it (setlist-controller#202).
           if (set && sameButSkips(set, read)) {
+            const bar = parked && now(parked.beat);
+            const wasSkipped = bar && sectionAt(set, bar)?.skip;
             set = read;
+            if (bar && !wasSkipped && sectionAt(set, bar)?.skip) leaveSkipped(bar);
             break;
           }
           set = read;
@@ -1687,13 +1716,7 @@ export function startPlaybackController(
           const address = now(command.beat);
           const section = address && sectionAt(set, address);
           if (!section) return;
-          clearJump();
-          startedSong = null;
-          // Live's set leaves the loop on, so a bar outside the brace turns it off.
-          const current = intended();
-          if (current && (command.beat < current.start - EPSILON || command.beat >= current.start + current.length - EPSILON)) loopOff();
-          jump(section.cue);
-          park(command.beat, section.time, parked?.landings ?? []);
+          parkOn(command.beat, section);
           break;
         }
         case 'count-in': {
@@ -1841,7 +1864,8 @@ export function startPlaybackController(
           // The rename waits for a fresh read and goes to the locator in it with the section's name and beat, or to none:
           // a locator added, moved or deleted at the laptop since the last read shifts the indexes, and AbletonOSC
           // reports no such edit. It keeps every other part of the locator's name as Live holds it, and the read
-          // straight after it changes the set, and only then the snapshot (setlist-controller#61).
+          // straight after it changes the set, and only then the sections on the pages (setlist-controller#61). The wait
+          // itself is on the snapshot, so the page shows a second tap would do nothing (setlist-controller#201).
           if (playing || stopSent() || startSent() || countIn || renameWaiting) return;
           const song = set?.songs.find((candidate) => candidate.number === command.song);
           const section = song?.sections[command.section];
@@ -1851,7 +1875,7 @@ export function startPlaybackController(
           askedSkip = { name, time: section.time, skip: command.skip };
           renameWaiting = true;
           requestCuePoints();
-          return;
+          break;
         }
       }
       onChange(snapshot());

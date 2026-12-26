@@ -132,6 +132,9 @@ export type PlaybackState = {
   // Whether a start the server sent while Live was stopped (Play, Play from start or Count in) waits
   // for Live to report it. The leader's Play is off until it does, or until the start counts as lost.
   starting: boolean;
+  // Present while a skip or a restore from Edit mode waits for the read that shows it done, when the server
+  // ignores another one, so the page shows every Skip and Restore as disabled (setlist-controller#201).
+  renaming?: true;
   // Each song's end toggle, by song number, for every song in the set. Empty until the set is known.
   // A song whose End sits on the next song's first locator starts on "continue", every other song on
   // "stop", and every toggle goes back to that default when a read finds the set changed.

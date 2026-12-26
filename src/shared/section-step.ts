@@ -43,6 +43,13 @@ export function lastSection(song: Song): number | null {
   return null;
 }
 
+// Where a bar parked in the section at `index` goes once that section is skipped: to the first section
+// after it that is not skipped or a Pad, or with none to the song's last section (setlist-controller#202).
+export function sectionAfterSkip(song: Song, index: number): number | null {
+  const after = song.sections.findIndex((section, at) => at > index && !section.skip && !isPad(section.name));
+  return after === -1 ? lastSection(song) : after;
+}
+
 // Where Previous or Next goes from the section playing, `now`, or with no section playing from the
 // playhead at `position`. Null when the step goes nowhere. Next inside the song goes to `now.next`,
 // the planned next the snapshot shows, or with none given to the next section in the file.
@@ -91,13 +98,11 @@ function sectionBefore(song: Song, index: number): number | null {
 
 // The section Previous or Next moves a held count-in's target to from the one at `index`, or null when the
 // press does nothing. Next goes where the page's Next line says, the planned next with every planned jump
-// still to make, but in file order where that jump goes to a skipped section, and Previous to the nearest
-// section before that is not skipped. Each goes only onto a section a count-in can land on
-// (setlist-controller#145).
+// still to make, and Previous to the nearest section before that is not skipped, each only onto a section
+// a count-in can land on (setlist-controller#145).
 export function countInStep(song: Song, index: number, direction: 'next' | 'previous'): number | null {
   const { sections } = song;
-  let target = direction === 'next' ? plannedNext(sections, index, new Set()) : sections.findLastIndex((section, at) => at < index && !section.skip);
-  if (target !== 'end' && sections[target]?.skip) target = plannedNext(sections, index, new Set([index]));
+  const target = direction === 'next' ? plannedNext(sections, index, new Set()) : sections.findLastIndex((section, at) => at < index && !section.skip);
   return target !== 'end' && countInLandsOn(song, target) ? target : null;
 }
 

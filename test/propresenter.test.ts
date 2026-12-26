@@ -8203,6 +8203,21 @@ describe('the slide timing file', () => {
       expect((await triggers()).slice(before).filter((path) => path !== trigger(ANCIENT_GATES, 7))).toEqual([]);
     });
 
+    it("sends the slide of the section that plays next early after a planned jump to a skipped section, never that section's", async () => {
+      // Verse 2 (48 to 80) jumps to a skipped Verse 1, so it plays on into Chorus 1.
+      const cuePoints = SLIDES_CUE_POINTS.map((cue) => (cue.name === '1 - Verse 1' ? { ...cue, name: '1 - Verse 1 +SKIP' } : cue.name === '1 - Verse 2' ? { ...cue, name: '1 - Verse 2 >>> Verse 1' } : cue));
+      const { play, triggers, clockTo } = await timingRig(72, { cuePoints, leadBeats: 'default' });
+      await play(4, 76);
+      const reported = rig!.clock.now();
+      const before = (await triggers()).length;
+
+      await clockTo(reported, 3 * BEAT_MS);
+      expect((await triggers()).slice(before)).toEqual([trigger(ANCIENT_GATES, 5)]);
+      await play(4.5, 80.5);
+      expect((await triggers()).slice(before)).toEqual([trigger(ANCIENT_GATES, 5)]);
+      expect(rig!.received(JUMP)).toEqual([]);
+    });
+
     it("shows the planned jump's target's slides once it lands", async () => {
       const { play, triggers } = await timingRig(132, { cuePoints: BACK_TO_CHORUS_1 });
       await play(8, 140);

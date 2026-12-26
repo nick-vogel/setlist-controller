@@ -343,6 +343,39 @@ describe('a planned jump back', () => {
   });
 });
 
+describe('a planned jump whose target is skipped', () => {
+  // Song 1 with its Chorus, the Bridge's target, skipped in Edit mode.
+  const SKIPPED_TARGET = SET.map((cue) => (cue.name === '1 - Chorus' ? { ...cue, name: '1 - Chorus +SKIP' } : cue));
+
+  it('is not made and not called, and the Bridge plays on into the Tag', async () => {
+    const leader = await playingFrom(33, SKIPPED_TARGET);
+    expect((await leader.snapshot(at(33))).now?.next).toBe(TAG);
+
+    await advance(leader, 2, 35);
+    await advance(leader, 2, 37);
+    const landed = await advance(leader, 4, 41);
+
+    expect(landed.now).toMatchObject({ song: 1, section: TAG });
+    await settled();
+    expect(jumps()).toEqual([]);
+    expect(fires()).toEqual([]);
+  });
+
+  it('is made again once its target is restored', async () => {
+    rig = await startRig(SKIPPED_TARGET, { playing: false, position: 32, tracks: TRACKS });
+    const leader = await rig.connectLeader();
+    await leader.snapshot((snapshot) => at(32)(snapshot) && snapshot.cuesTrack === 'found');
+    leader.send({ kind: 'set-skip', song: 1, section: CHORUS, skip: false });
+    await leader.snapshot((snapshot) => loaded(snapshot) && snapshot.set?.songs[0]?.sections[CHORUS]?.skip === undefined);
+    leader.send({ kind: 'play' });
+    await leader.snapshot((snapshot) => snapshot.playing);
+
+    await advance(leader, 5, 37);
+    await vi.waitFor(() => expect(jumps()).toEqual([CHORUS_CUE]));
+    expect((await advance(leader, 4, 25)).now).toMatchObject({ song: 1, section: CHORUS });
+  });
+});
+
 describe('an early end', () => {
   it("jumps to the song's End from the last section it plays, with no call, and stops there", async () => {
     const target = fakeTarget({ name: 'propresenter', label: 'ProPresenter' });

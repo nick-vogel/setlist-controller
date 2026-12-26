@@ -39,7 +39,7 @@ const SET: CuePoint[] = [
   { name: '3 - End', time: 160 },
 ];
 // Cue indexes in SET, as set/name takes them.
-const CUE = { alphaVerse: 1, alphaChorus: 2, alphaTag: 3, alphaBridge: 4, betaVerse: 9, gammaIntro: 12 } as const;
+const CUE = { alphaVerse: 1, alphaChorus: 2, alphaTag: 3, alphaBridge: 4, betaVerse: 9, betaChorus: 10, gammaIntro: 12 } as const;
 
 const SET_NAME = '/live/song/cue_point/set/name';
 const CUE_POINTS = '/live/song/get/cue_points';
@@ -148,6 +148,48 @@ describe('a skip from Edit mode', () => {
   });
 });
 
+describe('a skip of the section that holds the parked bar', () => {
+  // Every jump, start and move of the playhead Live has received, in order.
+  const transport = () => (rig?.live.received ?? []).filter(({ address }) => [JUMP, START, CONTINUE, SET_SONG_TIME].includes(address)).map(({ address, args }) => [address, ...args]);
+
+  it('moves the bar to the next section that plays, and Play starts Live there', async () => {
+    const { viewer, leader } = await startSkipRig();
+    // Bar 3 of Beta's Verse.
+    leader.send({ kind: 'seek', beat: 92 });
+    await viewer.snapshot((snapshot) => snapshot.position === 92);
+
+    leader.send({ kind: 'set-skip', song: 2, section: 1, skip: true });
+    expect(await viewer.snapshot(skipped(2, 1))).toMatchObject({ position: 100, now: { song: 2, section: 2 } });
+    leader.send({ kind: 'play' });
+
+    expect(await viewer.snapshot((snapshot) => snapshot.playing)).toMatchObject({ position: 100, now: { song: 2, section: 2 } });
+    expect(transport()).toEqual([[JUMP, CUE.betaVerse], [JUMP, CUE.betaChorus], [START]]);
+  });
+
+  it("moves the bar back to the song's last section that plays when none comes after it, never onto the Pad", async () => {
+    const { viewer, leader } = await startSkipRig();
+    leader.send({ kind: 'seek', beat: 48 });
+    await viewer.snapshot((snapshot) => snapshot.position === 48);
+
+    leader.send({ kind: 'set-skip', song: 1, section: 4, skip: true });
+
+    // Alpha's Bridge skipped, with the Tag before it skipped already: the Chorus is the last one left.
+    expect(await viewer.snapshot(skipped(1, 4))).toMatchObject({ position: 20, now: { song: 1, section: 2 } });
+  });
+
+  it('leaves a bar sought in a section already skipped where it is, through a skip of another section', async () => {
+    const { viewer, leader } = await startSkipRig();
+    // Bar 1 of Alpha's Tag, which Planning Center skipped.
+    leader.send({ kind: 'seek', beat: 36 });
+    await viewer.snapshot((snapshot) => snapshot.position === 36);
+
+    leader.send({ kind: 'set-skip', song: 1, section: 1, skip: true });
+
+    expect((await viewer.snapshot(skipped(1, 1))).position).toBe(36);
+    expect(transport()).toEqual([[JUMP, CUE.alphaTag]]);
+  });
+});
+
 describe('a set-skip aimed at the locators Live holds now', () => {
   it('renames the section where Live holds it after a locator added at the laptop since the last read', async () => {
     const { rig, viewer, leader } = await startSkipRig();
@@ -196,6 +238,25 @@ describe('a set-skip aimed at the locators Live holds now', () => {
 
     expect(renames()).toEqual([]);
     expect(rig.live.cuePoints()).toEqual(SET);
+  });
+
+  it('shows the wait on the snapshot until the read after the rename, and until a read that finds no locator to rename', async () => {
+    const { rig, leader } = await startSkipRig();
+    rig.live.holdReplies();
+    leader.send({ kind: 'set-skip', song: 1, section: 1, skip: true });
+    expect((await leader.snapshot((snapshot) => snapshot.renaming === true)).set?.songs[0]?.sections[1]?.skip).toBeUndefined();
+    rig.live.releaseReplies();
+    expect((await leader.snapshot(skipped(1, 1))).renaming).toBeUndefined();
+
+    // The Chorus's locator with a space before its name reads as the same set, but is not the one the tap saw.
+    rig.live.holdReplies();
+    leader.send({ kind: 'set-skip', song: 1, section: 2, skip: true });
+    await leader.snapshot((snapshot) => snapshot.renaming === true);
+    rig.live.setCuePoints(rig.live.cuePoints().map((cuePoint, index) => (index === CUE.alphaChorus ? { ...cuePoint, name: ` ${cuePoint.name}` } : cuePoint)));
+    const from = leader.received.length;
+    rig.live.releaseReplies();
+    await leader.snapshot((snapshot) => leader.received.indexOf(snapshot) >= from && snapshot.renaming === undefined);
+    expect(renames()).toEqual([[CUE.alphaVerse, '1 - Verse +SKIP']]);
   });
 
   it('ignores a set-skip after the rename until the read after it comes back', async () => {
