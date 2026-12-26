@@ -346,10 +346,11 @@ export function startPlaybackController(
   // waits.
   let cueWait: { target: SectionAddress; section: Section; slot: number; track: number; at: number; wraps: boolean; fired: boolean } | null = null;
   // The spoken cue fired last, until Live has started it: the section it calls, what it calls it for,
-  // and the bar line Live starts it on. It is for the jump that waits, for the pass of the loop braced
-  // on that section, or for the planned next of the section at `from`. The CUES track plays one clip at
-  // a time and a newer fire replaces a waiting one, so there is one at most. Null while none waits.
-  type Call = { target: SectionAddress; track: number; at: number; reason: { kind: 'jump' | 'pass' } | { kind: 'plan'; from: SectionAddress } };
+  // and the bar line Live starts it on. It is for the jump that waits, over the bar that jump lands on
+  // when it went to Live with it, for the pass of the loop braced on that section, or for the planned
+  // next of the section at `from`. The CUES track plays one clip at a time and a newer fire replaces a
+  // waiting one, so there is one at most. Null while none waits.
+  type Call = { target: SectionAddress; track: number; at: number; reason: { kind: 'jump' | 'over' | 'pass' } | { kind: 'plan'; from: SectionAddress } };
   let waitingCall: Call | null = null;
   // The call Live started last, until its bar is over or the playhead moves back: the section it calls
   // and the bar line it started on. Null while none plays.
@@ -1026,11 +1027,16 @@ export function startPlaybackController(
   };
   // A report of the playhead past the bar line the waiting call starts on, or back from where it was,
   // which a landing or a wrap makes on that bar line: Live has started the call, which nothing takes
-  // back.
+  // back. A call that went with a late jump (cueJump) waits on while that jump does, since Live took both
+  // after the bar line.
   const followCall = (before: number | null, after: number) => {
     const movedBack = before !== null && after < before - EPSILON;
     if (playingCall && (movedBack || after >= playingCall.at + barLength() - EPSILON)) playingCall = null;
     if (!waitingCall || (!movedBack && after < waitingCall.at - EPSILON)) return;
+    if (waitingCall.reason.kind === 'over' && waitingJump && lateBarLine !== barLine) {
+      waitingCall = { ...waitingCall, at: nextBarLine(after) };
+      return;
+    }
     if (!movedBack) playingCall = { target: waitingCall.target, at: waitingCall.at };
     waitingCall = null;
   };
@@ -1380,20 +1386,23 @@ export function startPlaybackController(
   // A tap, Next or Previous to that section while Live plays: when its spoken cue plays, the cue fires
   // and the jump waits for it (cueWait), and the function says so. The cue plays for a section that is
   // not the next one in the song file, which the MultiTracks guide calls wrong, and which has a cue
-  // (cueSlotOf), with no count-in held and no jump already gone to Live. In place of such a jump the new
-  // one goes at once, and when that one was planned or had a call, which has started and stays, the
-  // section's own call plays over its first bar (setlist-controller#142). While a call that has fired waits, the band expects a call on the bar line, so
-  // the next section in the file takes its own call in its place too, as it does once the planned call
-  // fired for the section playing (planCalled, the plannedCued the command cleared). A tap within
-  // LATE_TAP_MS of the bar line fires its cue on the first report past it instead, so the call plays
-  // whole in the bar after. Any other jump keeps today's timing, and the two branches below that fire
-  // a call in place of the queued one still return false, so the caller sends their jump at once.
+  // (cueSlotOf), with no count-in held and no jump already gone to Live. In place of such a jump the
+  // new one goes at once, and the section's own call plays over its first bar (setlist-controller#119),
+  // for the next section in the file too when the jump replaced was planned or had a call, which stays
+  // once it has started (setlist-controller#142). While a call that has fired waits, the band expects a
+  // call on the bar line, so the next section in the file takes its own call in its place too, as it
+  // does once the planned call fired for the section playing (planCalled, the plannedCued the command
+  // cleared). A tap within LATE_TAP_MS of the bar line fires its cue on the first report past it
+  // instead, so the call plays whole in the bar after. Any other jump keeps today's timing, and the two
+  // branches below that fire a call in place of the queued one still return false, so the caller sends
+  // their jump at once.
   const cueJump = (address: SectionAddress, section: Section, planCalled: SectionAddress | null = null, spendOnLanding: SectionAddress | null = null) => {
     if (!playing || position === null || countIn) return false;
     if (waitingJump !== null && barLine !== null) {
       const over = cueSlotOf(address);
       const called = sameSection(waitingJump, address) || sameSection(playingCall?.target, address);
-      if (waitingCalled && !called && over !== undefined && typeof cuesTrack === 'number') fireCall(cuesTrack, over, address, { kind: 'jump' });
+      const wanted = !called && (waitingCalled || leavesFileOrder(address));
+      if (wanted && over !== undefined && typeof cuesTrack === 'number') fireCall(cuesTrack, over, address, { kind: 'over' });
       return false;
     }
     const playingNow = now(position);
