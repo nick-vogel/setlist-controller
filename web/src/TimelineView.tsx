@@ -48,7 +48,7 @@ export function TimelineView({
   onLeaderView(view: LeaderView): void;
   send(command: Command): void;
 }) {
-  const { live, playing, position, now, jump, countIn, starting, loop, fade, songMeters, safeMode, metronome } = snapshot;
+  const { live, playing, position, now, jump, countIn, starting, loop, fade, songMeters, safeMode, metronome, renaming } = snapshot;
   const liveReady = connected && live === 'connected';
   // While Live is stopped the strip seeks: a drag, a tap on a bar and a song tab each park Live's
   // playhead on a bar (setlist-controller#60). While it plays they peek and jump, as before.
@@ -58,6 +58,9 @@ export function TimelineView({
   const editAvailable = liveReady && !playing;
   if (editMode && !editAvailable) setEditMode(false);
   const editing = editMode && editAvailable;
+  // A skip or a restore still on its way to Live: the server ignores another until it is done, so every
+  // section shows disabled for that moment (setlist-controller#201).
+  const editWaits = editing && renaming === true;
   // Live still stopped with a start on its way to it, or a count-in held: the server ignores a seek then, so
   // the strip previews nothing and goes back to the playhead once let go, and a tap on a section or a song
   // tab does nothing (setlist-controller#80).
@@ -540,7 +543,7 @@ export function TimelineView({
                         classes,
                         isCountInTarget && 'count-in-target',
                         safeGuarded && !editing && 'safe-guarded',
-                        !enabled && 'unavailable',
+                        (!enabled || editWaits) && 'unavailable',
                         editing && (action ? 'edit-target' : 'edit-protected'),
                       ]
                         .filter(Boolean)
@@ -552,13 +555,13 @@ export function TimelineView({
                       data-beats-per-bar={block.beatsPerBar}
                       style={{ left: block.left, width: block.width }}
                       aria-pressed={editing ? undefined : waiting}
-                      aria-disabled={(editing ? !action : safeGuarded) || undefined}
+                      aria-disabled={(editing ? !action || editWaits : safeGuarded) || undefined}
                       aria-label={action ? `${action} ${block.name}, ${title}` : `${block.name}, ${title}`}
                       disabled={!enabled}
                       onClick={(event) => {
                         // In Edit mode a tap skips or restores the section, and a protected one does nothing.
                         if (editing) {
-                          if (change) send({ kind: 'set-skip', ...address, skip: change === 'skip' });
+                          if (change && !editWaits) send({ kind: 'set-skip', ...address, skip: change === 'skip' });
                           return;
                         }
                         // Stopped, a tap parks Live on the start of the bar under it. A click from the

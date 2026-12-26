@@ -198,6 +198,25 @@ describe('a set-skip aimed at the locators Live holds now', () => {
     expect(rig.live.cuePoints()).toEqual(SET);
   });
 
+  it('shows the wait on the snapshot until the read after the rename, and until a read that finds no locator to rename', async () => {
+    const { rig, leader } = await startSkipRig();
+    rig.live.holdReplies();
+    leader.send({ kind: 'set-skip', song: 1, section: 1, skip: true });
+    expect((await leader.snapshot((snapshot) => snapshot.renaming === true)).set?.songs[0]?.sections[1]?.skip).toBeUndefined();
+    rig.live.releaseReplies();
+    expect((await leader.snapshot(skipped(1, 1))).renaming).toBeUndefined();
+
+    // The Chorus's locator with a space before its name reads as the same set, but is not the one the tap saw.
+    rig.live.holdReplies();
+    leader.send({ kind: 'set-skip', song: 1, section: 2, skip: true });
+    await leader.snapshot((snapshot) => snapshot.renaming === true);
+    rig.live.setCuePoints(rig.live.cuePoints().map((cuePoint, index) => (index === CUE.alphaChorus ? { ...cuePoint, name: ` ${cuePoint.name}` } : cuePoint)));
+    const from = leader.received.length;
+    rig.live.releaseReplies();
+    await leader.snapshot((snapshot) => leader.received.indexOf(snapshot) >= from && snapshot.renaming === undefined);
+    expect(renames()).toEqual([[CUE.alphaVerse, '1 - Verse +SKIP']]);
+  });
+
   it('ignores a set-skip after the rename until the read after it comes back', async () => {
     const { rig, viewer, leader } = await startSkipRig();
     rig.live.holdReplies();
