@@ -131,6 +131,14 @@
     { "section": "Verse 1", "occurrence": 1, "changes": [2.5, 5.5] },
     { "section": "Verse 2", "occurrence": 1, "changes": [2.5, 5.5] },
     { "section": "Verse 3", "occurrence": 1, "changes": [2.5, 5.5] },
-    { "section": "Verse 4", "occurrence": 1, "changes": [2.5, 5.5] }
+    { "section": "Verse 4", "occurrence": 1, "changes": [2.5, 5.5] },
+    { "section": "Chorus", "occurrence": 1, "group": 7, "changes": [3, 4.125, 6] },
+    { "section": "Chorus", "occurrence": 2, "changes": [3, 4.125, 6] },
+    { "section": "Chorus", "occurrence": 3, "start": 0.25, "changes": [3, 4.125, 6] },
+    { "section": "Chorus", "occurrence": 4, "changes": [3, 4.125, 6] },
+    { "section": "Bridge", "occurrence": 1, "changes": [2.375] },
+    { "section": "Bridge", "occurrence": 2, "start": 0.375, "changes": [2.375] },
+    { "section": "Bridge", "occurrence": 3, "start": 0.375, "changes": [2.375] },
+    { "section": "Bridge", "occurrence": 4, "group": 12, "start": 0.375, "changes": [2.375] }
   ]
 }
