@@ -412,7 +412,7 @@ describe('build-set edit --key', { timeout: 30_000 }, () => {
     expect(await snapshotFolder(folder)).toEqual(before);
   });
 
-  it('relabels the Eos song cues and saves the show when the set was lit', async () => {
+  it('leaves the Eos song cues and the saved show alone when the set was lit, since no title changed', async () => {
     // The fake ProPresenter serves the playlist for 2026-11-15, whose songs these are.
     const THREE_PICTURES = '2026-11-15';
     const workspace = await createWorkspace();
@@ -439,8 +439,8 @@ describe('build-set edit --key', { timeout: 30_000 }, () => {
 
     expect(keyed.stderr).toBe('');
     expect(keyed.code).toBe(0);
-    expect(keyed.stdout).toContain('3. Trust In God  cue 1/22');
-    expect(eos.showPath()).not.toBe(saved);
+    expect(keyed.stdout).toContain('The lights were left alone');
+    expect(eos.showPath()).toBe(saved);
     expect(eos.cues().filter((cue) => ['1', '11', '22'].includes(cue.number)).map((cue) => cue.label)).toEqual([
       'This Is Amazing Grace',
       'Yes and Amen',

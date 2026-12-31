@@ -3,37 +3,16 @@ import { chmod, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { recipePath } from '../src/set-builder/recipe.ts';
-import { CHURCH_SHOW, startFakeEos } from './fake-eos.ts';
+import { startFakeEos } from './fake-eos.ts';
 import { startFakeProPresenter } from './fake-propresenter.ts';
 import { churchShowWith, colourOf, each, expectColour, SIX, songLines, TEMPLATE_LEVELS, templateLines } from './set-builder-lights-harness.ts';
-import { addWeeklyShow, copySongAs, createWorkspace, GOODNESS, GREAT_ARE, lightsPaths, projectFolder, writeConnectionsConfig } from './set-builder-harness.ts';
-import { buildPaths, closeAfterEach, fakes, mutateAlsXml, readRecipeJson, renameLocator, run } from './set-builder-edit-harness.ts';
+import { addWeeklyShow, copySongAs, createWorkspace, GREAT_ARE, lightsPaths, projectFolder, writeConnectionsConfig } from './set-builder-harness.ts';
+import { buildPaths, closeAfterEach, fakes, fastEnv, litWorkspace, mutateAlsXml, readRecipeJson, renameLocator, run, THREE_PICTURES } from './set-builder-edit-harness.ts';
 
 // `pnpm build-set edit` (test/set-builder-edit-harness.ts): the song cues in Eos after an edit, and the lights in the
 // recipe.
 
 closeAfterEach();
-
-const fastEnv = { EOS_TIMEOUT_MS: '10000', EOS_SETTLE_MS: '0', EOS_KEY_GAP_MS: '0', PROPRESENTER_TIMEOUT_MS: '2000', PROPRESENTER_AGAIN_MS: '0' };
-const THREE_PICTURES = '2026-11-15';
-
-async function litWorkspace() {
-  const workspace = await createWorkspace();
-  await copySongAs(workspace, GREAT_ARE, 'Yes and Amen-Housefires-D-72.00bpm');
-  await copySongAs(workspace, GOODNESS, 'I Speak Jesus-Here Be Lions-A-63.00bpm');
-  const built = await run(['grace', 'yes and', 'trust', '--date', THREE_PICTURES, ...buildPaths(workspace)]);
-  expect(built.code).toBe(0);
-  const weekly = await addWeeklyShow(workspace, THREE_PICTURES, '2026-11-10 10-00-00', 'weekly-show');
-  const eos = await startFakeEos();
-  fakes.push(eos);
-  const pro = await startFakeProPresenter();
-  fakes.push(pro);
-  pro.serveNovember12();
-  eos.setShow(CHURCH_SHOW);
-  eos.setShowPath(weekly);
-  const connectionsConfig = await writeConnectionsConfig(workspace, eos.port, pro.port);
-  return { workspace, eos, connectionsConfig, folder: projectFolder(workspace, THREE_PICTURES) };
-}
 
 describe('Eos lighting cue regeneration on build-set edit', { timeout: 30_000 }, () => {
   it('records --lights settings in set-recipe.json and regenerates Eos cues automatically on --swap, --add, and --drop', async () => {
@@ -52,6 +31,7 @@ describe('Eos lighting cue regeneration on build-set edit', { timeout: 30_000 },
       labelled: ['This Is Amazing Grace', 'Yes and Amen', 'Trust In God'],
       // The church show with no levels set: every colour light is white in each cue.
       templateColours: Object.fromEntries(['1', '11', '22'].map((cue) => [cue, Object.fromEntries(SIX.map((channel) => [channel, [100, 100, 100]]))])),
+      finished: true,
     });
     expect(eos.cues().filter((cue) => ['1', '11', '22'].includes(cue.number)).map((cue) => cue.label)).toEqual([
       'This Is Amazing Grace',
