@@ -2,8 +2,10 @@ import { readFile } from 'node:fs/promises';
 import { afterEach, expect } from 'vitest';
 import { recipePath, type SetRecipe } from '../src/set-builder/recipe.ts';
 import type { SetManifest } from '../src/shared/set-manifest.ts';
+import { CHURCH_SHOW, startFakeEos } from './fake-eos.ts';
+import { startFakeProPresenter } from './fake-propresenter.ts';
 import type { Rig } from './harness.ts';
-import { removeWorkspaces, runBuildSet } from './set-builder-harness.ts';
+import { addWeeklyShow, buildPaths, copySongAs, createWorkspace, GOODNESS, GREAT_ARE, projectFolder, removeWorkspaces, runBuildSet, writeConnectionsConfig } from './set-builder-harness.ts';
 import type { ScriptResult } from './package-script.ts';
 
 // What the test files of `pnpm build-set edit` share: the run of the command, the reads of the recipe and the manifest,
@@ -56,3 +58,28 @@ export function renameLocator(xml: string, from: string, to: string, occurrence 
 
 // An import is read-only, so the test that starts a rig hands it over here, to be closed after the test.
 export const setRig = (next: Rig | undefined) => void (rig = next);
+
+// The lights step with no waits for the devices to settle.
+export const fastEnv = { EOS_TIMEOUT_MS: '10000', EOS_SETTLE_MS: '0', EOS_KEY_GAP_MS: '0', PROPRESENTER_TIMEOUT_MS: '2000', PROPRESENTER_AGAIN_MS: '0' };
+// The date whose playlist the fake ProPresenter serves, and whose songs litWorkspace builds.
+export const THREE_PICTURES = '2026-11-15';
+
+// Three songs built for that date, with their weekly show open in a fake Eos and their playlist in a fake ProPresenter.
+// No lights step has run on it.
+export async function litWorkspace() {
+  const workspace = await createWorkspace();
+  await copySongAs(workspace, GREAT_ARE, 'Yes and Amen-Housefires-D-72.00bpm');
+  await copySongAs(workspace, GOODNESS, 'I Speak Jesus-Here Be Lions-A-63.00bpm');
+  const built = await run(['grace', 'yes and', 'trust', '--date', THREE_PICTURES, ...buildPaths(workspace)]);
+  expect(built.code).toBe(0);
+  const weekly = await addWeeklyShow(workspace, THREE_PICTURES, '2026-11-10 10-00-00', 'weekly-show');
+  const eos = await startFakeEos();
+  fakes.push(eos);
+  const pro = await startFakeProPresenter();
+  fakes.push(pro);
+  pro.serveNovember12();
+  eos.setShow(CHURCH_SHOW);
+  eos.setShowPath(weekly);
+  const connectionsConfig = await writeConnectionsConfig(workspace, eos.port, pro.port);
+  return { workspace, eos, pro, connectionsConfig, folder: projectFolder(workspace, THREE_PICTURES) };
+}

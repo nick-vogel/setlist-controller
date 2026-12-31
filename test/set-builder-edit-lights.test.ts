@@ -3,37 +3,16 @@ import { chmod, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { recipePath } from '../src/set-builder/recipe.ts';
-import { CHURCH_SHOW, startFakeEos } from './fake-eos.ts';
+import { startFakeEos } from './fake-eos.ts';
 import { startFakeProPresenter } from './fake-propresenter.ts';
 import { churchShowWith, colourOf, each, expectColour, SIX, songLines, TEMPLATE_LEVELS, templateLines } from './set-builder-lights-harness.ts';
-import { addWeeklyShow, copySongAs, createWorkspace, GOODNESS, GREAT_ARE, lightsPaths, projectFolder, writeConnectionsConfig } from './set-builder-harness.ts';
-import { buildPaths, closeAfterEach, fakes, mutateAlsXml, readRecipeJson, renameLocator, run } from './set-builder-edit-harness.ts';
+import { addWeeklyShow, copySongAs, createWorkspace, GREAT_ARE, lightsPaths, projectFolder, writeConnectionsConfig } from './set-builder-harness.ts';
+import { buildPaths, closeAfterEach, fakes, fastEnv, litWorkspace, mutateAlsXml, readRecipeJson, renameLocator, run, THREE_PICTURES } from './set-builder-edit-harness.ts';
 
 // `pnpm build-set edit` (test/set-builder-edit-harness.ts): the song cues in Eos after an edit, and the lights in the
 // recipe.
 
 closeAfterEach();
-
-const fastEnv = { EOS_TIMEOUT_MS: '10000', EOS_SETTLE_MS: '0', EOS_KEY_GAP_MS: '0', PROPRESENTER_TIMEOUT_MS: '2000', PROPRESENTER_AGAIN_MS: '0' };
-const THREE_PICTURES = '2026-11-15';
-
-async function litWorkspace() {
-  const workspace = await createWorkspace();
-  await copySongAs(workspace, GREAT_ARE, 'Yes and Amen-Housefires-D-72.00bpm');
-  await copySongAs(workspace, GOODNESS, 'I Speak Jesus-Here Be Lions-A-63.00bpm');
-  const built = await run(['grace', 'yes and', 'trust', '--date', THREE_PICTURES, ...buildPaths(workspace)]);
-  expect(built.code).toBe(0);
-  const weekly = await addWeeklyShow(workspace, THREE_PICTURES, '2026-11-10 10-00-00', 'weekly-show');
-  const eos = await startFakeEos();
-  fakes.push(eos);
-  const pro = await startFakeProPresenter();
-  fakes.push(pro);
-  pro.serveNovember12();
-  eos.setShow(CHURCH_SHOW);
-  eos.setShowPath(weekly);
-  const connectionsConfig = await writeConnectionsConfig(workspace, eos.port, pro.port);
-  return { workspace, eos, connectionsConfig, folder: projectFolder(workspace, THREE_PICTURES) };
-}
 
 describe('Eos lighting cue regeneration on build-set edit', { timeout: 30_000 }, () => {
   it('records --lights settings in set-recipe.json and regenerates Eos cues automatically on --swap, --add, and --drop', async () => {
@@ -52,6 +31,7 @@ describe('Eos lighting cue regeneration on build-set edit', { timeout: 30_000 },
       labelled: ['This Is Amazing Grace', 'Yes and Amen', 'Trust In God'],
       // The church show with no levels set: every colour light is white in each cue.
       templateColours: Object.fromEntries(['1', '11', '22'].map((cue) => [cue, Object.fromEntries(SIX.map((channel) => [channel, [100, 100, 100]]))])),
+      finished: true,
     });
     expect(eos.cues().filter((cue) => ['1', '11', '22'].includes(cue.number)).map((cue) => cue.label)).toEqual([
       'This Is Amazing Grace',
@@ -215,9 +195,6 @@ describe('recording the lights in the recipe', { timeout: 30_000 }, () => {
 
 // Songs 1 and 2 have a picture, and song 3, Trust In God, has none. Goodness of God has none either.
 describe("the template's colour on a show an earlier lights run coloured", { timeout: 60_000 }, () => {
-  const fastEnv = { EOS_TIMEOUT_MS: '10000', EOS_SETTLE_MS: '0', EOS_KEY_GAP_MS: '0', PROPRESENTER_TIMEOUT_MS: '2000', PROPRESENTER_AGAIN_MS: '0' };
-  const DATE_LIT = '2026-11-15';
-
   // The church show with a build, cue 12, that song 2's cue runs on into.
   const SHOW = churchShowWith({}, [{ number: '12', label: 'Build' }]).map((cue) => (cue.number === '11' ? { ...cue, follow: 3000 } : cue));
   const LEVELS = { ...TEMPLATE_LEVELS, '12': each(SIX, { intensity: 90 }) };
@@ -229,8 +206,8 @@ describe("the template's colour on a show an earlier lights run coloured", { tim
   async function litShow(songs = ['grace', 'yes and', 'trust'], inLive?: (xml: string) => string) {
     const workspace = await createWorkspace();
     await copySongAs(workspace, GREAT_ARE, 'Yes and Amen-Housefires-D-72.00bpm');
-    expect((await run([...songs, '--date', DATE_LIT, ...buildPaths(workspace)])).code).toBe(0);
-    if (inLive !== undefined) await mutateAlsXml(join(projectFolder(workspace, DATE_LIT), `${DATE_LIT} Sunday.als`), inLive);
+    expect((await run([...songs, '--date', THREE_PICTURES, ...buildPaths(workspace)])).code).toBe(0);
+    if (inLive !== undefined) await mutateAlsXml(join(projectFolder(workspace, THREE_PICTURES), `${THREE_PICTURES} Sunday.als`), inLive);
     const eos = await startFakeEos();
     fakes.push(eos);
     const pro = await startFakeProPresenter();
@@ -238,13 +215,13 @@ describe("the template's colour on a show an earlier lights run coloured", { tim
     pro.serveNovember12();
     eos.setShow(SHOW);
     eos.setLevels(LEVELS);
-    eos.setShowPath(await addWeeklyShow(workspace, DATE_LIT, '2026-11-10 10-00-00', 'weekly-show'));
+    eos.setShowPath(await addWeeklyShow(workspace, THREE_PICTURES, '2026-11-10 10-00-00', 'weekly-show'));
     const connectionsConfig = await writeConnectionsConfig(workspace, eos.port, pro.port);
-    const folder = projectFolder(workspace, DATE_LIT);
+    const folder = projectFolder(workspace, THREE_PICTURES);
     const colours = (cue: string) => SIX.map((channel) => eos.levels()[cue]![channel]!.colour);
     const template = colours('11');
     const lights = async () => {
-      const result = await run(['--lights', '--date', DATE_LIT, ...lightsPaths(workspace, connectionsConfig)], fastEnv);
+      const result = await run(['--lights', '--date', THREE_PICTURES, ...lightsPaths(workspace, connectionsConfig)], fastEnv);
       expect(result.stderr).toBe('');
       await writeFile(eos.showPath()!, 'saved-show');
       return result;
@@ -281,7 +258,7 @@ describe("the template's colour on a show an earlier lights run coloured", { tim
     // A weekly show made anew, from a template changed since, gives its own colour and not the one recorded before.
     eos.setShow(SHOW);
     eos.setLevels({ ...LEVELS, '0.5': { ...TEMPLATE_LEVELS['0.5'], ...each(SIX, { intensity: 30, colour: [25, 50, 75] }) } });
-    eos.setShowPath(await addWeeklyShow(workspace, DATE_LIT, '2099-11-11 10-00-00', 'a new weekly show'));
+    eos.setShowPath(await addWeeklyShow(workspace, THREE_PICTURES, '2099-11-11 10-00-00', 'a new weekly show'));
     await lights();
     for (const cue of ['11', '12']) expect(colours(cue)).toEqual(SIX.map(() => [25, 50, 75]));
   });
