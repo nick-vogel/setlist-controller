@@ -121,6 +121,12 @@ describe('ShardSequencer', () => {
     expect(paths(await sequencer(oneShard).sort(specs(unrecorded)))).toEqual(['test/new-large.test.ts', 'test/new-small.test.ts']);
   });
 
+  it("weighs a file with no recorded seconds by the whole suite's median, not by its shard's", async () => {
+    // The median of the suite is 10 s, and of the two recorded files here 30 s.
+    const files = ['test/large.test.ts', 'test/small.test.ts', 'test/new-large.test.ts'];
+    expect(paths(await sequencer(oneShard).sort(specs(files)))).toEqual(['test/small.test.ts', 'test/new-large.test.ts', 'test/large.test.ts']);
+  });
+
   it('starts every file once over all the shards, each shard longest first', async () => {
     const files = specs(Object.keys(bytes));
     const started = [];

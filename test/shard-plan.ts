@@ -8,7 +8,7 @@ import { relative } from 'node:path';
 
 /** Files are paths from the repository root, such as `test/eos.test.ts`. Returns `count` shards, each sorted by path. */
 export function planShards(files: string[], seconds: Record<string, number>, count: number): string[][] {
-  const weight = weigh(files, seconds);
+  const weight = weigh(seconds);
   const order = [...files].sort((a, b) => weight(b) - weight(a) || byPath(a, b));
   const shards = Array.from({ length: count }, () => ({ ms: 0, files: [] as string[] }));
   for (const file of order) {
@@ -22,11 +22,12 @@ export function planShards(files: string[], seconds: Record<string, number>, cou
   return shards.map((shard) => shard.files.sort());
 }
 
-/** What each of `files` weighs, in whole milliseconds, by its path. */
-export function weigh(files: string[], seconds: Record<string, number>): (file: string) => number {
-  const recorded = files.map((file) => seconds[file]).filter((value) => value !== undefined).sort((a, b) => a - b);
-  // A file with no recorded seconds, such as a new one, weighs the median of the recorded files. With none recorded, every
-  // file weighs 0, so the shards take them by count and start them in Vitest's order.
+/** What a file weighs, in whole milliseconds, by its path. */
+export function weigh(seconds: Record<string, number>): (file: string) => number {
+  const recorded = Object.values(seconds).sort((a, b) => a - b);
+  // A file with no recorded seconds, such as a new one, weighs the median of every recorded file, so the split and the
+  // order within a shard weigh it alike. A suite with none recorded has files of equal weight, so the shards take them by
+  // count and start them in Vitest's order.
   const fallback = recorded[Math.floor(recorded.length / 2)] ?? 0;
   // In whole milliseconds, since tenths of a second added as floats leave equal shards a hair apart.
   return (file) => Math.round((seconds[file] ?? fallback) * 1000);

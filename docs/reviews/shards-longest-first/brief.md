@@ -21,7 +21,8 @@ Each shard should start its files by their recorded seconds, longest first, from
 
 ## What must stay true
 
-- No change in `src`, in the CI workflow, or in what any test asserts.
+- No change in `src`, in the CI workflow, or in what any test asserts. Four tests in `test/cue-clip-names.test.ts` wait for
+  a message they read too early, which failed this branch's first CI run and a run before it.
 - The number of shards stays six, and the rule that splits the files over them stays as it is.
 - A gain is stated as a replay of past runs, not as a trial on CI.
 

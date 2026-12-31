@@ -19,7 +19,7 @@ export class ShardSequencer extends BaseSequencer {
   override async sort(files: TestSpecification[]): Promise<TestSpecification[]> {
     const sorted = await super.sort(files);
     if (!this.ctx.config.shard) return sorted;
-    const weight = weigh(files.map(this.path), this.seconds());
+    const weight = weigh(this.seconds());
     return sorted.sort((a, b) => weight(this.path(b)) - weight(this.path(a)));
   }
 
