@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process';
 import { constants, existsSync, type Dirent } from 'node:fs';
-import { chmod, cp, lstat, mkdir, readdir, stat, utimes, writeFile } from 'node:fs/promises';
-import { basename, dirname, join } from 'node:path';
+import { chmod, cp, lstat, mkdir, readdir, readlink, stat, symlink, utimes, writeFile } from 'node:fs/promises';
+import { basename, dirname, join, resolve } from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
 import { promisify } from 'node:util';
 import type { Element } from './als.ts';
@@ -85,20 +85,39 @@ async function copyFiles(files: { from: string; to: string }[]): Promise<void> {
   const clones: typeof files = [];
   const others: typeof files = [];
   for (const { from, to } of files) {
-    // Everything but a plain file for a free place, under its own name, goes to fs.cp, which keeps a link a link and fails
-    // on a file already there. The first file bound for a place claims it, a link too, so the second one fails.
+    // Everything but a plain file for a free place, under its own name, goes to copyOne, which keeps a link a link and
+    // fails on a file already there. The first file bound for a place claims it, a link too, so the second one fails.
     const free = !claimed.has(onDisk(to)) && !(await isThere(to));
     claimed.add(onDisk(to));
     const clone = process.platform === 'darwin' && free && basename(from) === basename(to) && (await isPlainFile(from));
     (clone ? clones : others).push({ from, to });
   }
   for (const [folder, inFolder] of Map.groupBy(clones, ({ to }) => dirname(to))) await cloneFiles(inFolder.map(({ from }) => from), folder);
-  for (const { from, to } of others) await cp(from, to, COPY);
+  for (const { from, to } of others) await copyOne(from, to);
+}
+
+// fs.cp removes a link already at the place before it makes its own, whatever COPY says, so the place is checked first. On
+// a Mac the link is made here instead, since symlink also fails on a link another build makes after that check.
+async function copyOne(from: string, to: string): Promise<void> {
+  if (await isThere(to)) throw alreadyThere(`A file is already at ${to}.`);
+  if (process.platform !== 'darwin' || !(await linkStat(from))?.isSymbolicLink()) return cp(from, to, COPY);
+  await mkdir(dirname(to), { recursive: true });
+  await symlink(resolve(dirname(from), await readlink(from)), to);
 }
 
 const linkStat = (path: string) => lstat(path).catch(() => undefined);
 const isPlainFile = async (path: string) => (await linkStat(path))?.isFile() === true;
-const isThere = async (path: string) => (await linkStat(path)) !== undefined;
+const isThere = (path: string) =>
+  lstat(path).then(
+    () => true,
+    (error: NodeJS.ErrnoException) => {
+      if (error.code === 'ENOENT') return false;
+      throw error;
+    },
+  );
+
+// The code is the one fs.cp gives a file already there.
+const alreadyThere = (message: string) => Object.assign(new Error(message), { code: 'ERR_FS_CP_EEXIST' });
 
 const run = promisify(execFile);
 
@@ -131,7 +150,7 @@ type ExecError = Error & { code?: number | string; signal?: string; stderr?: str
 function cpError({ code, signal, stderr }: ExecError, folder: string): Error {
   const line = stderr?.split('\n')[0];
   if (line) return new Error(line);
-  if (code === 1) return Object.assign(new Error(`Two files are bound for one place in ${folder}, or a file is already there.`), { code: 'ERR_FS_CP_EEXIST' });
+  if (code === 1) return alreadyThere(`Two files are bound for one place in ${folder}, or a file is already there.`);
   return new Error(`cp could not copy the files for ${folder}: ${signal ?? code}`);
 }
 
