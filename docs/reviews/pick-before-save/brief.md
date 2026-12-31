@@ -14,8 +14,10 @@ playback Mac.
 The server should read the playlist at once and let the save finish by itself. The store already has the pick in memory,
 writes one save at a time in order, and logs a failed write without throwing.
 
-The read then runs beside the save and slows it by a few milliseconds, so a quit just after a pick would lose picks that
-it keeps today. When the server stops, it should therefore wait for a save in progress, for 1 s at most.
+With that alone, a quit just after a pick loses picks that are kept today: told to quit 2 ms after the row showed the pick,
+a server process kept it in 1 of 40 quits, against 34 of 40 on main. A likely reason, not measured, is that the reads now
+run beside the save. When the server stops, it should therefore wait for a save in progress, for 1 s at most. The pages
+stay connected during that wait, so a pick that comes then is ignored, and no check runs or counts.
 
 ## How we know it works
 
@@ -28,6 +30,8 @@ Each with the save's file rename held, through the real server against the fake 
 - [ ] Given a save that fails, the pick stays in use, and the log says so once.
 - [ ] Given a save that ends while the server stops, the file holds the pick.
 - [ ] Given a save that never ends, the server still stops, and asks ProPresenter for nothing more.
+- [ ] Given another pick while the server stops, it is ignored: the row and the file keep the first.
+- [ ] Given a server that stops during the read, the row never says that the playlist could not be read.
 - [ ] Given a set that changes, nothing goes out for it. When the first set is back, its pick is used again.
 - [ ] Given ProPresenter drops during the read and comes back, the playlist is read again and a cue sends its slide.
 - [ ] No unhandled promise rejection in any of these.

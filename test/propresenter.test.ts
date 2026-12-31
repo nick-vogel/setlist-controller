@@ -628,7 +628,8 @@ describe('the pick across a restart', () => {
   it('keeps the pick for the same set, and a different set asks for a pick again', async () => {
     const statePath = join(await newFolder(), 'propresenter-picks.json');
     await armedRig({ position: 8, playlist: OCTOBER_25.id, statePath });
-    // The server reads the playlist without waiting for the save, so the rig can be ready before the file is.
+    // The rig is ready before the pick is saved, and a rename the Mac holds up can outlast the 1 s the server's stop
+    // waits for the save.
     await vi.waitFor(async () => expect(await readFile(statePath, 'utf8')).toContain(OCTOBER_25.id), { ...LOG_WAIT, interval: 5 });
     await rig!.close();
     setRig(undefined);

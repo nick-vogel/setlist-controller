@@ -46,6 +46,21 @@ async function pickHeld({ producer, row }: Started, playlist: { id: string }) {
   await pro!.idle();
 }
 
+// Runs the steps while the server stops, which the held save keeps open for a while with the producer still connected,
+// then lets the save end and waits for the stop.
+async function whileStopping(steps: () => Promise<void>) {
+  const { server, live } = rig!;
+  setRig(undefined);
+  const stopped = server.close();
+  try {
+    await steps();
+  } finally {
+    saves[0]!.settle();
+    await stopped;
+    await live.close();
+  }
+}
+
 describe('a pick whose save is held up', () => {
   it("sends the picked playlist's slide for a cue, and the row shows its check, before the save ends", async () => {
     const started = await armedRig({ position: 8, statePath });
@@ -67,8 +82,8 @@ describe('a pick whose save is held up', () => {
     const started = await armedRig({ position: 8, statePath });
 
     // There Is Freedom is in the second playlist alone. The first one's read is tried again after each 500, so it is
-    // still out at the second pick and ends after the second's.
-    pro!.refuseReads(500, [`/v1/playlist/${OCTOBER_11.id}`]);
+    // still out at the second pick, and its last try brings the first playlist after the second is read.
+    pro!.answerPath(`/v1/playlist/${OCTOBER_11.id}`, 500, 500);
     started.producer.send({ kind: 'pick', target: 'propresenter', choice: OCTOBER_11.id });
     await vi.waitFor(() => expect(playlistReads(OCTOBER_11)).toBeGreaterThan(0), { interval: 5 });
     await pickHeld(started, OCTOBER_25);
@@ -136,6 +151,37 @@ describe('a pick whose save is held up', () => {
     await storedSoon([entry(OCTOBER_25)]);
     await pro!.idle();
     expect(pro!.requests).toHaveLength(asked);
+  });
+
+  it('ignores another pick while the server stops, so the row and the file keep the first', async () => {
+    const started = await armedRig({ position: 8, statePath });
+    await pickHeld(started, OCTOBER_25);
+    const before = await started.latest();
+    expect(checkedAgainstRead(before)).toBe(true);
+
+    await whileStopping(async () => {
+      started.producer.send({ kind: 'pick', target: 'propresenter', choice: OCTOBER_11.id });
+      expect(await started.latest()).toEqual(before);
+    });
+
+    expect(await stored()).toEqual({ sets: [entry(OCTOBER_25)] });
+  });
+
+  it('never says the playlist could not be read because the server stops during its read', async () => {
+    const { producer, latest } = await armedRig({ position: 8, statePath });
+    pro!.hang();
+    producer.send({ kind: 'pick', target: 'propresenter', choice: OCTOBER_25.id });
+    await heldSaves(1);
+    await vi.waitFor(() => expect(playlistReads(OCTOBER_25)).toBe(1), { interval: 5 });
+    const before = await latest();
+
+    await whileStopping(async () => {
+      // A Refresh, and a pick that is ignored, each ask for a check too.
+      producer.send({ kind: 'refresh' });
+      producer.send({ kind: 'pick', target: 'propresenter', choice: OCTOBER_11.id });
+      await latest();
+      expect(await latest()).toEqual(before);
+    });
   });
 
   it('sends nothing for a set that changes, and follows the pick again once its own set is back', async () => {
