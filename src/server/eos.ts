@@ -136,6 +136,22 @@ export function readEosSection(section: Record<string, unknown>): EosSettings | 
   return { macs: [first!, ...rest], cueList };
 }
 
+// This Mac's own end of a failed connect, as Node adds it to the error's text, such as
+// " - Local (192.0.2.9:50001)". Its port is new on every try, so with it no two failures read alike.
+const LOCAL_END = / - Local \([^)]*\)/;
+
+// Why a connect failed, as a sentence. A host name with several addresses fails as one AggregateError,
+// whose own message Node leaves empty, so the reason comes from the error of each address, sorted
+// because the lookup may give the addresses in another order on the next try.
+function connectFailure(error: unknown): string {
+  const causes = error instanceof AggregateError ? error.errors.map((cause: unknown) => codeOf(cause) || messageOf(cause)) : [];
+  const reasons = [...new Set(causes.filter((cause) => cause !== ''))].sort();
+  return sentence(reasons.join(', ') || messageOf(error) || codeOf(error) || 'the connection failed');
+}
+
+const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error ?? '')).replace(LOCAL_END, '').trim();
+const codeOf = (error: unknown) => (error instanceof Error && 'code' in error && typeof error.code === 'string' ? error.code : '');
+
 // How long after a connect that failed, or a connection that closed, the lights connect again. A
 // refused connect fails in milliseconds, so the pause bounds the retries, not the wait.
 const RETRY_MS = 5000;
@@ -269,9 +285,10 @@ function eosTarget(clock: Pick<Clock, 'every' | 'now'>, { macs, cueList }: EosSe
   // Leaves the connection connecting or open, on a move to another Mac: from then on its packets
   // and its close do nothing, and it is destroyed.
   let leave: (() => void) | null = null;
-  // The problem line on the row, as last logged, or null when none is. A failure is logged only when
-  // its line is new, so a connect that fails the same way on every retry logs once.
-  let shown: string | null = null;
+  // The problem lines logged since the lights were last online, or moved to this Mac: one outage's
+  // reasons. Each is logged once per outage, so a connect that fails on every retry, in one way or in
+  // turns, never fills the log, and a new reason still shows in it. Empty when none is logged.
+  const outage = new Set<string>();
   // The cue list as last read in full, in list order, whether a read has finished yet, and the read
   // in flight, if any.
   let cues: ListedCue[] = [];
@@ -723,8 +740,8 @@ function eosTarget(clock: Pick<Clock, 'every' | 'now'>, { macs, cueList }: EosSe
   const reach = () => (mac.name === null ? `at ${address()}` : `on ${mac.name} at ${address()}`);
   const fail = (report: TargetReport, problem: string) => {
     report.problem(problem);
-    if (problem === shown) return;
-    shown = problem;
+    if (outage.has(problem)) return;
+    outage.add(problem);
     console.error(`Setlist server: ${problem}`);
   };
   // Connects once, and sends Eos a ping once the connect lands. The connection is online at Eos's
@@ -776,8 +793,8 @@ function eosTarget(clock: Pick<Clock, 'every' | 'now'>, { macs, cueList }: EosSe
           online = connection;
           // The end of an outage, whose start fail logged, so a drop and a pause after it line up with
           // the lateness log by the log's own times.
-          if (shown !== null) console.error(`Setlist server: ${eos()} answers the lights at ${address()}.`);
-          shown = null;
+          if (outage.size > 0) console.error(`Setlist server: ${eos()} answers the lights at ${address()}.`);
+          outage.clear();
           report.problem(null);
           report.status('online');
           // With one named Mac (no pick offered), report its Mac line as soon as the row is online,
@@ -828,7 +845,7 @@ function eosTarget(clock: Pick<Clock, 'every' | 'now'>, { macs, cueList }: EosSe
       own = [];
       read?.end(false);
       if (stopped) return;
-      fail(report, failure ?? (error !== null && !wasOnline ? `The lights could not connect to Eos ${reach()}: ${sentence(error)}` : mac.name === null ? 'Eos closed the connection to the lights.' : `${eos()} at ${address()} closed the connection to the lights.`));
+      fail(report, failure ?? (error !== null && !wasOnline ? `The lights could not connect to Eos ${reach()}: ${connectFailure(error)}` : mac.name === null ? 'Eos closed the connection to the lights.' : `${eos()} at ${address()} closed the connection to the lights.`));
       report.status('offline');
       connectLater(report);
     });
@@ -871,7 +888,7 @@ function eosTarget(clock: Pick<Clock, 'every' | 'now'>, { macs, cueList }: EosSe
     echo = null;
     own = [];
     lastOwn = null;
-    shown = null;
+    outage.clear();
     report.problem(null);
     report.status('offline');
     reportPick(report);
