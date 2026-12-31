@@ -9,6 +9,9 @@ import { ANCIENT_GATES, armedRig, BEAT_MS, BUTTON_FRAME_MS, CLEAR, closeAfterEac
 
 closeAfterEach();
 
+// The picks are kept in memory, so a file rename the Mac holds up delays no pick (picks-in-memory.ts).
+vi.mock('../src/server/propresenter-picks.ts', () => import('./picks-in-memory.ts'));
+
 // Next slide and Previous slide move the slides ProPresenter shows on every press, which the fake
 // keeps (showing()): disarmed, armed between two planned changes, inside the lyric lead after a slide
 // went early, and after a clear, a cue's or Clear slide's, armed or paused (setlist-controller#377).
