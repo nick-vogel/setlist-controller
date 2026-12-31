@@ -32,4 +32,5 @@ the picks in memory. The adapter's setup waits for the adapter to be online with
 ## Risk
 
 Low. Tests only. A wait for a file that never comes takes up to 7 s longer to fail. The buttons and adapter tests no longer
-run the real save, so a fault in it shows in `test/start-up.test.ts` and the store's own tests, not in them.
+run the real save, so a fault in it shows in `test/start-up.test.ts` and in the restart tests of `test/propresenter.test.ts`,
+not in them.
