@@ -6,8 +6,8 @@ Picked on 2026-12-31. No issue: this file is the brief.
 
 While the lights cannot reach Eos, they try again every few seconds, and nearly every try writes a line to the server's
 error log. The log skips a problem equal to the last one, but Node ends a failed connect's text with this Mac's own
-address and port, and the port is new on every try. "No answer within 3 seconds" also takes turns with it. One two-hour
-outage wrote more than 900 lines about the lights, which bury every other line.
+address and port, and the port is new on every try. "No answer within 3 seconds" also takes turns with it. Two hours of
+one longer outage wrote more than 900 lines about the lights, which bury every other line.
 
 The lights should log each different reason once per outage, with this Mac's own address and port left out. A log of the
 first reason alone is not enough: an operator needs to see the reason change, such as from ENETUNREACH to ECONNREFUSED.
