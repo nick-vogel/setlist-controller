@@ -204,6 +204,10 @@ describe("a read of the cue clips' names", () => {
     return leader;
   }
 
+  // The read of the names has gone out and is lost. The server sends it only once Live has answered for the track names,
+  // which advanceConnected does not wait for, and its CUE_CLIPS_READ_MS runs from then.
+  const readLost = () => vi.waitFor(() => expect(rig?.live.lost.map(({ address }) => address)).toEqual([CLIP_NAMES]));
+
   it('that Live never answers for a new set plays no call, leaves the guide on, and still jumps', async () => {
     const leader = await stoppedWithClips();
     // The operator adds a locator, and the poll reads the set, but the read of the names is lost.
@@ -212,6 +216,7 @@ describe("a read of the cue clips' names", () => {
     rig?.live.setCuePoints(SET);
     await rig?.advanceConnected(SET_POLL_MS);
     await leader.snapshot((snapshot) => snapshot.set?.songs[0]?.sections.length === 6);
+    await readLost();
     await rig?.advanceConnected(CUE_CLIPS_READ_MS);
     const failed = await leader.snapshot((snapshot) => snapshot.cueClips === 'failed');
     expect(failed.cuesTrack).toBe('found');
@@ -230,6 +235,7 @@ describe("a read of the cue clips' names", () => {
     rig?.live.loseNext(CLIP_NAMES);
     rig?.live.setCuePoints(without('1 - Chorus'));
     await rig?.advanceConnected(SET_POLL_MS);
+    await readLost();
     await rig?.advanceConnected(CUE_CLIPS_READ_MS);
     await leader.snapshot((snapshot) => snapshot.cueClips === 'failed');
     await rig?.advanceConnected(SET_POLL_MS);
@@ -240,7 +246,7 @@ describe("a read of the cue clips' names", () => {
     const leader = await stoppedWithClips();
     rig?.live.loseNext(CLIP_NAMES);
     await rig?.advanceConnected(SET_POLL_MS);
-    expect(rig?.live.lost.map(({ address }) => address)).toEqual([CLIP_NAMES]);
+    await readLost();
     await rig?.advanceConnected(CUE_CLIPS_READ_MS);
     expect(leader.received.at(-1)?.cueClips).toEqual({ missing: [], unused: [] });
 
@@ -256,7 +262,7 @@ describe("a read of the cue clips' names", () => {
     rig?.live.loseNext(CLIP_NAMES);
     rig?.live.setCuePoints(added({ name: '1 - Verse 2', time: 40 }));
     await rig?.advanceConnected(SET_POLL_MS);
-    expect(rig?.live.lost.map(({ address }) => address)).toEqual([CLIP_NAMES]);
+    await readLost();
     const closing = rig;
     rig = undefined;
     await closing?.close();
