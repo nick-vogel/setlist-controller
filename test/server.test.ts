@@ -1,13 +1,13 @@
 import { createSocket } from 'node:dgram';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { request } from 'node:http';
 import { connect as tcp, createServer as createTcpServer, type Server as TcpServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { startFakeLive } from '../src/fake-live/fake-live.ts';
 import { startServer } from '../src/server/server.ts';
-import { SOCKET_PATHS } from '../src/shared/routes.ts';
+import { leaderPagePath, SOCKET_PATHS } from '../src/shared/routes.ts';
 import { connect, NO_CONNECTIONS } from './harness.ts';
 
 // Things a test opened, closed after it whether it passed or not.
@@ -20,13 +20,22 @@ afterEach(async () => {
 const LEADER_SECRET = '0123456789abcdef0123456789abcdef';
 const PRODUCER_SECRET = 'fedcba9876543210fedcba9876543210';
 
-// A web build with only the app page in it.
-async function webRoot() {
-  const root = await mkdtemp(join(tmpdir(), 'setlist-web-'));
-  await writeFile(join(root, 'index.html'), '<!doctype html><title>Setlist</title>');
-  cleanups.push(() => rm(root, { recursive: true, force: true }));
-  return root;
-}
+const PAGE = '<!doctype html><title>Setlist</title>';
+const SCRIPT = 'console.log("Setlist");';
+const ICON = '<svg xmlns="http://www.w3.org/2000/svg"/>';
+
+// The web build every test serves and none changes.
+let webRoot: string;
+
+beforeAll(async () => {
+  webRoot = await mkdtemp(join(tmpdir(), 'setlist-web-'));
+  await writeFile(join(webRoot, 'index.html'), PAGE);
+  await writeFile(join(webRoot, 'icon.svg'), ICON);
+  await mkdir(join(webRoot, 'assets'));
+  await writeFile(join(webRoot, 'assets', 'index-DfY2nMPs.js'), SCRIPT);
+});
+
+afterAll(() => rm(webRoot, { recursive: true, force: true }));
 
 async function startOnFreePorts() {
   const live = await startFakeLive({ cuePoints: [] });
@@ -36,7 +45,7 @@ async function startOnFreePorts() {
     httpPort: 0,
     oscSendPort: live.port,
     oscReceivePort: 0,
-    webRoot: await webRoot(),
+    webRoot,
     connectionsConfigPath: NO_CONNECTIONS,
     leaderSecret: LEADER_SECRET,
     producerSecret: PRODUCER_SECRET,
@@ -45,13 +54,17 @@ async function startOnFreePorts() {
   return server;
 }
 
-// A raw GET, so the path goes on the wire exactly as written. No keep-alive, so closing the
+type Answer = { status: number; cacheControl: string | undefined; body: string };
+
+// A raw request, so the path goes on the wire exactly as written. No keep-alive, so closing the
 // server does not wait on an idle connection.
-function get(port: number, path: string): Promise<number> {
+function ask(port: number, path: string, method: 'GET' | 'HEAD' = 'GET'): Promise<Answer> {
   return new Promise((resolve, reject) => {
-    const outgoing = request({ host: '127.0.0.1', port, path, method: 'GET', agent: false }, (response) => {
-      response.resume();
-      response.once('end', () => resolve(response.statusCode ?? 0));
+    const outgoing = request({ host: '127.0.0.1', port, path, method, agent: false }, (response) => {
+      let body = '';
+      response.setEncoding('utf8');
+      response.on('data', (chunk: string) => (body += chunk));
+      response.once('end', () => resolve({ status: response.statusCode ?? 0, cacheControl: response.headers['cache-control'], body }));
     });
     outgoing.once('error', reject);
     outgoing.end();
@@ -94,9 +107,33 @@ describe('the server', () => {
   it('answers a malformed path with 400 and keeps serving', async () => {
     const server = await startOnFreePorts();
 
-    expect(await get(server.httpPort, '/%E0%A4%A')).toBe(400);
-    expect(await get(server.httpPort, '/')).toBe(200);
+    expect((await ask(server.httpPort, '/%E0%A4%A')).status).toBe(400);
+    expect((await ask(server.httpPort, '/')).status).toBe(200);
   });
+
+  it('lets a browser keep a built asset for a year', async () => {
+    const { httpPort } = await startOnFreePorts();
+    const cacheControl = 'public, max-age=31536000, immutable';
+
+    expect(await ask(httpPort, '/assets/index-DfY2nMPs.js')).toEqual({ status: 200, cacheControl, body: SCRIPT });
+    expect(await ask(httpPort, '/assets/index-DfY2nMPs.js', 'HEAD')).toEqual({ status: 200, cacheControl, body: '' });
+  });
+
+  it('has a browser check a file outside assets again, since its name carries no hash', async () => {
+    const { httpPort } = await startOnFreePorts();
+
+    expect(await ask(httpPort, '/icon.svg')).toEqual({ status: 200, cacheControl: 'no-cache', body: ICON });
+  });
+
+  // The last two paths start with /assets/ and still get the page, which must never be kept.
+  it.each(['/', leaderPagePath(LEADER_SECRET), '/assets/index-Gone1234.js', '/assets/%2e%2e%2findex.html'])(
+    'has a browser check the page again each time it is served, at %s',
+    async (path) => {
+      const { httpPort } = await startOnFreePorts();
+
+      expect(await ask(httpPort, path)).toEqual({ status: 200, cacheControl: 'no-cache', body: PAGE });
+    },
+  );
 
   it('keeps serving after a client sends a malformed WebSocket frame', async () => {
     const server = await startOnFreePorts();
@@ -128,7 +165,7 @@ describe('the server', () => {
     const oscReceivePort = await freeUdpPort();
 
     await expect(
-      startServer({ httpHost: '127.0.0.1', httpPort, oscSendPort: live.port, oscReceivePort, webRoot: await webRoot(), connectionsConfigPath: NO_CONNECTIONS, leaderSecret: LEADER_SECRET, producerSecret: PRODUCER_SECRET }),
+      startServer({ httpHost: '127.0.0.1', httpPort, oscSendPort: live.port, oscReceivePort, webRoot, connectionsConfigPath: NO_CONNECTIONS, leaderSecret: LEADER_SECRET, producerSecret: PRODUCER_SECRET }),
     ).rejects.toThrow(/EADDRINUSE/);
     await expect(bindUdp(oscReceivePort)).resolves.toBeUndefined();
   });
