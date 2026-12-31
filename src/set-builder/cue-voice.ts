@@ -113,9 +113,13 @@ export function cueRenderer(voice: Voice, overrides: string): (name: string, tem
     return recordings.get(file) as Promise<Pcm>;
   };
   return async (name, tempo, code) => {
-    const word = await nameWord(name);
-    const counts = [];
-    for (const text of countWords(code)) counts.push(await spoken(text));
-    return composeCue(word, counts, tempo, code);
+    // Asked for together, since each word takes `say` a moment. Every one settles before a failure is thrown, so none is
+    // left running, and the first in word order is thrown, so the error names the section and not a count.
+    const words = await Promise.allSettled([nameWord(name), ...countWords(code).map(spoken)]);
+    const [word, ...counts] = words.map((result) => {
+      if (result.status === 'rejected') throw result.reason;
+      return result.value;
+    });
+    return composeCue(word!, counts, tempo, code);
   };
 }
