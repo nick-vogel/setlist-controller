@@ -4,7 +4,7 @@ import { request } from 'node:http';
 import { connect as tcp, createServer as createTcpServer, type Server as TcpServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { startFakeLive } from '../src/fake-live/fake-live.ts';
 import { startServer } from '../src/server/server.ts';
 import { leaderPagePath, SOCKET_PATHS } from '../src/shared/routes.ts';
@@ -22,16 +22,20 @@ const PRODUCER_SECRET = 'fedcba9876543210fedcba9876543210';
 
 const PAGE = '<!doctype html><title>Setlist</title>';
 const SCRIPT = 'console.log("Setlist");';
+const ICON = '<svg xmlns="http://www.w3.org/2000/svg"/>';
 
-// A web build with only the app page and one script in it.
-async function webRoot() {
-  const root = await mkdtemp(join(tmpdir(), 'setlist-web-'));
-  await writeFile(join(root, 'index.html'), PAGE);
-  await mkdir(join(root, 'assets'));
-  await writeFile(join(root, 'assets', 'index-DfY2nMPs.js'), SCRIPT);
-  cleanups.push(() => rm(root, { recursive: true, force: true }));
-  return root;
-}
+// The web build every test serves and none changes.
+let webRoot: string;
+
+beforeAll(async () => {
+  webRoot = await mkdtemp(join(tmpdir(), 'setlist-web-'));
+  await writeFile(join(webRoot, 'index.html'), PAGE);
+  await writeFile(join(webRoot, 'icon.svg'), ICON);
+  await mkdir(join(webRoot, 'assets'));
+  await writeFile(join(webRoot, 'assets', 'index-DfY2nMPs.js'), SCRIPT);
+});
+
+afterAll(() => rm(webRoot, { recursive: true, force: true }));
 
 async function startOnFreePorts() {
   const live = await startFakeLive({ cuePoints: [] });
@@ -41,7 +45,7 @@ async function startOnFreePorts() {
     httpPort: 0,
     oscSendPort: live.port,
     oscReceivePort: 0,
-    webRoot: await webRoot(),
+    webRoot,
     connectionsConfigPath: NO_CONNECTIONS,
     leaderSecret: LEADER_SECRET,
     producerSecret: PRODUCER_SECRET,
@@ -115,6 +119,12 @@ describe('the server', () => {
     expect(await ask(httpPort, '/assets/index-DfY2nMPs.js', 'HEAD')).toEqual({ status: 200, cacheControl, body: '' });
   });
 
+  it('has a browser check a file outside assets again, since its name carries no hash', async () => {
+    const { httpPort } = await startOnFreePorts();
+
+    expect(await ask(httpPort, '/icon.svg')).toEqual({ status: 200, cacheControl: 'no-cache', body: ICON });
+  });
+
   // The last two paths start with /assets/ and still get the page, which must never be kept.
   it.each(['/', leaderPagePath(LEADER_SECRET), '/assets/index-Gone1234.js', '/assets/%2e%2e%2findex.html'])(
     'has a browser check the page again each time it is served, at %s',
@@ -155,7 +165,7 @@ describe('the server', () => {
     const oscReceivePort = await freeUdpPort();
 
     await expect(
-      startServer({ httpHost: '127.0.0.1', httpPort, oscSendPort: live.port, oscReceivePort, webRoot: await webRoot(), connectionsConfigPath: NO_CONNECTIONS, leaderSecret: LEADER_SECRET, producerSecret: PRODUCER_SECRET }),
+      startServer({ httpHost: '127.0.0.1', httpPort, oscSendPort: live.port, oscReceivePort, webRoot, connectionsConfigPath: NO_CONNECTIONS, leaderSecret: LEADER_SECRET, producerSecret: PRODUCER_SECRET }),
     ).rejects.toThrow(/EADDRINUSE/);
     await expect(bindUdp(oscReceivePort)).resolves.toBeUndefined();
   });
