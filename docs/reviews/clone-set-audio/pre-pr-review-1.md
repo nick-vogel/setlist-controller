@@ -32,7 +32,7 @@
 
 ## Confirmed Issues
 
-### 1. Two linked stems can silently play the same audio (MEDIUM)
+### 1. Two linked stems can silently play the same audio — MEDIUM
 
 - **Location:** `src/set-builder/audio.ts:55-74,83-96,141-148`
 - **Attribution:** Pre-existing, untouched. The brief explicitly promises refusal on occupied paths. The merge-base at lines 77-86 used the same copy options and copied links through `fs.cp`. Both link probes also returned success with the second target on that version. The history search for `await cp(from, to, COPY)` points to HEAD, which still delegates these collisions to that operation.
@@ -67,7 +67,7 @@ node docs/reviews/clone-set-audio/repro/collision.mjs links
 node docs/reviews/clone-set-audio/repro/collision.mjs existing
 ```
 
-### 2. A rejected batch can leave the second file in the first file's place (LOW)
+### 2. A rejected batch can leave the second file in the first file's place — LOW
 
 - **Location:** `src/set-builder/audio.ts:83-96`
 - **Attribution:** Introduced. The merge-base loop at lines 83-87 copied in encounter order. Both probes kept the first file there. The history search for `Map.groupBy(clones` points to HEAD.
@@ -99,7 +99,7 @@ node docs/reviews/clone-set-audio/repro/collision.mjs mixed
 node docs/reviews/clone-set-audio/repro/collision.mjs folders
 ```
 
-### 3. A newline in the library path hides the unreadable stem and its error (LOW)
+### 3. A newline in the library path hides the unreadable stem and its error — LOW
 
 - **Location:** `src/set-builder/audio.ts:115-123,131-135`
 - **Attribution:** Introduced. The base error included the full filename and permission failure across two lines. The history search for `stderr?.split(` leads to `1ce5b665` (“Clone the audio of a built set on a Mac instead of copying it”). The branch loses the diagnostic after the first line feed.
