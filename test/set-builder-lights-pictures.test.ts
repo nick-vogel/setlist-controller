@@ -40,10 +40,13 @@ import type { ScriptResult } from './package-script.ts';
 
 useLightsWorkspace();
 
-// The recorded ids of the playlist "November 15, 2026" and of two presentations it links.
+// The recorded ids of the playlist "November 15, 2026" and of the three presentations its songs link.
 const NOVEMBER_15 = '5B02A251-921A-440A-A0C6-9FA5FF8C1A1A';
 const GRACE = '3CE373C7-68E1-49F7-AADF-670D1712E759';
 const YES_AND_AMEN = '939B9443-1F81-4A44-9BB3-ED5CB53A895F';
+const I_SPEAK_JESUS = '145FCEE7-0A1A-4CC8-B300-F901B56E278B';
+// The presentations whose picture the fake was asked for, in order, one for each request.
+const picturesAsked = (pro: FakeProPresenter) => pro.requests.flatMap(({ path }) => /^\/v1\/presentation\/([^/]+)\/thumbnail\//.exec(path)?.[1] ?? []);
 
 describe('pnpm build-set --lights, the colour channels and the saturation of the lights config', { timeout: 60_000 }, () => {
   const NAMES = { templateShowName: 'Church Sunday template', weeklyShowNamePrefix: 'Church Sunday', songCueLabel: 'Song {n}' };
@@ -266,6 +269,42 @@ describe('pnpm build-set --lights, a song with no picture', { timeout: 60_000 },
     expect(levels).toEqual(usual.levels);
   });
 
+  // A 403 ends the asking. In the first case every request gets one. In the other two the fake would give the picture on
+  // the request after it, so a mode that asked once more would colour the song.
+  it.each([
+    { name: 'answers 403 every time', next: [], after: 403, asks: 1 },
+    { name: 'answers 500 and then 403', next: [500, 403], after: undefined, asks: 2 },
+    { name: 'gives the grey placeholder and then answers 403', next: [PLACEHOLDER, 403], after: undefined, asks: 2 },
+  ])('stops asking for a picture at the first 403, and the song keeps the template colour, when ProPresenter $name: $asks in all', async ({ next, after, asks }) => {
+    let slides: FakeProPresenter | undefined;
+
+    const { result, levels, before } = await threePictures(({ pro }) => {
+      slides = pro;
+      pro.answerThumbnails(YES_AND_AMEN, next, after);
+    });
+
+    expect(result.stderr).toBe('');
+    expect(result.code).toBe(0);
+    expect(picturesAsked(slides!).filter((uuid) => uuid === YES_AND_AMEN)).toHaveLength(asks);
+    expect(templateLines(result.stdout)).toEqual([{ position: 2, title: 'Yes and Amen', cue: '1/11', why: 'ProPresenter refused the picture (403), Blossom_01_4K.mp4' }]);
+    expect(levels['11']).toEqual(before['11']);
+  });
+
+  it('goes on to the songs after a refused one, in set order, one request for each, and gives them their colours', async () => {
+    const usual = await ordinary();
+    let slides: FakeProPresenter | undefined;
+
+    const { result, songs } = await threePictures(({ pro }) => {
+      slides = pro;
+      pro.answerThumbnails(GRACE, [], 403);
+    });
+
+    expect(result.stderr).toBe('');
+    expect(result.code).toBe(0);
+    expect(picturesAsked(slides!)).toEqual([GRACE, YES_AND_AMEN, I_SPEAK_JESUS]);
+    expect(songs).toEqual(usual.songs.slice(1));
+  });
+
   // Cue 11 holds a colour of its own on channel 2, and tracks the others.
   it("gives the reason of the last answer when the answers with no picture differ, a placeholder five times and then a 403, and keeps a colour the template holds in the song cue itself on that channel, not the first cue's", async () => {
     const template = { ...TEMPLATE_LEVELS, '11': { ...TEMPLATE_LEVELS['11'], 2: { intensity: 70, colour: [10, 90, 30] as [number, number, number] } } };
@@ -346,8 +385,6 @@ describe('pnpm build-set --lights, a song with no presentation in the playlist',
     expect(recordOnlyCues(eos)).toEqual(['1', '11', '22']);
     expect(eos.saves()).toBe(1);
   });
-
-  const I_SPEAK_JESUS = '145FCEE7-0A1A-4CC8-B300-F901B56E278B';
 
   // A cold read of a presentation has answered 500 (test/fixtures/propresenter/README.md), and the server asks again
   // up to twice, a second apart (src/server/propresenter.ts).

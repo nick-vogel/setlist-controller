@@ -175,11 +175,12 @@ config/lights.json and full brightness. There is no picture when it has no opaqu
 is not near black, when the most saturated of those areas is under 5% saturation, as ProPresenter's grey placeholder and
 a slide with no background are, when ProPresenter refuses it, or when it cannot be read. ProPresenter gives the
 placeholder for a picture it has not drawn yet, so the mode asks for a picture it did not get again, once a second, up
-to 5 times, and takes the first it gets. A song that still has no picture, and a song with no presentation or playlist
-item of its name in the playlist, keeps the template's colour: on each colour channel the colour its song cue had in the
-template, recorded into the cue so the colour of the song before it does not track into it. The first run on a weekly
-show file keeps that colour in the set's recipe, so a later run gives it back to a cue that has since held another
-song's colour. When the recipe has none, the cue keeps the colour it holds, and the song's line says that the template's
+to 5 times, and takes the first it gets. When ProPresenter answers 403 for a picture, the mode does not ask for it
+again. A song that still has no picture, and a song with no presentation or playlist item of its name in the playlist,
+keeps the template's colour: on each colour channel the colour its song cue had in the template, recorded into the cue
+so the colour of the song before it does not track into it. The first run on a weekly show file keeps that colour in the
+set's recipe, so a later run gives it back to a cue that has since held another song's colour. When the recipe has none,
+the cue keeps the colour it holds, and the song's line says that the template's
 is not known. Each song cue's label becomes its song's title, as the set holds it, and its colour channels take the
 song's colour, recorded into the cue with Record Only, and into each cue of its chain, which keeps its label. For a song
 that keeps the template's colour, each cue of its chain keeps its own by the same rule. Each cue no chain holds that
