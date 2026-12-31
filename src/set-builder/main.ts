@@ -203,10 +203,9 @@ file, as a build does, prints it and the three steps, and stops there, since a f
 in Eos. When Eos sends no saved event, the song cues are labelled and coloured in the open show, and the line says to
 save the show by hand. When the run stops after it began to write, the line says that the open show is changed and not
 saved: open the weekly show file again without saving, then run the lights step again. Once --lights was run on a set,
-build-set edit runs the lights step again after an edit, unless the song titles, in order, are the ones the last
-finished lights step labelled, as after most --key edits, or the edit is --cues. It then leaves the lights alone and
-says so, and --lights runs the step again, for example after a background changed in ProPresenter. --lights by hand
-always runs the step. --lights takes no song name, and no flag but --date, --output-root, --show-folder,
+build-set edit runs the lights step again after every edit but --cues. When the song titles, in order, are the ones the
+last finished lights step labelled, as after most --key edits, it leaves the lights alone and says so. --lights by hand
+always runs the step, for example after a background changed in ProPresenter. --lights takes no song name, and no flag but --date, --output-root, --show-folder,
 --connections-config, --dev and --playlist. --dev and --connections-config both name the connections config, so --lights
 takes one of the two. --connections-config, --dev and --playlist need --lights.
 --list prints each song folder in the library on its own line, in the order the build matches them: a short name that

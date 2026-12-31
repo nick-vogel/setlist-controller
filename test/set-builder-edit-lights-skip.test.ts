@@ -1,7 +1,7 @@
-import { chmod, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { recipePath } from '../src/set-builder/recipe.ts';
+import { recipePath, SET_RECIPE_FILE } from '../src/set-builder/recipe.ts';
 import { copySongAs, lightsPaths, TRUST } from './set-builder-harness.ts';
 import { closeAfterEach, fastEnv, litWorkspace, mutateAlsXml, readRecipeJson, renameLocator, run, THREE_PICTURES } from './set-builder-edit-harness.ts';
 
@@ -163,6 +163,24 @@ describe('an edit that leaves the lights alone', { timeout: 60_000 }, () => {
 
     expectRan(await edit('--swap', '3', 'trust'), 'the edit that brings the old title back');
     expectSkipped(await edit('--key', 'trust', 'B'), 'the edit after a recorded step');
+  });
+
+  it('still ends well when the recipe cannot take its finished mark back, and the next edit runs the step', async () => {
+    const { folder, edit } = await lit();
+    // A folder in the place of the file the recipe is written through (writeJsonAtomic). The edit writes the recipe with
+    // the new set first and carries this folder over after it, so only the write that puts the mark back fails.
+    const partial = join(folder, `.${SET_RECIPE_FILE}.${process.pid}.partial`);
+    await mkdir(partial);
+
+    expectSkipped(await edit('--key', 'trust', 'B'), 'the edit whose recipe write fails');
+    const { songs, lights } = await readRecipeJson(folder);
+    expect(songs[2]?.shift?.key).toBe('B');
+    expect(lights?.labelled).toEqual(LABELS);
+    expect(lights).not.toHaveProperty('finished');
+
+    await rm(partial, { recursive: true });
+    expectRan(await edit('--key', 'trust', 'C'), 'the edit after it');
+    expectSkipped(await edit('--key', 'trust', 'B'), 'the edit after a finished step');
   });
 
   it('says to run --lights again when a step by hand fails and the recipe cannot be told', async () => {
