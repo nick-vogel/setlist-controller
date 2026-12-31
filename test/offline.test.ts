@@ -2,6 +2,7 @@ import { execFile } from 'node:child_process';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import { promisify } from 'node:util';
+import { gunzipSync } from 'node:zlib';
 import { beforeAll, describe, expect, it } from 'vitest';
 
 // The stage network has no internet, so the web app must load everything from the laptop.
@@ -56,9 +57,10 @@ function externalUrls(files: BuiltFile[]): Finding[] {
   });
 }
 
+// Leaves out the gzipped copies, which hold the same text as the files beside them.
 function readTree(dir: string): BuiltFile[] {
   return readdirSync(dir, { recursive: true, withFileTypes: true })
-    .filter((entry) => entry.isFile())
+    .filter((entry) => entry.isFile() && !entry.name.endsWith('.gz'))
     .map((entry) => {
       const path = join(entry.parentPath, entry.name);
       return { name: relative(dir, path), text: readFileSync(path, 'utf8') };
@@ -84,6 +86,16 @@ describe('the built web app', () => {
     expect(built.some((file) => file.name.endsWith('.css'))).toBe(true);
 
     expect(externalUrls(built)).toEqual([]);
+  });
+
+  it('holds a gzipped copy beside each script and stylesheet, and of nothing else', () => {
+    const names = readdirSync(OUT_DIR, { recursive: true, encoding: 'utf8' });
+    const compressible = names.filter((name) => /\.(js|css)$/.test(name));
+
+    expect(names.filter((name) => name.endsWith('.gz')).sort()).toEqual(compressible.map((name) => `${name}.gz`).sort());
+    for (const name of compressible) {
+      expect(gunzipSync(readFileSync(join(OUT_DIR, `${name}.gz`))).equals(readFileSync(join(OUT_DIR, name)))).toBe(true);
+    }
   });
 });
 
