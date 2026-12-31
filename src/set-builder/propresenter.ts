@@ -9,9 +9,9 @@ export const PROPRESENTER_PORT = 50001;
 // in the Phase 0 recordings.
 export const PROPRESENTER_TIMEOUT_MS = 15_000;
 // A first request for a picture can get ProPresenter's grey placeholder for a picture it has not drawn yet: one recorded
-// run gave the picture on the same request 1.2 seconds later, another 0.4 seconds later. So an answer with no picture
-// is asked again, after this long, up to this many more times. The recordings do not say how long ProPresenter can
-// take, so the 5 seconds the two make are Nick's choice (setlist-controller#502).
+// run gave the picture on the same request 1.2 seconds later, another 0.4 seconds later. So an answer with no picture,
+// other than a 403, is asked again, after this long, up to this many more times. The recordings do not say how long
+// ProPresenter can take, so the 5 seconds the two make are Nick's choice (setlist-controller#502).
 export const PROPRESENTER_AGAIN_MS = 1000;
 export const PROPRESENTER_ASKS_AGAIN = 5;
 // A cold presentation read can answer with a server error (5xx) and answer 200 on the next read, so the lights step
@@ -47,7 +47,7 @@ export type ProPresenter = {
   presentation(uuid: string): Promise<{ status: number; name?: string; backgroundFile?: string }>;
   // The picture of a presentation's first cue, as the recordings asked for it: the status of the answer, and for a 200
   // the bytes of the PNG. One request, one answer: the lights mode asks again when the answer has no picture
-  // (PROPRESENTER_ASKS_AGAIN). A presentation this Mac is not authorized for answers 403 with no body.
+  // and is no 403 (PROPRESENTER_ASKS_AGAIN). A presentation this Mac is not authorized for answers 403 with no body.
   thumbnail(uuid: string): Promise<{ status: number; png?: Buffer }>;
 };
 

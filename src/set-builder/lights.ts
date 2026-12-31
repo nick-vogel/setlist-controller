@@ -514,10 +514,10 @@ async function songColours(
   // One answer to a request for the picture of a presentation's first cue: its hue, or why it gives none. A status that
   // is no 200 is a picture ProPresenter refused, as it refuses one of a presentation this Mac is not authorized for;
   // bytes the decoder cannot read are a picture that cannot be read; and a picture with no opaque pixel or no colour is
-  // no picture, as the grey placeholder and a slide with no background are.
-  const answer = async (uuid: string): Promise<{ hue: number } | { why: string }> => {
+  // no picture, as the grey placeholder and a slide with no background are. `final` marks a 403, which is not asked again.
+  const answer = async (uuid: string): Promise<{ hue: number } | { why: string; final?: boolean }> => {
     const { status, png } = await slides.thumbnail(uuid);
-    if (png === undefined) return { why: `ProPresenter refused the picture (${status})` };
+    if (png === undefined) return { why: `ProPresenter refused the picture (${status})`, final: status === 403 };
     let hue: number | undefined;
     try {
       hue = pictureHue(decodePng(png).rgba);
@@ -526,12 +526,14 @@ async function songColours(
     }
     return hue === undefined ? { why: 'no picture' } : { hue };
   };
-  // An answer with no hue is asked again, whatever it is, since the placeholder cannot be told from a slide with no
-  // background and a first request has answered 500. The count bounds the asks, not the clock, so a slow machine cannot
-  // lose a picture. A ProPresenter that does not answer at all still stops the run.
+  // An answer with no hue is asked again, since the placeholder cannot be told from a slide with no background and a
+  // first request has answered 500. A 403 is the one that is not: ProPresenter gives it for a presentation this Mac is
+  // not authorized for, and gave it every time it was asked again in the recordings (test/fixtures/propresenter/README.md,
+  // "The 2026-11-12 session"). The count bounds the asks, not the clock, so a slow machine cannot lose a picture. A
+  // ProPresenter that does not answer at all still stops the run.
   const pictureOf = async (uuid: string): Promise<{ hue: number } | { why: string }> => {
     let given = await answer(uuid);
-    for (let again = 0; again < PROPRESENTER_ASKS_AGAIN && !('hue' in given); again += 1) {
+    for (let again = 0; again < PROPRESENTER_ASKS_AGAIN && !('hue' in given) && !given.final; again += 1) {
       await wait(againMs);
       given = await answer(uuid);
     }
