@@ -277,15 +277,18 @@ export function startConnections({
     Object.assign(entry, change);
     onChange();
   };
+  // Set by stop. The pages stay connected while a target finishes stopping.
+  let stopped = false;
   // Runs the target's check against the set, while it is online and a set is known. Only the answer
   // to the latest check counts, and only while the target is still online. A check that fails is
-  // logged and leaves the row not checked.
+  // logged and leaves the row not checked. Once the targets are told to stop none runs or counts, since
+  // its reads are cut off and the row would say the target's file could not be read.
   const runCheck = async (entry: Entry) => {
     const list = currentSet();
-    if (entry.connection !== 'online' || !list) return;
+    if (stopped || entry.connection !== 'online' || !list) return;
     entry.checks += 1;
     const run = entry.checks;
-    const current = () => run === entry.checks && entry.connection === 'online';
+    const current = () => !stopped && run === entry.checks && entry.connection === 'online';
     try {
       const answer = await entry.target.check(list, meters());
       if (current()) set(entry, { check: checkOf(answer) });
@@ -855,6 +858,7 @@ export function startConnections({
       );
     },
     async stop() {
+      stopped = true;
       cancel();
       for (const entry of entries) settle(entry);
       await Promise.all(entries.map((entry) => entry.target.stop()));

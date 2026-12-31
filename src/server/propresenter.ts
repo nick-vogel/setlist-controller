@@ -323,6 +323,9 @@ const OPENING_MS = 1000;
 // poll, POLL_MS apart, until it answers (askFailing).
 const READ_RETRIES = 2;
 const READ_RETRY_MS = 1000;
+// How long stop waits for a pick's save, which takes milliseconds unless the disk stalls. It leaves the rest of the
+// server's close, such as the lateness log's last lines, its time before main.ts exits, 3 s after the signal.
+const STOP_SAVE_MS = 1000;
 // A command's own status/slide came 0.1 s to 0.4 s after its answer in the recordings, warm, so 1 s
 // is about 2.5 times that. A longer window would miss a press by hand made just after a button. A
 // group trigger's frame that comes later still, as the cold Bridge 1's did at 1.7 s, is held by the
@@ -433,6 +436,8 @@ function proPresenterTarget({
   let stopPoll: (() => void) | null = null;
   let polling = false;
   const store = picksStore(statePath);
+  // The latest pick's save, which ends after every save before it.
+  let saving: Promise<void> = Promise.resolve();
   // The playlists as last listed, the set the server last handed over, and the picked playlist as
   // last read. Reads are counted, so only the latest one's answer counts.
   let playlists: ConnectionChoice[] = [];
@@ -1199,6 +1204,9 @@ function proPresenterTarget({
       closeStream();
       stopPoll?.();
       stopPoll = null;
+      // A pick does not wait for its save, and without this wait a server told to quit 2 ms after the row
+      // showed the pick kept it in 1 of 40 quits, against 34 of 40 when the pick waited (2026-12-31).
+      await Promise.race([saving, wait(STOP_SAVE_MS, undefined, { ref: false })]);
     },
     cue(cue: Cue) {
       const sending = triggerFor(read, picked(), set, cue, timing, lastBar, lastMeters, lead);
@@ -1513,15 +1521,17 @@ function proPresenterTarget({
       return sectionPlan(group, changes, start, section, bar);
     },
     // The producer's pick of a playlist the row lists, kept for the set. The server runs the check
-    // once it resolves, and the check reads the picked playlist, so a pick reads it once. The pick
-    // depends on the set, so the server hands it one always (target.ts, pick).
-    async pick(choice: string, given: SetList) {
+    // after it, and the check reads the picked playlist, so a pick reads it once. The save is not
+    // awaited, since cues send no slide until the playlist is read and a stalled disk would hold that
+    // up; the store has the pick at once, and never rejects. stop waits for it, for a while, and
+    // a pick after that is ignored, since nothing would wait for its save. The pick depends on the set,
+    // so the server hands it one always (target.ts, pick).
+    pick(choice: string, given: SetList) {
       const playlist = playlists.find(({ id }) => id === choice);
-      if (!playlist) return;
+      if (!playlist || stopping.signal.aborted) return;
       set = given;
-      const saved = store.save(given, { id: playlist.id, name: playlist.label });
+      saving = store.save(given, { id: playlist.id, name: playlist.label });
       reportPick();
-      await saved;
     },
   };
 }

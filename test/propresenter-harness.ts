@@ -27,7 +27,8 @@ export const closeAfterEach = () => afterEach(async () => {
   await pro?.close();
   pro = undefined;
   vi.restoreAllMocks();
-  if (folder) await rm(folder, { recursive: true, force: true });
+  // A pick's save that a busy Mac holds up can still write its file while the folder goes, so the removal is tried again.
+  if (folder) await rm(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   folder = undefined;
 });
 
@@ -281,8 +282,8 @@ export async function armedRig({
   await row((row) => row.connection === 'online' && (row.pick?.options.length ?? 0) > 0);
   if (playlist) {
     producer.send({ kind: 'pick', target: 'propresenter', choice: playlist });
-    // The row shows the pick before the server has saved it and asked for the playlist, and a cue
-    // handed before the read is in sends nothing, so the rig waits for a check made from the read.
+    // The row shows the pick before the server has read the playlist, and a cue handed before the read
+    // is in sends nothing, so the rig waits for a check made from the read.
     await row((row) => row.pick?.picked?.id === playlist && checkedAgainstRead(row));
     await pro!.idle();
   }

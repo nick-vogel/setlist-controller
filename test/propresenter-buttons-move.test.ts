@@ -9,7 +9,7 @@ import { ANCIENT_GATES, armedRig, BEAT_MS, BUTTON_FRAME_MS, CLEAR, closeAfterEac
 
 closeAfterEach();
 
-// The picks are kept in memory, so a file rename the Mac holds up delays no pick (picks-in-memory.ts).
+// The picks are kept in memory, so the tests write no picks file (picks-in-memory.ts).
 vi.mock('../src/server/propresenter-picks.ts', () => import('./picks-in-memory.ts'));
 
 // Next slide and Previous slide move the slides ProPresenter shows on every press, which the fake
