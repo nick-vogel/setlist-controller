@@ -112,3 +112,25 @@
 ## Verdict
 
 1 MEDIUM break (merge blocker): Finding 1 (`src/set-builder/main.ts:523`). 0 CRITICAL, 0 HIGH, 0 LOW. Fix Finding 1 before merging.
+
+## Remediation — 2026-12-31
+
+| Finding | Commit | Proof | Comments added | Verify verdict |
+| --- | --- | --- | --- | --- |
+| 1 (MEDIUM) | `f8033ead` pre-PR review 1 finding 1: --lights did not say the recipe still calls the lights done | red→green: `node docs/reviews/edit-leaves-lights/repro/lights-unrecorded-still-finished.ts` and `pnpm exec vitest run test/set-builder-edit-lights-skip.test.ts` (the test of a `--lights` by hand that could not touch the recipe now expects both lines and exit 1) | 0 | proved by execution |
+
+Preserve suites after the fix: `test/set-builder-edit-lights-skip.test.ts` (9 passed) and `test/set-builder-edit-lights.test.ts` (11 passed), with `pnpm typecheck`, `pnpm lint` and `pnpm check:config` clean.
+
+Default suite, `pnpm test --maxWorkers=2`, run twice on the same code. First pass, with the checks above running beside it: 3663 passed, 6 skipped, 1 failed, `test/propresenter-lead.test.ts > the lyric lead > measures each slide change inside a loop, the wrap included, against its beat less the lead, as outside one`, whose server had not closed after 3000 ms. That test does not use the set builder. A likely reason, not measured: the load of the checks beside it. Second pass, with none of these checks beside it: 3664 passed, 6 skipped, 0 failed.
+
+No test covers two cases the brief lists under Must preserve: a folder that becomes read-only partway through `--lights`, and a first write that fails before a last write that works. Both hold by reading the code: the warning is set only when the first write fails, and it is printed here only when the last write fails.
+
+### Known regressions, deferred
+- None.
+
+### Rework briefs
+- None.
+
+## Approach decisions
+
+- The warning that the recipe still says the lights are done: added after the main problem in the same `fail` call, as the failed-step branch of `lights()` in `src/set-builder/main.ts` already does.
