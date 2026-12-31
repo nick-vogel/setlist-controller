@@ -145,3 +145,17 @@ node docs/reviews/clone-set-audio/repro/unreadable.mjs
 ## Verdict
 
 One MEDIUM merge blocker (#1) and two LOW follow-ups (#2 and #3). Zero CRITICAL and zero HIGH. Hold the merge until a link collision rejects without replacing the first link and the full build can no longer publish two paths to the wrong stem.
+
+## Remediation — 2026-12-31
+| Finding | Commit | Proof | Comments added | Verify verdict |
+| --- | --- | --- | --- | --- |
+| 1 (MEDIUM) | `4012727e` Pre-PR review 1 finding 1: two linked stems could silently play the same audio | red→green on macOS: `node docs/reviews/clone-set-audio/repro/build-links.mjs`, `collision.mjs links`, `collision.mjs existing`, and `pnpm exec vitest run test/set-builder-clone.test.ts`. `pnpm test`: 156 files and 3,614 tests passed, 6 skipped. Typecheck and lint passed | 2 in `audio.ts` (why `fs.cp` is not enough for a link, where the error code comes from), 2 in the test | proved by execution |
+| 2 (LOW) | — skipped | `collision.mjs mixed` and `folders` still fail | — | deferred: LOW, out of the fix brief |
+| 3 (LOW) | — skipped | — | — | deferred: LOW, out of the fix brief |
+
+The Linux route (the place check, then `fs.cp`) was not run on Linux. The late-link test covers the Mac route only: on
+Linux `fs.cp` can still replace a link that another process makes after the check.
+
+## Approach decisions
+- A file already at a copy's place: `copyOne` checks the entry with `lstat` right before it writes, and only ENOENT counts as free. It fails with `ERR_FS_CP_EEXIST`, the code `cloneFiles` already gave a file in the way.
+- A link on a Mac: made with `symlink`, which fails on any entry, in the way `copyCues` writes with `wx`. Linux keeps `fs.cp`, as the brief asks.
