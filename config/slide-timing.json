@@ -126,5 +126,11 @@
     { "section": "Bridge", "occurrence": 1, "changes": [2.5, 4.5, 6.5] },
     { "section": "Bridge", "occurrence": 2, "changes": [2.5, 4.5, 6.5] },
     { "section": "Chorus", "occurrence": 4, "changes": [2.75, 4.75, 6.75] }
+  ],
+  "Holy Spirit": [
+    { "section": "Verse 1", "occurrence": 1, "changes": [2.5, 5.5] },
+    { "section": "Verse 2", "occurrence": 1, "changes": [2.5, 5.5] },
+    { "section": "Verse 3", "occurrence": 1, "changes": [2.5, 5.5] },
+    { "section": "Verse 4", "occurrence": 1, "changes": [2.5, 5.5] }
   ]
 }
