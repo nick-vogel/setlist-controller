@@ -82,3 +82,22 @@ Format failed connects in the Eos adapter before passing the problem to the row 
 ## Verdict
 
 One MEDIUM merge blocker, zero CRITICAL, HIGH or LOW findings. Fix finding 1 and rerun both proofs and the suites before merge.
+
+## Remediation — 2026-12-31
+
+| Finding | Commit | Proof | Comments added | Verify verdict |
+| --- | --- | --- | --- | --- |
+| 1 (MEDIUM) | `e31544d4` pre-PR review 1 finding 1: say why a host name with several addresses failed | red→green: `node docs/reviews/lights-log-once/repro/hostname.mjs`, `node docs/reviews/lights-log-once/repro/alternating.mjs` and `pnpm exec vitest run test/eos-outage-log.test.ts` (5 of the 6 new tests failed before the fix; the sixth, an outer message kept when no address gives a cause, already passed) | 1 (why the reason comes from each address's error, and why sorted) | proved by execution |
+
+Each of eight single changes to the formatter, such as leaving out the sort, a fallback or the removal of the local end, made at least one test in `test/eos-outage-log.test.ts` fail.
+
+Preserve suites after the fix: `test/eos-outage-log.test.ts` and `test/eos.test.ts` (258 passed, the three earlier outage cases and `test/eos.test.ts` unchanged), `pnpm typecheck`, and ESLint on both changed files. The default suite ran in two halves (`--shard`) on a Mac loaded by other sessions, and no single pass had both halves green: 3 tests failed in the first pass and 1 other in the second, each on the harness's 8-second wait. The first half was green in the second pass (1,690 passed), and the second half in a third run of that half alone, all on the same code.
+
+### Known regressions, deferred
+- None.
+
+### Rework briefs
+- None.
+
+## Approach decisions
+- A connect that failed at every address of a host name gives its reason as the distinct codes of the addresses' errors, sorted, inside the Eos adapter. The shared `sentence` in `src/server/atem.ts` stays as it is and still ends the text.
