@@ -162,7 +162,6 @@ describe('cueRenderer', () => {
     await render('Chorus', 120, 201);
     await render('Verse', 120, 201);
     await render('Chorus', 100, 200);
-    // Once each, in any order.
     expect(voice.asked.toSorted()).toEqual(['2', '3', '4', 'Chorus', 'Verse']);
   });
 
@@ -193,16 +192,25 @@ describe('cueRenderer', () => {
   });
 
   it('names the section when every word fails', async () => {
-    const voice: Voice = { word: () => Promise.reject(new Error('no voice')) };
+    const asked: string[] = [];
+    const voice: Voice = {
+      word: (text) => {
+        asked.push(text);
+        return Promise.reject(new Error('no voice'));
+      },
+    };
     const render = cueRenderer(voice, join(await tempFolder(), '_cues'));
     await expect(render('Chorus', 120, 201)).rejects.toThrow('the word "Chorus" could not be spoken: no voice');
+    expect(asked.toSorted()).toEqual(['2', '3', '4', 'Chorus']);
   });
 
   it('leaves no render running when a cue fails', async () => {
+    const asked: string[] = [];
     let running = 0;
     const nameFailed = Promise.withResolvers<void>();
     const voice: Voice = {
       word: async (text) => {
+        asked.push(text);
         running += 1;
         try {
           if (text === 'Chorus') {
@@ -221,6 +229,7 @@ describe('cueRenderer', () => {
     const render = cueRenderer(voice, join(await tempFolder(), '_cues'));
     await expect(render('Chorus', 120, 201)).rejects.toThrow('the word "Chorus"');
     expect(running).toBe(0);
+    expect(asked.toSorted()).toEqual(['2', '3', '4', 'Chorus']);
   });
 
   // Reads the override WAV with macOS afconvert, which the playback Mac has and the Linux CI runner does not.

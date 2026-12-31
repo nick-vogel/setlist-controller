@@ -5,8 +5,9 @@ A small speed win for the set build. No issue: this file is the brief.
 ## What should change, and why
 
 A set build that speaks its cues renders each word with macOS `say`. Each cue waits for its section name, and only then
-asks for "2", "3" and "4", one after another. Those waits add up to about 2 seconds on a set of 12 section names, for
-whoever builds the set. Asking for the name and the count words together removes most of them.
+asks for "2", "3" and "4", one after another. Whoever builds the set waits for both. Asking for the name and the count
+words together saves at most about 2.2 seconds on a set of 12 section names, as measured on one Mac. The render of the
+names themselves stays, and so does any count word that takes longer than they do.
 
 ## How we know it works
 
