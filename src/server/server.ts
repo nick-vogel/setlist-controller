@@ -580,9 +580,34 @@ async function serveFile(webRoot: string, path: string | null, request: Incoming
     return;
   }
 
-  response.writeHead(200, { 'content-type': CONTENT_TYPES[extname(file)] ?? 'application/octet-stream', 'cache-control': cacheControl(webRoot, file) });
+  // The build writes a gzipped copy beside each script and stylesheet (vite.config.ts).
+  const gzipped = `${file}.gz`;
+  const hasGzipped = await isFile(gzipped);
+  const sendGzipped = hasGzipped && acceptsGzip(request.headers['accept-encoding']);
+
+  response.writeHead(200, {
+    'content-type': CONTENT_TYPES[extname(file)] ?? 'application/octet-stream',
+    'cache-control': cacheControl(webRoot, file),
+    ...(hasGzipped && { vary: 'accept-encoding' }),
+    ...(sendGzipped && { 'content-encoding': 'gzip' }),
+  });
   if (request.method === 'HEAD') response.end();
-  else createReadStream(file).on('error', () => response.destroy()).pipe(response);
+  else createReadStream(sendGzipped ? gzipped : file).on('error', () => response.destroy()).pipe(response);
+}
+
+// By RFC 9110, section 12.5.3: a weight of 0 is a refusal, and `*` stands for every coding the header does not name. A
+// request with no header gets the plain file, which every client can read.
+function acceptsGzip(acceptEncoding = ''): boolean {
+  const weights = new Map(
+    acceptEncoding
+      .toLowerCase()
+      .split(',')
+      .map((entry): [string, number] => {
+        const [coding = '', weight] = entry.split(';').map((part) => part.trim());
+        return [coding, weight === undefined ? 1 : Number(weight.replace(/^q=/, ''))];
+      }),
+  );
+  return (weights.get('gzip') ?? weights.get('*') ?? 0) > 0;
 }
 
 // Vite puts a content hash in the name of each file it writes to assets, so a changed file has a new name and a browser can
