@@ -59,10 +59,10 @@ afterEach(async () => {
 
 type Outcome = 'EHOSTDOWN' | 'ENETUNREACH' | 'no answer';
 
-// The lights started on the first of two Macs, with each problem text their row was given.
-async function startLights() {
+// The lights started on the first of two Macs, at that host, with each problem text their row was given.
+async function startLights(host = IMAC) {
   const clock = manualClock();
-  const created = eosKind({ clock }).create({ hosts: [{ name: 'iMac', host: IMAC }, { name: 'Production Mac', host: PRODUCTION }], cueList: 1 });
+  const created = eosKind({ clock }).create({ hosts: [{ name: 'iMac', host }, { name: 'Production Mac', host: PRODUCTION }], cueList: 1 });
   if (!('target' in created)) throw new Error(created.problems.join(' '));
   target = created.target;
   const row: string[] = [];
@@ -85,13 +85,15 @@ async function startLights() {
   const latest = () => net.connections.at(-1) as FakeConnection;
   // macOS picks a new local port for each try.
   let localPort = 50000;
+  const failWith = (error: Error) => {
+    latest().emit('error', error);
+    latest().destroy();
+  };
   // Ends the try in hand that way.
   const end = (outcome: Outcome) => {
     if (outcome === 'no answer') return clock.advance(CONNECT_TIMEOUT_MS);
     localPort += 1;
-    const connection = latest();
-    connection.emit('error', new Error(`connect ${outcome} ${connection.host}:3032 - Local (192.0.2.9:${localPort})`));
-    connection.destroy();
+    failWith(new Error(`connect ${outcome} ${latest().host}:3032 - Local (192.0.2.9:${localPort})`));
   };
   const retry = () => {
     const tries = net.connections.length;
@@ -99,13 +101,21 @@ async function startLights() {
     expect(net.connections).toHaveLength(tries + 1);
   };
   const answer = () => latest().emit('data', frame(encode('/eos/out/user', [{ int: 1 }])));
-  return { row, end, retry, answer, close: () => latest().destroy(), pick: (name: string) => target!.pick!(name, null) };
+  return { row, end, failWith, retry, answer, close: () => latest().destroy(), pick: (name: string) => target!.pick!(name, null) };
 }
 
 const failed = (outcome: Outcome, mac = 'iMac', host = IMAC) =>
   outcome === 'no answer'
     ? `The lights could not reach Eos on ${mac} at ${host}:3032: no answer within 3 seconds. Check the address, that OSC RX and TX are on, and that the OSC TCP mode is OSC 1.0.`
     : `The lights could not connect to Eos on ${mac} at ${host}:3032: connect ${outcome} ${host}:3032.`;
+
+// A host name with two addresses, and what Node gives when no address connects: one error that holds
+// an error for each address, with an empty message of its own.
+const NAMED = 'imac.local';
+const refusedBy = (address: string, code: string, localPort = 50001) =>
+  Object.assign(new Error(`connect ${code} ${address}:3032 - Local (192.0.2.9:${localPort})`), { code });
+const everyAddress = (...causes: unknown[]) => new AggregateError(causes, '');
+const atName = (reason: string) => `The lights could not connect to Eos on iMac at ${NAMED}:3032: ${reason}`;
 const line = (text: string) => `Setlist server: ${text}`;
 
 describe('the log while the lights cannot reach Eos', () => {
@@ -155,5 +165,60 @@ describe('the log while the lights cannot reach Eos', () => {
     lights.answer();
 
     expect(logged).toEqual([line(failed('EHOSTDOWN')), line(failed('EHOSTDOWN', 'Production Mac', PRODUCTION)), line(failed('EHOSTDOWN'))]);
+  });
+
+  it('names why each address of a host name failed, so a new cause after a timeout is logged', async () => {
+    const lights = await startLights(NAMED);
+    const all = (code: string, localPort: number) => everyAddress(refusedBy('2001:db8::21', code, localPort), refusedBy(IMAC, code, localPort));
+
+    lights.failWith(all('ENETUNREACH', 50001));
+    lights.retry();
+    lights.end('no answer');
+    lights.retry();
+    lights.failWith(all('ECONNREFUSED', 50002));
+    lights.retry();
+    lights.failWith(all('ENETUNREACH', 50003));
+
+    const [unreachable, silent, refused] = [atName('ENETUNREACH.'), failed('no answer', 'iMac', NAMED), atName('ECONNREFUSED.')];
+    expect(logged).toEqual([line(unreachable), line(silent), line(refused)]);
+    expect(lights.row).toEqual([unreachable, silent, refused, unreachable]);
+  });
+
+  it('holds the causes of a host name once, in whichever order its addresses were tried', async () => {
+    const lights = await startLights(NAMED);
+    const unreachable = refusedBy('2001:db8::21', 'ENETUNREACH');
+    const refused = refusedBy(IMAC, 'ECONNREFUSED');
+
+    lights.failWith(everyAddress(unreachable, refused));
+    lights.retry();
+    lights.failWith(everyAddress(refused, unreachable));
+
+    const both = atName('ECONNREFUSED, ENETUNREACH.');
+    expect(logged).toEqual([line(both)]);
+    expect(lights.row).toEqual([both, both]);
+  });
+
+  it('holds a cause with no code by its message, without the local port that changes on every try', async () => {
+    const lights = await startLights(NAMED);
+    const uncoded = (localPort: number) => everyAddress(new Error(`connect failed ${IMAC}:3032 - Local (192.0.2.9:${localPort})`), new Error(''));
+
+    lights.failWith(uncoded(50001));
+    lights.retry();
+    lights.failWith(uncoded(50002));
+
+    expect(logged).toEqual([line(atName(`connect failed ${IMAC}:3032.`))]);
+  });
+
+  it.each([
+    ['its own message', new AggregateError([], `connect failed - Local (192.0.2.9:50001)`), 'connect failed.'],
+    ['its own code', Object.assign(everyAddress(new Error('')), { code: 'ECONNREFUSED' }), 'ECONNREFUSED.'],
+    ['that the connection failed', everyAddress(), 'the connection failed.'],
+  ])('gives a failure whose addresses name no cause %s', async (_reason, error, reason) => {
+    const lights = await startLights(NAMED);
+
+    lights.failWith(error);
+
+    expect(logged).toEqual([line(atName(reason))]);
+    expect(lights.row).toEqual([atName(reason)]);
   });
 });

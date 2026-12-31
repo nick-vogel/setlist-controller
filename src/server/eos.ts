@@ -140,6 +140,18 @@ export function readEosSection(section: Record<string, unknown>): EosSettings | 
 // " - Local (192.0.2.9:50001)". Its port is new on every try, so with it no two failures read alike.
 const LOCAL_END = / - Local \([^)]*\)/;
 
+// Why a connect failed, as a sentence. A host name with several addresses fails as one AggregateError,
+// whose own message Node leaves empty, so the reason comes from the error of each address, sorted
+// because the lookup may give the addresses in another order on the next try.
+function connectFailure(error: unknown): string {
+  const causes = error instanceof AggregateError ? error.errors.map((cause: unknown) => codeOf(cause) || messageOf(cause)) : [];
+  const reasons = [...new Set(causes.filter((cause) => cause !== ''))].sort();
+  return sentence(reasons.join(', ') || messageOf(error) || codeOf(error) || 'the connection failed');
+}
+
+const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error ?? '')).replace(LOCAL_END, '').trim();
+const codeOf = (error: unknown) => (error instanceof Error && 'code' in error && typeof error.code === 'string' ? error.code : '');
+
 // How long after a connect that failed, or a connection that closed, the lights connect again. A
 // refused connect fails in milliseconds, so the pause bounds the retries, not the wait.
 const RETRY_MS = 5000;
@@ -833,7 +845,7 @@ function eosTarget(clock: Pick<Clock, 'every' | 'now'>, { macs, cueList }: EosSe
       own = [];
       read?.end(false);
       if (stopped) return;
-      fail(report, failure ?? (error !== null && !wasOnline ? `The lights could not connect to Eos ${reach()}: ${sentence(error).replace(LOCAL_END, '')}` : mac.name === null ? 'Eos closed the connection to the lights.' : `${eos()} at ${address()} closed the connection to the lights.`));
+      fail(report, failure ?? (error !== null && !wasOnline ? `The lights could not connect to Eos ${reach()}: ${connectFailure(error)}` : mac.name === null ? 'Eos closed the connection to the lights.' : `${eos()} at ${address()} closed the connection to the lights.`));
       report.status('offline');
       connectLater(report);
     });
