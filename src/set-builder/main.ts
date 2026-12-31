@@ -520,7 +520,9 @@ async function lights(): Promise<void> {
         templateColours: run.templateColours,
         finished: true,
       },
-    })).catch((error: unknown) => fail([`${LIGHTS_UNRECORDED} ${oneLine(error)}`]));
+    })).catch((error: unknown) =>
+      fail([`${LIGHTS_UNRECORDED} ${oneLine(error)}`, ...(stillFinished === undefined ? [] : [stillFinished])]),
+    );
   }
 }
 

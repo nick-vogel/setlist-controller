@@ -157,7 +157,8 @@ describe('an edit that leaves the lights alone', { timeout: 60_000 }, () => {
     await mutateAlsXml(join(folder, `${THREE_PICTURES} Sunday.als`), (xml) => renameLocator(xml, '3 - Count Off (Trust In God)', '3 - Count Off (Trust)'));
     await chmod(folder, 0o555);
     const unrecorded = await lights().finally(() => chmod(folder, 0o755));
-    expect(unrecorded.stderr).toContain('The lights are done, but the set\'s recipe cannot record them');
+    expect(unrecorded.code).toBe(1);
+    expect(unrecorded.stderr).toMatch(/^The lights are done, but the set's recipe cannot record them.*EACCES.*\n.*recipe still says the lights are done.*Run --lights again before an edit.*EACCES/);
     expect(eos.cues().find(({ number }) => number === '22')?.label).toBe('Trust');
     expect((await readRecipeJson(folder)).lights?.labelled).toEqual(LABELS);
 
