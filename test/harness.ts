@@ -551,8 +551,8 @@ export async function removeLogDirs(): Promise<void> {
   await Promise.all(logFolders.splice(0).map((folder) => rm(folder, { recursive: true, force: true })));
 }
 
-// The options of a vi.waitFor on the lateness log: the server moves and writes the file, which a busy Mac holds up for longer
-// than Vitest's default of 1 s.
+// The options of a vi.waitFor on the lateness log, on a file of picks, or on anything else a busy Mac holds up for longer
+// than Vitest's default of 1 s: the server moves and writes each file, and a rename can stall for seconds.
 export const LOG_WAIT = { timeout: WAIT_TIMEOUT_MS };
 
 // The lateness log's lines, each parsed, or none while there is no file.

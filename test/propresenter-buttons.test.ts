@@ -9,6 +9,9 @@ import { ANCIENT_GATES, armedRig, CHORUS, CHORUS_TEXT, CLEAR, closeAfterEach, co
 
 closeAfterEach();
 
+// The picks are kept in memory, so a file rename the Mac holds up delays no pick (picks-in-memory.ts).
+vi.mock('../src/server/propresenter-picks.ts', () => import('./picks-in-memory.ts'));
+
 describe('the manual buttons', () => {
   it('offers Next slide, Previous slide and Clear slide on the row, in that order', async () => {
     const { row } = await proRig();
