@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { afterEach, describe, expect, it } from 'vitest';
 import { carryOver, copyAudio } from '../src/set-builder/audio.ts';
-import { buildSet } from '../src/set-builder/build-set.ts';
+import { buildSet, replaceFolder } from '../src/set-builder/build-set.ts';
 import type { Voice } from '../src/set-builder/cue-voice.ts';
 import { editSet } from '../src/set-builder/edit-set.ts';
 import {
@@ -106,6 +106,52 @@ describe('copying audio into a set', { timeout: 30_000 }, () => {
     await expect(copyAudio(workspace.library, project, [{ from: `${GOODNESS}/MultiTracks/Bass.wav`, to: 'Songs/A/Bass.wav' }])).rejects.toMatchObject({ code: 'ERR_FS_CP_EEXIST' });
 
     expect(await readFile(join(project, 'Songs/A/Bass.wav'), 'utf8')).toBe('already there');
+  });
+
+  // `between` other files stand between the two, so that they go to one cp or to two. The names that differ are one name only
+  // on a disk that takes them as one, as a Mac's does. fs.cp fails with EEXIST where the second is a link.
+  it.each([
+    { name: 'the same name', first: 'Bass.wav', second: 'Bass.wav', between: 0 },
+    { name: 'the same name, far apart', first: 'Bass.wav', second: 'Bass.wav', between: 150 },
+    { name: 'a plain file, then a link', first: 'Bass.wav', second: 'Bass.wav', between: 0, link: 'b' },
+    { name: 'a link, then a plain file', first: 'Bass.wav', second: 'Bass.wav', between: 0, link: 'a' },
+    ...(onMac
+      ? [
+          { name: 'names in another letter case', first: 'Bass.wav', second: 'bass.wav', between: 0 },
+          { name: 'names in another letter case, far apart', first: 'Bass.wav', second: 'bass.wav', between: 150 },
+          { name: 'names in another Unicode normalization', first: 'Caf\u00e9.wav', second: 'Cafe\u0301.wav', between: 0 },
+          { name: 'names only the disk takes as one', first: 'Stra\u00dfe.wav', second: 'STRASSE.wav', between: 0 },
+        ]
+      : []),
+  ])('fails on two files bound for one place, keeps the first and leaves no set behind: $name', async ({ first, second, between, link }) => {
+    const { dir } = await createWorkspace({ sharedLibrary: true });
+    for (const folder of ['a', 'b', 'c']) await mkdir(join(dir, folder));
+    for (const [folder, file] of [['a', first], ['b', second]] as const) {
+      const path = join(dir, folder, file);
+      await writeFile(folder === link ? join(dir, `${folder}.wav`) : path, `from ${folder}`);
+      if (folder === link) await symlink(join(dir, `${folder}.wav`), path);
+    }
+    const others = Array.from({ length: between }, (_, index) => `Stem ${index}.wav`);
+    for (const file of others) await writeFile(join(dir, 'c', file), file);
+    const copies = [`a/${first}`, ...others.map((file) => `c/${file}`), `b/${second}`].map((from) => ({ from, to: `Songs/X/${from.slice(2)}` }));
+
+    await expect(copyAudio(dir, join(dir, 'project'), copies)).rejects.toMatchObject({ code: expect.stringMatching(/^(ERR_FS_CP_)?EEXIST$/) });
+
+    expect(await readFile(join(dir, 'project/Songs/X', first), 'utf8')).toBe('from a');
+    await mkdir(join(dir, 'Sets'));
+    await expect(replaceFolder(join(dir, 'Sets/set'), (into) => copyAudio(dir, into, copies))).rejects.toThrow();
+    expect(await readdir(join(dir, 'Sets'))).toEqual([]);
+  });
+
+  it('gives a copy the name it is bound for', async () => {
+    const { dir } = await createWorkspace({ sharedLibrary: true });
+    await mkdir(join(dir, 'a'));
+    await writeFile(join(dir, 'a/Bass.wav'), 'a stem');
+
+    await copyAudio(dir, join(dir, 'project'), [{ from: 'a/Bass.wav', to: 'Songs/X/Renamed.wav' }]);
+
+    expect(await readdir(join(dir, 'project/Songs/X'))).toEqual(['Renamed.wav']);
+    expect(await readFile(join(dir, 'project/Songs/X/Renamed.wav'), 'utf8')).toBe('a stem');
   });
 
   it.skipIf(asRoot)('stops the build with one short line that names a stem it cannot read', async () => {

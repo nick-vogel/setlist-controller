@@ -16,6 +16,9 @@ to the new one, so it needs the same change.
 - [ ] When the spoken cues of that set are made again, its audio still shares that space.
 - [ ] A built set has the same files, bytes and modes as before, and the same modification times to the second.
 - [ ] When a file is already in the place a copy is bound for, the copy fails and the file stays.
+- [ ] When two files are bound for one place in one call, the copy fails and the first one stays. That holds for one name
+      twice, for names the disk takes as one, and for a plain file and a link in either order.
+- [ ] A copy gets the name it is bound for.
 - [ ] When a library stem is locked, its copy is not, so a replaced set or a failed build leaves no hidden folder.
 - [ ] When a stem cannot be read, the build stops with one short line that names it.
 - [ ] A stem that is a link in the library is still a link to the same file in the set.
