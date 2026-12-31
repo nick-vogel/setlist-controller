@@ -44,7 +44,18 @@ export type RecipeLights = {
   labelled?: string[];
   // The template's colour in each cue the lights runs on this weekly show gave a colour, or null where it is not known.
   templateColours?: TemplateColours;
+  // That no lights step has started since the one that recorded `labelled`. It goes before a step can write to Eos and
+  // comes back once the step's own record is written, so a step that failed, was stopped or could not be recorded leaves
+  // it out, as a recipe written before it was recorded does. Only with it may an edit leave the lights alone.
+  finished?: true;
 };
+
+// The lights of a recipe once a lights step is about to start.
+export function unfinished(lights: RecipeLights): RecipeLights {
+  const next = { ...lights };
+  delete next.finished;
+  return next;
+}
 
 // By cue number and then by colour channel, the red, green and blue the cue had before a run coloured it.
 export type TemplateColours = Record<string, Record<string, EosColour> | null>;
@@ -285,7 +296,8 @@ export function parseRecipe(text: string, path: string): { ok: true; recipe: Set
       !isNonEmptyString(raw.lights.connectionsConfig) ||
       (raw.lights.playlist !== undefined && !isNonEmptyString(raw.lights.playlist)) ||
       (raw.lights.labelled !== undefined && (!Array.isArray(raw.lights.labelled) || !raw.lights.labelled.every(isNonEmptyString))) ||
-      (raw.lights.templateColours !== undefined && !isTemplateColours(raw.lights.templateColours))
+      (raw.lights.templateColours !== undefined && !isTemplateColours(raw.lights.templateColours)) ||
+      (raw.lights.finished !== undefined && raw.lights.finished !== true)
     ) {
       return { ok: false, problem: `${path} has an invalid "lights" section.` };
     }
@@ -295,6 +307,7 @@ export function parseRecipe(text: string, path: string): { ok: true; recipe: Set
       ...(raw.lights.playlist === undefined ? {} : { playlist: raw.lights.playlist }),
       ...(raw.lights.labelled === undefined ? {} : { labelled: raw.lights.labelled as string[] }),
       ...(raw.lights.templateColours === undefined ? {} : { templateColours: raw.lights.templateColours }),
+      ...(raw.lights.finished === undefined ? {} : { finished: true as const }),
     };
   }
   return {

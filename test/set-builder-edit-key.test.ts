@@ -9,13 +9,10 @@ import { warpForPitch } from '../src/set-builder/write-set.ts';
 import { editSet } from '../src/set-builder/edit-set.ts';
 import { readStemMapParts, stemMapParts, stemMapShape } from '../src/set-builder/recipe.ts';
 import type { SetManifest } from '../src/shared/set-manifest.ts';
-import { CHURCH_SHOW, startFakeEos } from './fake-eos.ts';
-import { startFakeProPresenter } from './fake-propresenter.ts';
 import type { ScriptResult } from './package-script.ts';
 import {
   addPad,
   addPadTrack,
-  addWeeklyShow,
   arrangementClips,
   buildPaths,
   copySongAs,
@@ -26,8 +23,6 @@ import {
   GOODNESS,
   GOODNESS_STEMS,
   GRACE,
-  GREAT_ARE,
-  lightsPaths,
   locatorList,
   projectFolder,
   readSet,
@@ -40,7 +35,6 @@ import {
   STEM_MAP_PATH,
   stemOf,
   value,
-  writeConnectionsConfig,
   type Workspace,
 } from './set-builder-harness.ts';
 import { readRecipeJson } from './set-builder-edit-harness.ts';
@@ -410,42 +404,6 @@ describe('build-set edit --key', { timeout: 30_000 }, () => {
       problems: ['The stem map marks no unpitched stems with "_unpitched", so a pitch shift of Goodness of God would shift its click and guide too.'],
     });
     expect(await snapshotFolder(folder)).toEqual(before);
-  });
-
-  it('relabels the Eos song cues and saves the show when the set was lit', async () => {
-    // The fake ProPresenter serves the playlist for 2026-11-15, whose songs these are.
-    const THREE_PICTURES = '2026-11-15';
-    const workspace = await createWorkspace();
-    await copySongAs(workspace, GREAT_ARE, 'Yes and Amen-Housefires-D-72.00bpm');
-    const built = await run(['grace', 'yes and', 'trust', '--date', THREE_PICTURES, ...buildPaths(workspace)]);
-    expect(built.code).toBe(0);
-    const weekly = await addWeeklyShow(workspace, THREE_PICTURES, '2026-11-10 10-00-00', 'weekly-show');
-    const eos = await startFakeEos();
-    fakes.push(eos);
-    const pro = await startFakeProPresenter();
-    fakes.push(pro);
-    pro.serveNovember12();
-    eos.setShow(CHURCH_SHOW);
-    eos.setShowPath(weekly);
-    const connectionsConfig = await writeConnectionsConfig(workspace, eos.port, pro.port);
-    const fastEnv = { EOS_TIMEOUT_MS: '2000', EOS_SETTLE_MS: '0', EOS_KEY_GAP_MS: '0', PROPRESENTER_TIMEOUT_MS: '2000', PROPRESENTER_AGAIN_MS: '0' };
-    const lit = await run(['--lights', '--date', THREE_PICTURES, ...lightsPaths(workspace, connectionsConfig)], fastEnv);
-    expect(lit.stderr).toBe('');
-    expect(lit.code).toBe(0);
-    const saved = eos.showPath()!;
-    await writeFile(saved, 'saved-show-1');
-
-    const keyed = await run(['edit', projectFolder(workspace, THREE_PICTURES), '--key', 'trust', 'B'], fastEnv);
-
-    expect(keyed.stderr).toBe('');
-    expect(keyed.code).toBe(0);
-    expect(keyed.stdout).toContain('3. Trust In God  cue 1/22');
-    expect(eos.showPath()).not.toBe(saved);
-    expect(eos.cues().filter((cue) => ['1', '11', '22'].includes(cue.number)).map((cue) => cue.label)).toEqual([
-      'This Is Amazing Grace',
-      'Yes and Amen',
-      'Trust In God',
-    ]);
   });
 });
 

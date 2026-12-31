@@ -1,8 +1,10 @@
 import { existsSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import type { SetManifest } from '../shared/set-manifest.ts';
 import { readAls, type AlsDocument } from './als.ts';
 import { buildSet, setFolder, setName, type SongOrders, type SongSummary, type Transition, type Transposition } from './build-set.ts';
+import { readBuiltSet } from './built-set.ts';
 import type { Voice } from './cue-voice.ts';
 import { EOS_LIMITS, type EosLimits } from './eos.ts';
 import { listed, matchSongs, songFolders, unreadableLibrary, type LibraryFolders } from './library.ts';
@@ -12,7 +14,7 @@ import { extractLiveEdits } from './live-edits.ts';
 import { PROPRESENTER_AGAIN_MS, PROPRESENTER_TIMEOUT_MS } from './propresenter.ts';
 import { isKey, KEY_GRAMMAR, sameKey, songFolderParts, songNoteKey } from './pads.ts';
 import { sameName } from './name-rule.ts';
-import { oneLine, readRecipe, readStemMapParts, updateRecipe, type RecipeSong, type SetRecipe, type StemMapParts } from './recipe.ts';
+import { oneLine, readRecipe, readStemMapParts, unfinished, updateRecipe, type RecipeSong, type SetRecipe, type StemMapParts } from './recipe.ts';
 import { remakeCues } from './remake-cues.ts';
 import { readKey } from '../shared/transpose.ts';
 import { buildManifest, writeJsonAtomic } from './set-manifest.ts';
@@ -23,11 +25,15 @@ import { padAfterLast } from './timeline.ts';
 // its saved `set-recipe.json`, carrying every untouched song's locators, track mixer volumes and
 // clip gains from the existing `.als` into the new one, and regenerating every target
 // recorded in the recipe (`.als` + APFS-cloned audio/pads, `set-manifest.json`, and Eos lighting
-// cues when `--lights` was used). It also moves one song to another key (--key): to the library's own folder of the song
+// cues when `--lights` was used, unless the edit left the song titles and their order as the last finished lights step
+// labelled them). It also moves one song to another key (--key): to the library's own folder of the song
 // in that key when it has one, and otherwise by a pitch shift of the song's pitched stems. Any validation error leaves
 // all existing files untouched.
 
 export const LIGHTS_UNRECORDED = "The lights are done, but the set's recipe cannot record them, so build-set edit will not relabel the cues:";
+
+export const LIGHTS_LEFT_ALONE =
+  'The lights were left alone: the song titles, in order, are the ones the last lights step labelled. --lights runs the step again, for example after a background changed in ProPresenter.';
 
 export const EDIT_USAGE = `Usage:
   pnpm build-set edit [<set folder>] [--date YYYY-MM-DD] [--output-root <folder>] --swap <song> <replacement>
@@ -140,6 +146,11 @@ export async function editSet(options: EditOptions): Promise<EditResult> {
   }
 
   const outputRoot = dirname(folder);
+  // The titles the last lights step labelled, when it finished, and whether the set still holds them before this edit.
+  // It does not when a title was renamed in Live since, or when a step labelled titles that no recipe could record.
+  const lastLabelled = recipe.lights?.finished === true ? recipe.lights.labelled : undefined;
+  const holdsLabelled = async () => lastLabelled !== undefined && isDeepStrictEqual(await titlesAsBuilt(outputRoot, recipe.date), lastLabelled);
+  const labelledBefore = await holdsLabelled();
 
   // Each song's order as the plan build read it. The new recipe records every one, but an untouched song keeps the flags
   // Live saved: its order flags only a section the old set never held, one an overlap this edit takes away had cut.
@@ -160,7 +171,9 @@ export async function editSet(options: EditOptions): Promise<EditResult> {
     orders,
     pads: recipe.pads,
     ...(options.voice === undefined ? {} : { voice: options.voice }),
-    recipe: { ...recipe, charts: planned.songs },
+    // The new recipe says no lights step has finished until this edit's one has, or is left out, so an edit that stops
+    // in between never leaves a record that lets the next one skip the step.
+    recipe: { ...recipe, charts: planned.songs, ...(recipe.lights === undefined ? {} : { lights: unfinished(recipe.lights) }) },
     liveEdits: {
       edits: liveEdits,
       untouched: planned.untouched,
@@ -184,7 +197,13 @@ export async function editSet(options: EditOptions): Promise<EditResult> {
 
   let lightsLines: string[] = [];
   let lightsProblem: string | undefined;
-  if (recipe.lights !== undefined) {
+  // The lights are left alone only when the last lights step finished, and the set held the titles it labelled, in
+  // order, both before the edit and after it.
+  if (labelledBefore && (await holdsLabelled())) {
+    lightsLines = [LIGHTS_LEFT_ALONE];
+    // A recipe that cannot take this back only makes the next edit run the step.
+    await updateRecipe(folder, (next) => ({ ...next, lights: recipe.lights! })).catch(() => undefined);
+  } else if (recipe.lights !== undefined) {
     const run = await lightsStep({
       date: recipe.date,
       outputRoot,
@@ -203,7 +222,7 @@ export async function editSet(options: EditOptions): Promise<EditResult> {
     lightsProblem = run.problem;
     if (run.problem === undefined) {
       const { labelled, templateColours } = run;
-      lightsProblem = await updateRecipe(folder, (next) => (next.lights === undefined ? next : { ...next, lights: { ...next.lights, labelled, templateColours } })).then(
+      lightsProblem = await updateRecipe(folder, (next) => (next.lights === undefined ? next : { ...next, lights: { ...next.lights, labelled, templateColours, finished: true } })).then(
         () => undefined,
         (error: unknown) => `${LIGHTS_UNRECORDED} ${oneLine(error)}`,
       );
@@ -220,6 +239,13 @@ export async function editSet(options: EditOptions): Promise<EditResult> {
     ...(lightsProblem === undefined ? {} : { lightsProblem }),
     ...(manifestProblem === undefined ? {} : { manifestProblem }),
   };
+}
+
+// The song titles, in set order, that a lights step labels the song cues with, read from the Live set as it reads them;
+// undefined for a set it cannot read.
+async function titlesAsBuilt(outputRoot: string, date: string): Promise<string[] | undefined> {
+  const set = await readBuiltSet(outputRoot, date);
+  return set.ok ? set.songs.map(({ title }) => title) : undefined;
 }
 
 // The set manifest the recipe names, written; the problem when it cannot be.

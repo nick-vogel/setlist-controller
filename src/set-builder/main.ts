@@ -22,7 +22,7 @@ import { connect, readPlan, type Plan, type PlanSong } from './plan-reader.ts';
 import { orderLines, orderWarnings } from './order-lines.ts';
 import { chartWarnings, headingWarnings, planWarnings, songFacts } from './plan-warnings.ts';
 import { keptPositions, lastKept, NO_SKIPS, transitionsWithFlags, type FlagTransition, type Skipped, type TransitionSource } from './plan-transitions.ts';
-import { DEFAULT_STEM_MAP_PATH, oneLine, readRecipe, readStemMapFile, updateRecipe } from './recipe.ts';
+import { DEFAULT_STEM_MAP_PATH, oneLine, readRecipe, readStemMapFile, unfinished, updateRecipe } from './recipe.ts';
 import { defaultSetDate, isDate } from './set-date.ts';
 import { buildManifest, writeJsonAtomic } from './set-manifest.ts';
 import { leftOutNote, skeletonLines, songSkeleton } from './skeleton.ts';
@@ -202,10 +202,12 @@ steps that open it are printed too. With no weekly show file for the date, --lig
 file, as a build does, prints it and the three steps, and stops there, since a file made just now is not the show open
 in Eos. When Eos sends no saved event, the song cues are labelled and coloured in the open show, and the line says to
 save the show by hand. When the run stops after it began to write, the line says that the open show is changed and not
-saved: open the weekly show file again without saving, then run the lights step again. --lights takes no song name, and
-no flag but --date, --output-root, --show-folder, --connections-config, --dev and --playlist. --dev and
---connections-config both name the connections config, so --lights takes one of the two. --connections-config, --dev
-and --playlist need --lights.
+saved: open the weekly show file again without saving, then run the lights step again. Once --lights was run on a set,
+build-set edit runs the lights step again after every edit but --cues. When the song titles, in order, are the ones the
+last finished lights step labelled, as after most --key edits, it leaves the lights alone and says so. --lights by hand
+always runs the step, for example after a background changed in ProPresenter. --lights takes no song name, and no flag but --date, --output-root, --show-folder,
+--connections-config, --dev and --playlist. --dev and --connections-config both name the connections config, so --lights
+takes one of the two. --connections-config, --dev and --playlist need --lights.
 --list prints each song folder in the library on its own line, in the order the build matches them: a short name that
 names that one folder, in quotes when it holds anything but lowercase letters and digits, the song's key as its folder
 name writes it (Em stays Em), or "no key" when the name has no key that is a note name, and the folder name. "no key"
@@ -482,6 +484,14 @@ async function lights(): Promise<void> {
   const showDir = showFolder();
   const connConfig = connectionsConfigPath();
   const recorded = await readRecipe(setFolder(outRoot, date));
+  // The recipe stops saying the lights are done before the step can write to Eos (RecipeLights.finished). One that cannot
+  // be updated does not stop the step.
+  let stillFinished: string | undefined;
+  if (recorded.ok && recorded.recipe.lights?.finished === true) {
+    await updateRecipe(setFolder(outRoot, date), (recipe) => (recipe.lights === undefined ? recipe : { ...recipe, lights: unfinished(recipe.lights) })).catch(
+      (error: unknown) => (stillFinished = `The set's recipe still says the lights are done, so build-set edit may leave them alone. Run --lights again before an edit: ${oneLine(error)}`),
+    );
+  }
   const run = await lightsStep({
     date,
     outputRoot: outRoot,
@@ -498,7 +508,7 @@ async function lights(): Promise<void> {
   });
   for (const line of run.lines) out(line);
   if (run.problem !== undefined) {
-    fail([run.problem]);
+    fail([run.problem, ...(stillFinished === undefined ? [] : [stillFinished])]);
   } else {
     await updateRecipe(setFolder(outRoot, date), (recipe) => ({
       ...recipe,
@@ -508,8 +518,11 @@ async function lights(): Promise<void> {
         ...(values.playlist === undefined ? {} : { playlist: values.playlist }),
         labelled: run.labelled,
         templateColours: run.templateColours,
+        finished: true,
       },
-    })).catch((error: unknown) => fail([`${LIGHTS_UNRECORDED} ${oneLine(error)}`]));
+    })).catch((error: unknown) =>
+      fail([`${LIGHTS_UNRECORDED} ${oneLine(error)}`, ...(stillFinished === undefined ? [] : [stillFinished])]),
+    );
   }
 }
 
