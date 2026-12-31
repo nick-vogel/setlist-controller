@@ -580,9 +580,16 @@ async function serveFile(webRoot: string, path: string | null, request: Incoming
     return;
   }
 
-  response.writeHead(200, { 'content-type': CONTENT_TYPES[extname(file)] ?? 'application/octet-stream' });
+  response.writeHead(200, { 'content-type': CONTENT_TYPES[extname(file)] ?? 'application/octet-stream', 'cache-control': cacheControl(webRoot, file) });
   if (request.method === 'HEAD') response.end();
   else createReadStream(file).on('error', () => response.destroy()).pipe(response);
+}
+
+// Vite puts a content hash in the name of each file it writes to assets, so a changed file has a new name and a browser can
+// keep the old one for good. The page names those files, so it is checked each time. This goes by the file served and not
+// by the URL, since a path under /assets/ can get the page.
+function cacheControl(webRoot: string, file: string): string {
+  return file.startsWith(join(webRoot, 'assets') + sep) ? 'public, max-age=31536000, immutable' : 'no-cache';
 }
 
 // Null for a path with malformed percent-encoding, such as `/%E0%A4%A`.
