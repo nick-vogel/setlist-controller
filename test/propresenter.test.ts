@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import type { CuePoint } from '../src/fake-live/fake-live.ts';
@@ -5,7 +6,7 @@ import { manualClock } from '../src/server/clock.ts';
 import { proPresenterKind } from '../src/server/propresenter.ts';
 import { startFakeProPresenter } from './fake-propresenter.ts';
 import { fakeKind, fakeTarget } from './fake-target.ts';
-import { loaded, startRig } from './harness.ts';
+import { loaded, LOG_WAIT, startRig } from './harness.ts';
 import { arm, armedRig, BUTTON_FRAME_MS, checkedAgainstRead, CHORUS, CHORUS_TEXT, closeAfterEach, COLD_BUTTON_FRAME_MS, LIVE_SLIDE, near, newFolder, NOTHING_TO_MOVE, OCTOBER_11, OCTOBER_25, PAST_WINDOW_MS, playedInto, POLL_MS, press, PRESSED_VERSE_3, pro, proRig, proRow, reconnect, rig, sameLines, SET, setPro, setRig, SONGS, STREAM, streamRequests, streamRig, THERE_IS_FREEDOM, trigger, VERSE_3, VERSE_3_TEXT } from './propresenter-harness.ts';
 
 // The ProPresenter target (test/propresenter-harness.ts): its section of the config, online and offline, a reconnect,
@@ -627,6 +628,8 @@ describe('the pick across a restart', () => {
   it('keeps the pick for the same set, and a different set asks for a pick again', async () => {
     const statePath = join(await newFolder(), 'propresenter-picks.json');
     await armedRig({ position: 8, playlist: OCTOBER_25.id, statePath });
+    // The server reads the playlist without waiting for the save, so the rig can be ready before the file is.
+    await vi.waitFor(async () => expect(await readFile(statePath, 'utf8')).toContain(OCTOBER_25.id), { ...LOG_WAIT, interval: 5 });
     await rig!.close();
     setRig(undefined);
 

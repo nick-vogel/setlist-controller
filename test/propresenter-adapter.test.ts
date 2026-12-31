@@ -11,7 +11,7 @@ import { LOG_WAIT } from './harness.ts';
 // made-up presentations whose triggers it can answer late, so two cues can be out at once
 // (setlist-controller#84 pre-PR review 1).
 
-// The picks are kept in memory, so a file rename the Mac holds up delays no pick (picks-in-memory.ts).
+// The picks are kept in memory, so the tests write no picks file (picks-in-memory.ts).
 vi.mock('../src/server/propresenter-picks.ts', () => import('./picks-in-memory.ts'));
 
 const PRESENTATIONS: Record<string, unknown> = {
