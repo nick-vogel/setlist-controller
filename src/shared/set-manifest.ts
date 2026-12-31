@@ -28,7 +28,11 @@ export type Span = { beats: number; seconds: number };
 
 // Each section of a song, from one locator to the next and the last to the song's End, in locator order, and the gap
 // from the song's End to the next song's first locator, or null after the last song.
-export type SongDurations = { sections: Span[]; gap: Span | null };
+export type SongDurations = { sections: Span[]; gap: GapSpan | null };
+
+// `handoff` is how many beats after the End the set takes the next song's meter, on a bar line, which is after the End
+// when the song's audio rings on. Left out where the set has no such change, and by a manifest from an older build.
+export type GapSpan = Span & { handoff?: number };
 
 export type SetManifest = { songs: ManifestSong[] };
 
@@ -58,7 +62,7 @@ export function parseSetManifest(text: string): { manifest: SetManifest } | { pr
         chartText,
         // Durations the server cannot read are dropped alone: the song's chart and meter still serve, and its times fall
         // back to Live's tempo.
-        ...(isDurations(durations) ? { durations: { sections: durations.sections.map(span), gap: durations.gap === null ? null : span(durations.gap) } } : {}),
+        ...(isDurations(durations) ? { durations: { sections: durations.sections.map(span), gap: durations.gap === null ? null : gapSpan(durations.gap) } } : {}),
       })),
     },
   };
@@ -114,6 +118,11 @@ function isLength(value: unknown): value is number {
 
 function span({ beats, seconds }: Span): Span {
   return { beats, seconds };
+}
+
+// A handoff the server cannot read is dropped alone: the gap's length still serves.
+function gapSpan({ handoff, ...gap }: GapSpan): GapSpan {
+  return { ...span(gap), ...(isLength(handoff) ? { handoff } : {}) };
 }
 
 export function isObject(value: unknown): value is Record<string, unknown> {

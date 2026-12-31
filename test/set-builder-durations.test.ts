@@ -13,6 +13,7 @@ import {
   GRACE,
   GREAT_ARE,
   locatorList,
+  moveLocator,
   readSet,
   readStemMap,
   removeWorkspaces,
@@ -105,9 +106,19 @@ describe("a build's song durations", () => {
 
     const [first, second] = result.durations;
     // 4 bars of Great Are You Lord's 3/4 at its 72 BPM.
-    expect(first!.gap).toEqual({ beats: 12, seconds: expect.closeTo(10, 9) });
+    // Great Are You Lord's meter comes in on the End, which is a bar line.
+    expect(first!.gap).toEqual({ beats: 12, seconds: expect.closeTo(10, 9), handoff: 0 });
     expect(second!.gap).toBeNull();
     expectClose(result.durations, await measuredDurations(workspace));
+  });
+
+  // Goodness of God's audio ends on the bar line at 320, where Trust In God's 6/8 comes in, 4 bars before its start on 332.
+  it("gives the beat of the gap where the next song's meter comes in, after audio that rings on past the End", async () => {
+    const workspace = await createWorkspace();
+    await moveLocator(workspace, GOODNESS, ' ', 316);
+    const result = await build(workspace, [GOODNESS, TRUST]);
+
+    expect(result.durations[0]!.gap).toMatchObject({ beats: 16, handoff: 4 });
   });
 
   it('times each gap of a set of three songs, and none after the last', async () => {

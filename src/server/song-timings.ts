@@ -77,6 +77,15 @@ function builtTiming(songs: readonly Song[], index: number, durations: SongDurat
   return { sections: durations.sections.map(({ seconds }) => seconds), gap, source: 'build' };
 }
 
+// The set beat in the gap after the song at `index` where Live takes the next song's meter and starts a bar, as the build
+// placed it, or null when the manifest does not say, or times a gap of another length than Live's locators give.
+export function handoffAfter(songs: readonly Song[], index: number, manifestSongs: readonly ManifestSong[]): number | null {
+  const stretch = gapAfter(songs, index);
+  const gap = stretch && manifestFor(manifestSongs, songs[index]!, index)?.durations?.gap;
+  if (!stretch || gap?.handoff === undefined || !sameBeats(stretch.end - stretch.start, gap.beats)) return null;
+  return stretch.start + gap.handoff;
+}
+
 // Each section's beats at `tempo`. The gap after the song plays at the next song's tempo, which Live does not report
 // before it plays it, so it is not known.
 function tempoTiming(song: Song, tempo: number): SongTiming {

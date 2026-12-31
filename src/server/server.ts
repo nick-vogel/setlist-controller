@@ -8,7 +8,7 @@ import type { Device } from '../shared/devices.ts';
 import { CHARTS_API, SETUP_API, SETUP_CONNECTIONS_API, SETUP_DEVICES_API, SETUP_FLAGS_API, SETUP_PEDAL_API, SETUP_REFRESH_API, SETUP_REFUSED } from '../shared/routes.ts';
 import { UNKNOWN_POWER } from '../shared/power.ts';
 import { meterForSong, type SetCharts } from '../shared/set-manifest.ts';
-import { createSongTimer } from './song-timings.ts';
+import { createSongTimer, handoffAfter } from './song-timings.ts';
 import type { ConnectionsStatus, FlagsStatus, PedalStatus } from '../shared/setup.ts';
 import type { ConnectionsPart, Snapshot } from '../shared/snapshot.ts';
 import { chartsTarget } from './charts.ts';
@@ -253,7 +253,7 @@ export async function startServer(options: ServerOptions): Promise<Server> {
       fade.fadeInOver(ms);
       connections.countOff(countIn);
     },
-  }, clock);
+  }, clock, (songs, index) => handoffAfter(songs, index, manifest.charts().songs));
   // The controller starts with no song's meter, which runs no check.
   checkedMeters = controller.meters();
   // The fade reaches the bridge by late reference too. The controller decides when a fade may start.

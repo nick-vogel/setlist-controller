@@ -94,12 +94,16 @@ describe('reading the set manifest', () => {
       what: "each song's durations, with the gap after it, the last song's gap null",
       text: JSON.stringify({
         songs: [
-          { title: 'Another Song', stemsKey: 'D', durations: { sections: [{ beats: 16, seconds: 8 }], gap: { beats: 8, seconds: 4.25 } } },
+          { title: 'Another Song', stemsKey: 'D', durations: { sections: [{ beats: 16, seconds: 8 }], gap: { beats: 8, seconds: 4.25, handoff: 2 } } },
+          { title: 'Older Song', stemsKey: 'D', durations: { sections: [], gap: { beats: 8, seconds: 4.25 } } },
+          { title: 'Broken Song', stemsKey: 'D', durations: { sections: [], gap: { beats: 8, seconds: 4.25, handoff: 'late' } } },
           { title: 'Made Up Song', stemsKey: 'G', durations: { sections: [{ beats: 8, seconds: 4 }], gap: null }, extra: 1 },
         ],
       }),
       songs: [
-        { title: 'Another Song', stemsKey: 'D', durations: { sections: [{ beats: 16, seconds: 8 }], gap: { beats: 8, seconds: 4.25 } } },
+        { title: 'Another Song', stemsKey: 'D', durations: { sections: [{ beats: 16, seconds: 8 }], gap: { beats: 8, seconds: 4.25, handoff: 2 } } },
+        { title: 'Older Song', stemsKey: 'D', durations: { sections: [], gap: { beats: 8, seconds: 4.25 } } },
+        { title: 'Broken Song', stemsKey: 'D', durations: { sections: [], gap: { beats: 8, seconds: 4.25 } } },
         { title: 'Made Up Song', stemsKey: 'G', durations: { sections: [{ beats: 8, seconds: 4 }], gap: null } },
       ],
     },
