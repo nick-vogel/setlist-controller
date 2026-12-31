@@ -18,7 +18,7 @@ import type { ConnectionsStatus, PedalStatus } from '../src/shared/setup.ts';
 import type { ProducerSnapshot } from '../src/shared/snapshot.ts';
 import { startFakeEos, type FakeEos } from './fake-eos.ts';
 import { startFakeProPresenter, writeProPresenterConfig, type FakeProPresenter } from './fake-propresenter.ts';
-import { connect, NO_CONNECTIONS, readSetup, type Client } from './harness.ts';
+import { connect, LOG_WAIT, NO_CONNECTIONS, readSetup, type Client } from './harness.ts';
 
 // The wiring main.ts runs at start-up, called with stand-ins for the native loaders and for dns-sd,
 // on ports the OS assigns, with the settings folder inside the worktree's dist. Nothing here binds
@@ -173,7 +173,7 @@ describe('ProPresenter', () => {
       expect(picks).toEqual({
         sets: [{ songs: [{ number: 1, title: 'There Is Freedom' }], playlist: { id: '49F3C197-E743-45AB-8670-C53959B82BDC', name: 'Series One - October 25, 2026' } }],
       });
-    });
+    }, LOG_WAIT);
   });
 });
 
@@ -202,7 +202,7 @@ describe('the lights', () => {
     await vi.waitFor(async () => {
       const picks = JSON.parse(await readFile(join(appSupport, 'lights-picks.json'), 'utf8')) as unknown;
       expect(picks).toEqual({ picks: { [config]: 'Production Mac' } });
-    });
+    }, LOG_WAIT);
   });
 });
 

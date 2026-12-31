@@ -1,5 +1,10 @@
-import { describe, expect, it } from 'vitest';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join, relative } from 'node:path';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { TestSpecification, Vitest } from 'vitest/node';
 import { mergeTimings, planShards, timingsFromReport } from './shard-plan.ts';
+import { ShardSequencer } from './shard-sequencer.ts';
 
 // How CI splits the test files over its shards (setlist-controller#227): by each file's recorded seconds, so that every
 // shard ends near the same time, where Vitest's own split takes equal file counts by the hash of each path.
@@ -74,5 +79,65 @@ describe('mergeTimings', () => {
     const merged = mergeTimings([{ 'test/c.test.ts': 3, 'test/a.test.ts': 1 }, { 'test/b.test.ts': 2 }]);
     expect(merged).toEqual({ 'test/a.test.ts': 1, 'test/b.test.ts': 2, 'test/c.test.ts': 3 });
     expect(Object.keys(merged)).toEqual(['test/a.test.ts', 'test/b.test.ts', 'test/c.test.ts']);
+  });
+});
+
+// The order a shard starts its files in. With no result cache, as on CI, Vitest starts the largest file first.
+describe('ShardSequencer', () => {
+  const seconds = { 'test/large.test.ts': 1, 'test/medium.test.ts': 10, 'test/small.test.ts': 30 };
+  const bytes = {
+    'test/large.test.ts': 500, 'test/medium.test.ts': 300, 'test/small.test.ts': 100,
+    // These two have no recorded seconds.
+    'test/new-large.test.ts': 400, 'test/new-small.test.ts': 200,
+  };
+  let root: string;
+  beforeAll(async () => {
+    root = await mkdtemp(join(tmpdir(), 'shard-sequencer-'));
+    await mkdir(join(root, 'test'));
+    await writeFile(join(root, 'test/shard-timings.json'), JSON.stringify(seconds));
+    for (const [file, size] of Object.entries(bytes)) await writeFile(join(root, file), '/'.repeat(size));
+  });
+  afterAll(() => rm(root, { recursive: true, force: true }));
+
+  const sequencer = (shard?: { index: number; count: number }) =>
+    new ShardSequencer({ config: { root, shard }, cache: { getTestSpecificationResult: () => undefined } } as unknown as Vitest);
+  const project = { name: '', config: { isolate: true, sequence: { groupOrder: 0 } } };
+  const specs = (files: string[]) => files.map((file) => ({ moduleId: join(root, file), project }) as unknown as TestSpecification);
+  const paths = (sorted: TestSpecification[]) => sorted.map((spec) => relative(root, spec.moduleId));
+  const oneShard = { index: 1, count: 1 };
+
+  it("starts a shard's files by their recorded seconds, longest first, and a run with no shard in Vitest's order", async () => {
+    const files = ['test/medium.test.ts', 'test/large.test.ts', 'test/small.test.ts'];
+    expect(paths(await sequencer(oneShard).sort(specs(files)))).toEqual(['test/small.test.ts', 'test/medium.test.ts', 'test/large.test.ts']);
+    expect(paths(await sequencer().sort(specs(files)))).toEqual(['test/large.test.ts', 'test/medium.test.ts', 'test/small.test.ts']);
+  });
+
+  it("starts a file with no recorded seconds among the median files, and files with none recorded in Vitest's order", async () => {
+    // The new files weigh the median, 10 s, as medium does, and files of equal seconds keep Vitest's order.
+    expect(paths(await sequencer(oneShard).sort(specs(Object.keys(bytes))))).toEqual([
+      'test/small.test.ts', 'test/new-large.test.ts', 'test/medium.test.ts', 'test/new-small.test.ts', 'test/large.test.ts',
+    ]);
+    const unrecorded = ['test/new-small.test.ts', 'test/new-large.test.ts'];
+    expect(paths(await sequencer(oneShard).sort(specs(unrecorded)))).toEqual(['test/new-large.test.ts', 'test/new-small.test.ts']);
+  });
+
+  it("weighs a file with no recorded seconds by the whole suite's median, not by its shard's", async () => {
+    // The median of the suite is 10 s, and of the two recorded files here 30 s.
+    const files = ['test/large.test.ts', 'test/small.test.ts', 'test/new-large.test.ts'];
+    expect(paths(await sequencer(oneShard).sort(specs(files)))).toEqual(['test/small.test.ts', 'test/new-large.test.ts', 'test/large.test.ts']);
+  });
+
+  it('starts every file once over all the shards, each shard longest first', async () => {
+    const files = specs(Object.keys(bytes));
+    const started = [];
+    for (const index of [1, 2]) {
+      const shard = sequencer({ index, count: 2 });
+      started.push(paths(await shard.sort(await shard.shard(files))));
+    }
+    // small (30) weighs as much as medium and the two new files (10 each), so large (1) goes to the shard with fewer files.
+    expect(started).toEqual([
+      ['test/small.test.ts', 'test/large.test.ts'],
+      ['test/new-large.test.ts', 'test/medium.test.ts', 'test/new-small.test.ts'],
+    ]);
   });
 });

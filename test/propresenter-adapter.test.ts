@@ -1,16 +1,18 @@
-import { mkdirSync, rmSync } from 'node:fs';
 import { createServer, type ServerResponse } from 'node:http';
-import { join } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
 import { manualClock } from '../src/server/clock.ts';
 import type { Cue } from '../src/server/cues.ts';
 import { proPresenterKind } from '../src/server/propresenter.ts';
 import type { Target } from '../src/server/target.ts';
 import type { SetList } from '../src/shared/snapshot.ts';
+import { LOG_WAIT } from './harness.ts';
 
 // The ProPresenter adapter driven straight, with no server, against a small HTTP ProPresenter of two
 // made-up presentations whose triggers it can answer late, so two cues can be out at once
 // (setlist-controller#84 pre-PR review 1).
+
+// The picks are kept in memory, so a file rename the Mac holds up delays no pick (picks-in-memory.ts).
+vi.mock('../src/server/propresenter-picks.ts', () => import('./picks-in-memory.ts'));
 
 const PRESENTATIONS: Record<string, unknown> = {
   A: {
@@ -53,15 +55,17 @@ afterEach(async () => {
   vi.restoreAllMocks();
 });
 
-async function startRig(label: string, requestTimeoutMs = 15_000) {
+async function startRig(requestTimeoutMs = 15_000) {
   vi.spyOn(console, 'error').mockImplementation(() => {});
   const streams = new Set<ServerResponse>();
   let delayFor: (path: string) => number | undefined = () => undefined;
   let statusFor: (path: string) => number | undefined = () => undefined;
   const triggers: string[] = [];
+  let liveSlideReads = 0;
   const server = createServer((request, response) => {
     const path = request.url ?? '';
     if (isTrigger(path)) triggers.push(path);
+    if (path === '/v1/status/slide') liveSlideReads += 1;
     if (request.method === 'POST') {
       request.resume();
       request.on('end', () => {
@@ -89,12 +93,8 @@ async function startRig(label: string, requestTimeoutMs = 15_000) {
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
   const { port } = server.address() as { port: number };
-  const folder = join(import.meta.dirname, '..', 'dist', 'propresenter-adapter');
-  mkdirSync(folder, { recursive: true });
-  const statePath = join(folder, `${label}.json`);
-  rmSync(statePath, { force: true });
   const clock = manualClock();
-  const made = proPresenterKind({ statePath, clock, requestTimeoutMs }).create({ host: '127.0.0.1', port });
+  const made = proPresenterKind({ statePath: 'kept-in-memory', clock, requestTimeoutMs }).create({ host: '127.0.0.1', port });
   if (!('target' in made)) throw new Error('no target');
   const target: Target = made.target;
   const statuses: string[] = [];
@@ -113,7 +113,8 @@ async function startRig(label: string, requestTimeoutMs = 15_000) {
     pick: () => {},
     fileChanged: () => {},
   });
-  await sleep(30);
+  // The adapter reads the live slide once it holds the open stream, so that read shows the stream open at its end too.
+  await vi.waitFor(() => expect({ status: statuses.at(-1), streams: streams.size, liveSlideReads }).toEqual({ status: 'online', streams: 1, liveSlideReads: 1 }), { ...LOG_WAIT, interval: 5 });
   await target.check(SET);
   await target.pick?.('P', SET);
   await target.check(SET);
@@ -150,7 +151,7 @@ async function startRig(label: string, requestTimeoutMs = 15_000) {
 }
 
 it("never pauses when a song's End trigger and the next song's first trigger go out in one move, and the second trigger's frame comes late", async () => {
-  rig = await startRig('two-triggers');
+  rig = await startRig();
   rig.setDelayFor((path) => (path.includes('/trigger') ? 60 : undefined));
   rig.target.cue(cue(1, 'Song A', 'end', 'End'));
   rig.target.cue(cue(2, 'Song B', 0, 'Verse 1'));
@@ -163,7 +164,7 @@ it("never pauses when a song's End trigger and the next song's first trigger go 
 });
 
 it("never pauses on the next song's first trigger alone, its frame as late", async () => {
-  rig = await startRig('one-trigger');
+  rig = await startRig();
   rig.setDelayFor((path) => (path.includes('/trigger') ? 60 : undefined));
   rig.target.cue(cue(2, 'Song B', 0, 'Verse 1'));
   await sleep(100);
@@ -173,7 +174,7 @@ it("never pauses on the next song's first trigger alone, its frame as late", asy
 });
 
 it("never pauses when a song's End trigger is answered fast and the next song's slow, and the End frame comes between the two answers", async () => {
-  rig = await startRig('end-answered-first');
+  rig = await startRig();
   rig.setDelayFor((path) => (path === '/v1/presentation/A/5/trigger' ? 15 : isTrigger(path) ? 120 : undefined));
   rig.target.cue(cue(1, 'Song A', 'end', 'End'));
   rig.target.cue(cue(2, 'Song B', 0, 'Verse 1'));
@@ -188,7 +189,7 @@ it("never pauses when a song's End trigger is answered fast and the next song's 
 // A Next slide pressed while a cue's trigger is out goes to ProPresenter once that trigger is
 // answered, so it moves on from the cue's slide, not from the slide the last frame showed.
 it("never pauses on the slide a Next slide press brings from the slide of a cue whose trigger was out when it was pressed, its frame late past the window", async () => {
-  rig = await startRig('button-while-trigger-out');
+  rig = await startRig();
   await rig.slide('a1', 'a2');
   rig.clock.advance(5000);
   const before = rig.hands();
@@ -204,7 +205,7 @@ it("never pauses on the slide a Next slide press brings from the slide of a cue 
 // A trigger ProPresenter refuses leaves the screen where it was, so a Next slide pressed while it was
 // out moves on from the slide showing, not from the cue's.
 it('never pauses on the slide a Next slide press brings from the slide showing when the trigger out at the press is refused, its frame late past the window', async () => {
-  rig = await startRig('button-after-refused-trigger');
+  rig = await startRig();
   await rig.slide('a1', 'a2');
   rig.clock.advance(5000);
   const before = rig.hands();
@@ -221,7 +222,7 @@ it('never pauses on the slide a Next slide press brings from the slide showing w
 // on its slide, whatever other frame came while it was out, so a Next slide pressed after the answer
 // moves on from the trigger's slide (setlist-controller#266 review pass 2 finding 1).
 it("never pauses on a Next slide's late frame after a cue's trigger is accepted with no frame of its own, when an earlier Next slide's late frame came while the trigger was out", async () => {
-  rig = await startRig('late-next-frame-while-trigger-out');
+  rig = await startRig();
   await rig.slide('a1', 'a2');
   rig.clock.advance(5000);
   const before = rig.hands();
@@ -239,7 +240,7 @@ it("never pauses on a Next slide's late frame after a cue's trigger is accepted 
 });
 
 it("never pauses on a Next slide's late frame after the next song's first trigger is accepted with no frame of its own, when the End clear's blank frame came while it was out", async () => {
-  rig = await startRig('clear-frame-while-trigger-out');
+  rig = await startRig();
   await rig.slide('b2');
   rig.clock.advance(5000);
   const before = rig.hands();
@@ -257,7 +258,7 @@ it("never pauses on a Next slide's late frame after the next song's first trigge
 });
 
 it("never pauses on a Next slide's late frame after the first cue's trigger is accepted with no frame of its own, when a pre-service loop's timer frame came while it was out", async () => {
-  rig = await startRig('loop-frame-while-trigger-out');
+  rig = await startRig();
   await rig.slideWithUuid({ text: '', uuid: 'L1' }, { text: '', uuid: 'L2' });
   rig.clock.advance(5000);
   const before = rig.hands();
@@ -278,7 +279,7 @@ it("never pauses on a Next slide's late frame after the first cue's trigger is a
 // late past the window while the cue's trigger is out, is no change by hand (setlist-controller#266
 // review pass 2 finding 2).
 it("never pauses on a Next slide's late frame past the window while a cue's trigger handed after the press's answer is out", async () => {
-  rig = await startRig('answered-next-then-cue');
+  rig = await startRig();
   await rig.slide('a1', 'a2');
   rig.clock.advance(5000);
   const before = rig.hands();
@@ -292,7 +293,7 @@ it("never pauses on a Next slide's late frame past the window while a cue's trig
 });
 
 it("never pauses on a Next slide's late frame past the window while a cue's trigger handed while the press was out is out", async () => {
-  rig = await startRig('next-out-then-cue');
+  rig = await startRig();
   await rig.slide('a1', 'a2');
   rig.clock.advance(5000);
   const before = rig.hands();
@@ -310,7 +311,7 @@ it("never pauses on a Next slide's late frame past the window while a cue's trig
 // A Clear slide pressed while a cue's trigger is out goes out once the trigger is answered and is
 // answered before the trigger's own frame comes, which shows the slide the clear has since blanked.
 it("keeps the row's slide text blank after a Clear slide pressed while a cue's trigger is out, when the trigger's frame comes after the clear", async () => {
-  rig = await startRig('clear-while-trigger-out');
+  rig = await startRig();
   rig.setDelayFor((path) => (path.includes('/trigger') ? 60 : undefined));
   rig.target.cue(cue(1, 'Song A', 1, 'Chorus'));
   await rig.target.runButton!('clear');
@@ -323,7 +324,7 @@ it("keeps the row's slide text blank after a Clear slide pressed while a cue's t
 // A cue handed while a slide button's press is out waits for that press, as it waits for a cue before
 // it, so ProPresenter cannot act on the cue's slide before a Clear slide pressed just before it.
 it('sends a cue handed while a Clear slide press is out only once ProPresenter answers that press', async () => {
-  rig = await startRig('cue-behind-press');
+  rig = await startRig();
   rig.setDelayFor((path) => (path.includes('/clear/') ? 60 : undefined));
   const pressed = rig.target.runButton!('clear');
   rig.target.cue(cue(1, 'Song A', 1, 'Chorus'));
@@ -338,7 +339,7 @@ it('sends a cue handed while a Clear slide press is out only once ProPresenter a
 // ProPresenter refuses that trigger. The refusal is then no longer the latest command, so the row
 // shows no line about it.
 it('shows no line for a trigger ProPresenter refuses after a later cue was handed, and still logs the refusal', async () => {
-  rig = await startRig('refused-before-later-cue');
+  rig = await startRig();
   rig.setDelayFor((path) => (path === '/v1/presentation/A/2/trigger' ? 60 : undefined));
   rig.setStatusFor((path) => (path === '/v1/presentation/A/2/trigger' ? 404 : undefined));
   rig.target.cue(cue(1, 'Song A', 1, 'Chorus'));
@@ -352,7 +353,7 @@ it('shows no line for a trigger ProPresenter refuses after a later cue was hande
 
 // The same for a press: a cue handed after it is the latest command once the press is answered.
 it('shows no line for a press ProPresenter answers after a later cue was handed', async () => {
-  rig = await startRig('press-before-later-cue');
+  rig = await startRig();
   rig.setDelayFor((path) => (path.includes('/next/') ? 60 : undefined));
   rig.setStatusFor((path) => (path.includes('/next/') ? 404 : undefined));
   const pressed = rig.target.runButton!('next');
@@ -365,7 +366,7 @@ it('shows no line for a press ProPresenter answers after a later cue was handed'
 });
 
 it('leaves the reconnected ProPresenter online with its stream when a trigger sent before the stream dropped times out after the reconnect', async () => {
-  rig = await startRig('stale-request', 200);
+  rig = await startRig(200);
   rig.setDelayFor((path) => (path.includes('/trigger') ? 800 : undefined));
   rig.target.cue(cue(1, 'Song A', 0, 'Verse 1'));
   await sleep(15);
@@ -385,7 +386,7 @@ it('leaves the reconnected ProPresenter online with its stream when a trigger se
 });
 
 it('keeps the last read of the picked playlist when going offline cuts off a read of its presentations', async () => {
-  rig = await startRig('aborted-read');
+  rig = await startRig();
   rig.setDelayFor((path) => (/^\/v1\/presentation\/[AB]$/.test(path) ? 80 : undefined));
   const checked = rig.target.check(SET);
   await sleep(15);

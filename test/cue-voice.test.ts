@@ -152,6 +152,9 @@ async function tempFolder(): Promise<string> {
   return folder;
 }
 
+// The event loop's next turn, once every promise that can settle now has settled.
+const nextTurn = () => new Promise((resolve) => setImmediate(resolve));
+
 describe('cueRenderer', () => {
   it('asks the voice for the name and the count words, each distinct word once per build', async () => {
     const voice = fakeVoice();
@@ -159,7 +162,74 @@ describe('cueRenderer', () => {
     await render('Chorus', 120, 201);
     await render('Verse', 120, 201);
     await render('Chorus', 100, 200);
-    expect(voice.asked).toEqual(['Chorus', '2', '3', '4', 'Verse']);
+    expect(voice.asked.toSorted()).toEqual(['2', '3', '4', 'Chorus', 'Verse']);
+  });
+
+  it('asks for the count words while the name is still rendering', async () => {
+    const asked: string[] = [];
+    const nameAsked = Promise.withResolvers<void>();
+    const name = Promise.withResolvers<Pcm>();
+    const voice: Voice = {
+      word: (text) => {
+        asked.push(text);
+        if (text !== 'Chorus') return Promise.resolve(word(Number(text), 10));
+        nameAsked.resolve();
+        return name.promise;
+      },
+    };
+    const cue = cueRenderer(voice, join(await tempFolder(), '_cues'))('Chorus', 120, 201);
+    await nameAsked.promise;
+    await nextTurn();
+    expect(new Set(asked)).toEqual(new Set(['Chorus', '2', '3', '4']));
+    // The name comes back last and still leads the bar, with each count on its own beat.
+    name.resolve(word(1, 10));
+    expect(runs(readPcm(await cue)).filter(([value]) => value !== 0)).toEqual([
+      [1, 0, 10],
+      [2, 24000, 24010],
+      [3, 48000, 48010],
+      [4, 72000, 72010],
+    ]);
+  });
+
+  it('names the section when every word fails', async () => {
+    const asked: string[] = [];
+    const voice: Voice = {
+      word: (text) => {
+        asked.push(text);
+        return Promise.reject(new Error('no voice'));
+      },
+    };
+    const render = cueRenderer(voice, join(await tempFolder(), '_cues'));
+    await expect(render('Chorus', 120, 201)).rejects.toThrow('the word "Chorus" could not be spoken: no voice');
+    expect(asked.toSorted()).toEqual(['2', '3', '4', 'Chorus']);
+  });
+
+  it('leaves no render running when a cue fails', async () => {
+    const asked: string[] = [];
+    let running = 0;
+    const nameFailed = Promise.withResolvers<void>();
+    const voice: Voice = {
+      word: async (text) => {
+        asked.push(text);
+        running += 1;
+        try {
+          if (text === 'Chorus') {
+            nameFailed.resolve();
+            throw new Error('no voice');
+          }
+          // Each count word is still rendering when the name fails.
+          await nameFailed.promise;
+          await nextTurn();
+          return word(Number(text), 10);
+        } finally {
+          running -= 1;
+        }
+      },
+    };
+    const render = cueRenderer(voice, join(await tempFolder(), '_cues'));
+    await expect(render('Chorus', 120, 201)).rejects.toThrow('the word "Chorus"');
+    expect(running).toBe(0);
+    expect(asked.toSorted()).toEqual(['2', '3', '4', 'Chorus']);
   });
 
   // Reads the override WAV with macOS afconvert, which the playback Mac has and the Linux CI runner does not.
@@ -184,7 +254,7 @@ describe('cueRenderer', () => {
     const voice = fakeVoice();
     const render = cueRenderer(voice, join(await tempFolder(), 'no-such-folder'));
     await render('Bridge', 120, 302);
-    expect(voice.asked).toEqual(['Bridge', '2']);
+    expect(voice.asked.toSorted()).toEqual(['2', 'Bridge']);
   });
 });
 

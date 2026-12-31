@@ -1,7 +1,9 @@
-import { constants, existsSync } from 'node:fs';
-import { cp, mkdir, readdir, utimes, writeFile } from 'node:fs/promises';
-import { basename, dirname, join } from 'node:path';
+import { execFile } from 'node:child_process';
+import { constants, existsSync, type Dirent } from 'node:fs';
+import { chmod, cp, lstat, mkdir, readdir, readlink, stat, symlink, utimes, writeFile } from 'node:fs/promises';
+import { basename, dirname, join, resolve } from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
+import { promisify } from 'node:util';
 import type { Element } from './als.ts';
 import { cueProjectFile, type CueFile } from './cue-clips.ts';
 import { padProjectFile, type PadFile } from './pads.ts';
@@ -71,29 +73,106 @@ function onDisk(place: string): string {
   return place.normalize('NFC').toLowerCase();
 }
 
-// A copy never replaces a file, keeps the library file's timestamps, so its modification time still matches the
-// clip's LastModDate, and is a copy-on-write clone where the disk allows one, which on APFS takes no time and no
-// space.
+// A copy never replaces a file, and keeps the library file's timestamps, so its modification time still matches the
+// clip's LastModDate. COPYFILE_FICLONE clones on Linux, on a disk that can. On a Mac libuv 1.52.1 writes every byte with
+// it, so copyFiles clones there.
 const COPY = { force: false, errorOnExist: true, preserveTimestamps: true, mode: constants.COPYFILE_FICLONE };
+
+// Copies each file from one path to another, as fs.cp with COPY does. On a Mac the copy of a plain file is an APFS clone,
+// which shares the file's disk space until one of the two changes; from another disk it is a full copy.
+async function copyFiles(files: { from: string; to: string }[]): Promise<void> {
+  const claimed = new Set<string>();
+  const clones: typeof files = [];
+  const others: typeof files = [];
+  for (const { from, to } of files) {
+    // Everything but a plain file for a free place, under its own name, goes to copyOne, which keeps a link a link and
+    // fails on a file already there. The first file bound for a place claims it, a link too, so the second one fails.
+    const free = !claimed.has(onDisk(to)) && !(await isThere(to));
+    claimed.add(onDisk(to));
+    const clone = process.platform === 'darwin' && free && basename(from) === basename(to) && (await isPlainFile(from));
+    (clone ? clones : others).push({ from, to });
+  }
+  for (const [folder, inFolder] of Map.groupBy(clones, ({ to }) => dirname(to))) await cloneFiles(inFolder.map(({ from }) => from), folder);
+  for (const { from, to } of others) await copyOne(from, to);
+}
+
+// fs.cp removes a link already at the place before it makes its own, whatever COPY says, so the place is checked first. On
+// a Mac the link is made here instead, since symlink also fails on a link another build makes after that check.
+async function copyOne(from: string, to: string): Promise<void> {
+  if (await isThere(to)) throw alreadyThere(`A file is already at ${to}.`);
+  if (process.platform !== 'darwin' || !(await linkStat(from))?.isSymbolicLink()) return cp(from, to, COPY);
+  await mkdir(dirname(to), { recursive: true });
+  await symlink(resolve(dirname(from), await readlink(from)), to);
+}
+
+const linkStat = (path: string) => lstat(path).catch(() => undefined);
+const isPlainFile = async (path: string) => (await linkStat(path))?.isFile() === true;
+const isThere = (path: string) =>
+  lstat(path).then(
+    () => true,
+    (error: NodeJS.ErrnoException) => {
+      if (error.code === 'ENOENT') return false;
+      throw error;
+    },
+  );
+
+// The code is the one fs.cp gives a file already there.
+const alreadyThere = (message: string) => Object.assign(new Error(message), { code: 'ERR_FS_CP_EEXIST' });
+
+const run = promisify(execFile);
+
+// How many files one cp takes. A path is at most 1,024 bytes on macOS, and the arguments of a command 1 MiB.
+const CP_FILES = 100;
+
+// Both commands are named by their paths, since another cp first on the PATH may have no -c. -p keeps the times where cp
+// makes a full copy. -n keeps a file already there and fails: APFS takes more names as one than onDisk does, such as
+// `Straße` and `STRASSE`.
+async function cloneFiles(files: string[], folder: string): Promise<void> {
+  await mkdir(folder, { recursive: true });
+  for (let start = 0; start < files.length; start += CP_FILES) {
+    const batch = files.slice(start, start + CP_FILES);
+    const failure = await run('/bin/cp', ['-cpn', '--', ...batch, folder]).then(
+      () => undefined,
+      (error: ExecError) => error,
+    );
+    // A clone of a locked file is locked, whatever cp's options, and a locked file stops the removal of its set folder. A
+    // failed cp leaves the files it did copy, so they are unlocked too, and chflags then fails on those it did not. A file
+    // still locked only leaves a folder behind, so no failure here stops the build.
+    await run('/usr/bin/chflags', ['--', 'nouchg,nouappnd', ...batch.map((file) => join(folder, basename(file)))]).catch(() => undefined);
+    if (failure) throw cpError(failure, folder);
+  }
+}
+
+type ExecError = Error & { code?: number | string; signal?: string; stderr?: string };
+
+// The first line cp wrote, which names the file. The error's own message holds the whole command, with every file. cp -n
+// exits 1 and writes nothing when all that went wrong is a file already there, which gets the code fs.cp gives it.
+function cpError({ code, signal, stderr }: ExecError, folder: string): Error {
+  const line = stderr?.split('\n')[0];
+  if (line) return new Error(line);
+  if (code === 1) return alreadyThere(`Two files are bound for one place in ${folder}, or a file is already there.`);
+  return new Error(`cp could not copy the files for ${folder}: ${signal ?? code}`);
+}
 
 // Copies each WAV from the library into the project folder, with its .asd analysis file when the library has
 // one. Not every WAV has one (Fall Like Rain refers to ten without), and Live writes a new one for a WAV that
 // has none.
 export async function copyAudio(library: string, projectFolder: string, copies: AudioCopy[]): Promise<void> {
-  for (const { from, to } of copies) {
-    await cp(join(library, from), join(projectFolder, to), COPY);
-    const analysis = join(library, `${from}.asd`);
-    if (existsSync(analysis)) await cp(analysis, join(projectFolder, `${to}.asd`), COPY);
-  }
+  await copyFiles(
+    copies.flatMap(({ from, to }) => {
+      const wav = { from: join(library, from), to: join(projectFolder, to) };
+      const analysis = { from: `${wav.from}.asd`, to: `${wav.to}.asd` };
+      return existsSync(analysis.from) ? [wav, analysis] : [wav];
+    }),
+  );
 }
 
 // Copies each pad file the set plays from the pads folder into the project, once each, at its place there
 // (padProjectFile). Its .asd analysis file is not copied, even when the pads folder has one: Live writes one for a WAV it
 // has never seen.
 export async function copyPads(projectFolder: string, pads: PadFile[]): Promise<void> {
-  for (const pad of new Map(pads.map((pad) => [pad.path, pad])).values()) {
-    await cp(pad.path, join(projectFolder, padProjectFile(pad)), COPY);
-  }
+  const files = [...new Map(pads.map((pad) => [pad.path, pad])).values()];
+  await copyFiles(files.map((pad) => ({ from: pad.path, to: join(projectFolder, padProjectFile(pad)) })));
 }
 
 // Writes each spoken cue's WAV into the project at its place there (cueProjectFile), last modified at the time its clip
@@ -119,9 +198,22 @@ export async function copyProjectInfo(library: string, songs: Song[], projectFol
   else await mkdir(target);
 }
 
+// Copies what the old set folder holds that the new project does not. An edit of the spoken cues carries every song's audio
+// this way, and any edit the takes Live recorded.
 export async function carryOver(fromFolder: string, projectFolder: string): Promise<void> {
-  for (const name of await readdir(fromFolder)) {
-    if (!existsSync(join(projectFolder, name))) await cp(join(fromFolder, name), join(projectFolder, name), { ...COPY, recursive: true });
+  const entries = await readdir(fromFolder, { withFileTypes: true });
+  await copyEntries(fromFolder, entries.filter(({ name }) => !existsSync(join(projectFolder, name))), projectFolder);
+}
+
+// A folder takes its mode last, since nothing can be copied into a read-only one.
+async function copyEntries(from: string, entries: Dirent[], to: string): Promise<void> {
+  const files = entries.filter((entry) => !entry.isDirectory());
+  await copyFiles(files.map(({ name }) => ({ from: join(from, name), to: join(to, name) })));
+  for (const { name } of entries.filter((entry) => entry.isDirectory())) {
+    const [source, target] = [join(from, name), join(to, name)];
+    await mkdir(target);
+    await copyEntries(source, await readdir(source, { withFileTypes: true }), target);
+    await chmod(target, (await stat(source)).mode);
   }
 }
 
