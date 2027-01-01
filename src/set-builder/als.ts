@@ -45,10 +45,16 @@ export async function readAlsXml(path: string): Promise<string> {
   return gunzipSync(await readFile(path)).toString('utf8');
 }
 
-// The root element's attributes, the Live version among them, read leniently: comments are left out of the
-// tree rather than refused, since an older Live's set holds them and parseAls stops on the first.
+// The start of a set as every Live writes it, up to the end of the root's attributes: the XML declaration, when there is
+// one, and the opening `Ableton` tag.
+const START = /^(\s*(?:<\?xml\s[^>]*\?>\s*)?<Ableton(?:\s+[\w:.-]+\s*=\s*(?:"[^"<]*"|'[^'<]*'))*)\s*\/?>/;
+
+// The root element's attributes, the Live version among them, from the start of the set alone, since parsing a set's
+// whole XML here takes most of the time parseAls takes. Nothing after the tag is checked. Comments there are no fault, as
+// an older Live's set holds them and parseAls stops on the first. A start in any other form is parsed whole.
 export function rootAttributes(xml: string): Record<string, string> {
-  return { ...parseXml(xml).root?.attributes };
+  const start = START.exec(xml)?.[1];
+  return { ...parseXml(start === undefined ? xml : `${start}/>`).root?.attributes };
 }
 
 // `wx` refuses to replace an existing file, so a build never overwrites a set edited by hand.
