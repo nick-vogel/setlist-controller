@@ -542,8 +542,13 @@ describe('pnpm build-set', { timeout: 30_000 }, () => {
     expect(existsSync(projectFolder(workspace))).toBe(false);
   });
 
-  it('subprocess smoke: builds a set and returns usage exit 2 through the real CLI entry point', async () => {
+  it('subprocess smoke: lists the songs, builds a set and returns usage exit 2 through the real CLI entry point', async () => {
     const workspace = await createWorkspace({ sharedLibrary: true });
+
+    const listed = await runScript('build-set', ['--list', '--library', workspace.library, '--output-root', workspace.outputRoot], { env: { HOME: workspace.dir } });
+    expect(listed.code).toBe(0);
+    expect(listed.stderr).toBe('');
+    expect(listed.stdout).toContain(GRACE);
 
     const built = await runScript('build-set', ['grace', '--date', DATE, ...paths(workspace)]);
     expect(built.code).toBe(0);
