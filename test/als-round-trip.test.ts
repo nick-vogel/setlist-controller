@@ -100,7 +100,14 @@ describe("reading the root element's attributes", () => {
     expect(rootAttributes(xml)).toEqual(whole(xml));
   });
 
-  it.each([['', 'an empty file'], ['no XML', 'text'], ['<Ableton Creator="Ableton Live 12.4.6', 'a tag cut short'], ['<Ableton Creator="a" Creator="b" />', 'an attribute twice']])(
+  it.each([
+    ['', 'an empty file'],
+    ['no XML', 'text'],
+    ['<Ableton Creator="Ableton Live 12.4.6', 'a tag cut short'],
+    ['<Ableton Creator="a" Creator="b" />', 'an attribute twice'],
+    ['<?xml broken?>\n<Ableton Creator="Ableton Live 8.4.2"></Ableton>', 'a broken declaration'],
+    ['<Other><broken>', 'a root no Live writes, left open'],
+  ])(
     'refuses %j, %s, as a parse of the whole does',
     (xml) => {
       expect(() => rootAttributes(xml)).toThrow();
