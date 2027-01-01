@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join, relative } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { matchSongs } from '../src/set-builder/library.ts';
@@ -542,8 +542,17 @@ describe('pnpm build-set', { timeout: 30_000 }, () => {
     expect(existsSync(projectFolder(workspace))).toBe(false);
   });
 
-  it('subprocess smoke: builds a set and returns usage exit 2 through the real CLI entry point', async () => {
+  it('subprocess smoke: lists the songs, builds a set and returns usage exit 2 through the real CLI entry point', async () => {
     const workspace = await createWorkspace({ sharedLibrary: true });
+
+    // The skill reads a listing's last line, and its tests run listings in their own process, so the two print the same.
+    await mkdir(projectFolder(workspace), { recursive: true });
+    const listing = ['--list', '--date', DATE, '--library', workspace.library, '--output-root', workspace.outputRoot];
+    const listed = await runScript('build-set', listing, { env: { HOME: workspace.dir } });
+    expect(listed).toEqual(await runBuildSet(listing, { env: { HOME: workspace.dir } }));
+    expect(listed.code).toBe(0);
+    expect(listed.stdout).toContain(GRACE);
+    await rm(projectFolder(workspace), { recursive: true });
 
     const built = await runScript('build-set', ['grace', '--date', DATE, ...paths(workspace)]);
     expect(built.code).toBe(0);
