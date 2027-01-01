@@ -11,19 +11,22 @@ const TERMS = ['# a comment', '', 'Example Fellowship', 'word:EXF', 'retired-hos
 
 // A repository with its first commit, made once: each test takes a copy of it (scratch), since git starts several
 // processes to make one. No commit here starts git's own upkeep after it.
-let first: { repository: string; commit: string };
+let repository: string | undefined;
+let firstCommit: string;
 beforeAll(async () => {
   await mkdir(join(REPO_ROOT, 'dist'), { recursive: true });
-  dir = await mkdtemp(join(REPO_ROOT, 'dist/private-terms-first-'));
+  dir = repository = await mkdtemp(join(REPO_ROOT, 'dist/private-terms-first-'));
   git('init', '-q', '-b', 'main', '--template=');
   git('config', 'user.name', 'Maintainer');
   git('config', 'user.email', 'maintainer@users.noreply.github.com');
   git('config', 'maintenance.auto', 'false');
   await writeFile(join(dir, 'terms.txt'), TERMS);
-  first = { repository: dir, commit: await commit('README.md', 'A setlist controller.\n', 'First commit') };
+  firstCommit = await commit('README.md', 'A setlist controller.\n', 'First commit');
   dir = '';
 });
-afterAll(() => rm(first.repository, { recursive: true, force: true }));
+afterAll(async () => {
+  if (repository) await rm(repository, { recursive: true, force: true });
+});
 
 let dir = '';
 afterEach(async () => {
@@ -39,8 +42,8 @@ function git(...args: string[]) {
 
 async function scratch() {
   dir = await mkdtemp(join(REPO_ROOT, 'dist/private-terms-'));
-  await cp(first.repository, dir, { recursive: true });
-  return first.commit;
+  await cp(repository!, dir, { recursive: true });
+  return firstCommit;
 }
 
 async function commit(file: string, text: string | Uint8Array, message = 'A change') {
