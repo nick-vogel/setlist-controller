@@ -3,8 +3,7 @@ import { join, sep } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import { missingPins, parseExempt, parseTraces, sentenceCoverage, skillSentences, standIn, words, type Listing, type Trace } from './build-set-traces.ts';
 import { readFixtures, requestKey, startPlanningCenter, type Fixture, type PlanningCenter } from './planning-center-fake.ts';
-import { addFallLikeRain, addPad, addPadTrack, copySongAs, createWorkspace, GOODNESS, GRACE, GREAT_ARE, libraryFile, REPO_ROOT, removeWorkspaces, type Workspace } from './set-builder-harness.ts';
-import { runScript, type ScriptResult } from './package-script.ts';
+import { addFallLikeRain, addPad, addPadTrack, copySongAs, createWorkspace, GOODNESS, GRACE, GREAT_ARE, libraryFile, REPO_ROOT, removeWorkspaces, runBuildSet, type Workspace } from './set-builder-harness.ts';
 
 // The build-set skill's hand traces, kept in .claude/skills/build-set/traces.md. Each pins the sentences of SKILL.md it
 // reads, so an edit to a pinned sentence fails here until its traces are traced again by hand. Each trace's listings
@@ -414,11 +413,9 @@ function listingArgs(trace: Trace, listing: Listing, workspace: Workspace): { ar
   return { args, outputRoot: flags.includes('--output-root') ? (flags[flags.indexOf('--output-root') + 1] ?? SETS) : SETS };
 }
 
-// The command as the operator runs it, as pnpm runs the package.json script (test/package-script.ts), against the
-// fake and the workspace's token file, with HOME in the workspace too.
-function run(args: string[], workspace: Workspace, base: string, token: string): Promise<ScriptResult> {
-  return runScript('build-set', args, { env: { PCO_API_BASE: base, PCO_ENV: token, HOME: workspace.dir } });
-}
+// The command in this process, against the fake and the workspace's token file, with HOME in the workspace too. That the
+// package.json script runs the same command is test/set-builder-command.test.ts's to check.
+const run = (args: string[], workspace: Workspace, base: string, token: string) => runBuildSet(args, { env: { PCO_API_BASE: base, PCO_ENV: token, HOME: workspace.dir } });
 
 async function traceWorkspace(trace: Trace): Promise<{ workspace: Workspace; token: string }> {
   const library = LIBRARIES[trace.library];

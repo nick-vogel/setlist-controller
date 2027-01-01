@@ -4,8 +4,7 @@ import { basename, join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { words } from './build-set-traces.ts';
 import { requestKey, startPlanningCenter, type PlanningCenter } from './planning-center-fake.ts';
-import { addFallLikeRain, addPad, addPadTrack, createWorkspace, FIXTURE_TEMPLATE, REPO_ROOT, removeWorkspaces, type Workspace } from './set-builder-harness.ts';
-import { runScript, type ScriptResult } from './package-script.ts';
+import { addFallLikeRain, addPad, addPadTrack, createWorkspace, FIXTURE_TEMPLATE, REPO_ROOT, removeWorkspaces, runBuildSet, type Workspace } from './set-builder-harness.ts';
 
 // The build-set skill's worked examples hold exact `pnpm build-set` commands, a copy of the command's flags and names that
 // a change to the command would leave wrong, so each runs here as the operator runs it (setlist-controller#58). The
@@ -86,11 +85,9 @@ function readExamples(text: string): Examples {
   return { listing, library, commands, unfenced, planListing: { line: plan.line, lines: plan.lines, padLine } };
 }
 
-// The command as the operator runs it, as pnpm runs the package.json script (test/package-script.ts). `env` is added to
-// the environment it runs in.
-function run(args: string[], env: NodeJS.ProcessEnv): Promise<ScriptResult> {
-  return runScript('build-set', args, { env });
-}
+// The command in this process, with `env` added to its environment. That the package.json script runs the same command is
+// test/set-builder-command.test.ts's to check.
+const run = (args: string[], env: NodeJS.ProcessEnv) => runBuildSet(args, { env });
 
 const examples = readExamples(readFileSync(SKILL, 'utf8'));
 
