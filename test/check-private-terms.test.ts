@@ -1,7 +1,7 @@
 import { spawnSync } from 'node:child_process';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { REPO_ROOT } from './set-builder-harness.ts';
 
 // scripts/check-private-terms.mjs against a scratch git repository and a scratch terms file. The terms here are made up:
@@ -9,9 +9,29 @@ import { REPO_ROOT } from './set-builder-harness.ts';
 const SCRIPT = join(REPO_ROOT, 'scripts/check-private-terms.mjs');
 const TERMS = ['# a comment', '', 'Example Fellowship', 'word:EXF', 'retired-host-01'].join('\n');
 
-let dir: string;
+// A repository with its first commit, made once: each test takes a copy of it (scratch), since git starts several
+// processes to make one. No commit here starts git's own upkeep after it.
+let repository: string | undefined;
+let firstCommit: string;
+beforeAll(async () => {
+  await mkdir(join(REPO_ROOT, 'dist'), { recursive: true });
+  dir = repository = await mkdtemp(join(REPO_ROOT, 'dist/private-terms-first-'));
+  git('init', '-q', '-b', 'main', '--template=');
+  git('config', 'user.name', 'Maintainer');
+  git('config', 'user.email', 'maintainer@users.noreply.github.com');
+  git('config', 'maintenance.auto', 'false');
+  await writeFile(join(dir, 'terms.txt'), TERMS);
+  firstCommit = await commit('README.md', 'A setlist controller.\n', 'First commit');
+  dir = '';
+});
+afterAll(async () => {
+  if (repository) await rm(repository, { recursive: true, force: true });
+});
+
+let dir = '';
 afterEach(async () => {
   if (dir) await rm(dir, { recursive: true, force: true });
+  dir = '';
 });
 
 function git(...args: string[]) {
@@ -20,17 +40,10 @@ function git(...args: string[]) {
   return result.stdout.trim();
 }
 
-async function scratch(email = 'maintainer@users.noreply.github.com') {
-  await mkdir(join(REPO_ROOT, 'dist'), { recursive: true });
+async function scratch() {
   dir = await mkdtemp(join(REPO_ROOT, 'dist/private-terms-'));
-  git('init', '-q', '-b', 'main');
-  git('config', 'user.name', 'Maintainer');
-  git('config', 'user.email', email);
-  await writeFile(join(dir, 'terms.txt'), TERMS);
-  await writeFile(join(dir, 'README.md'), 'A setlist controller.\n');
-  git('add', 'README.md');
-  git('commit', '-q', '-m', 'First commit');
-  return git('rev-parse', 'HEAD');
+  await cp(repository!, dir, { recursive: true });
+  return firstCommit;
 }
 
 async function commit(file: string, text: string | Uint8Array, message = 'A change') {
