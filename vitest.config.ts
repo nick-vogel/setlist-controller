@@ -1,5 +1,10 @@
+import { join } from 'node:path';
 import { defineConfig } from 'vitest/config';
 import { ShardSequencer } from './test/shard-sequencer.ts';
+
+// The processes a run starts, its workers among them, keep their compiled code in dist/, so the next run on this checkout
+// does not compile it again. CI starts each job with no dist/, so it would only write the cache.
+if (process.env.CI === undefined) process.env.NODE_COMPILE_CACHE ??= join(import.meta.dirname, 'dist/.node-compile-cache');
 
 export default defineConfig({
   test: {
