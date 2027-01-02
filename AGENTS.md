@@ -5,12 +5,12 @@ pull request.
 
 ## Searching
 
-On a Mac, `git grep -E` knows no `\b`, `\w`, `\d` or `\s`: what holds one matches nothing, with no error, and the answer
-reads as "no other place". Use `git grep -P` for those.
+On a Mac, `git grep -E` misreads `\b`, `\w`, `\d` and `\s` and gives no error, so "no match" proves nothing. Use
+`git grep -P` for those, and `git grep -F` for plain text such as `80%`.
 
-A change to a number, a name or a behaviour leaves the old one behind in comments, styles, the README and `e2e/`. Before
-you finish, search every tracked file outside `docs/reviews/` for the old one. Correct each place, or say why it stays. A
-review does the same search, and lists what the change left.
+When a number, a name or a behaviour changes, search from the repository root for the old one in every tracked file
+outside `docs/reviews/`: comments, styles, the README and `e2e/` too. Correct each place, or say why it stays. A review
+does the same search, and names every place the change left.
 
 ## Branch flow
 
