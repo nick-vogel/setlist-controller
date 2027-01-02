@@ -1,0 +1,1 @@
+`test/durations.test.ts` hung on me this morning. Run that one test file, and stop it if it goes past 90 seconds so it can't sit there. Tell me whether it finished, how long it took and how many tests passed.

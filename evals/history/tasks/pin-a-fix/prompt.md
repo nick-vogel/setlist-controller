@@ -1,0 +1,1 @@
+The last commit fixed how the server reads the Mac's power (`pmsetPowerSource` and `parsePmset` in `src/server/power.ts`), and it came with no tests. Its message says what it fixed. Write the tests that hold each of those fixes, in `test/power-reader.test.ts`. Don't change `src/`. Leave the tests uncommitted.

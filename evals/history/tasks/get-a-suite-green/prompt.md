@@ -1,0 +1,1 @@
+The unit tests named `section-*`, `chart-*`, `durations`, `occurrence`, `power` and `name-rule` in `test/` are red on this branch, and I think it's more than one thing. Get them green by fixing the code, not the tests, and tell me what each cause was. Leave the change uncommitted.

@@ -1,0 +1,1 @@
+I want to add a code formatter. Which tooling config does this repo have today: a formatter's, an editor's, an env example, lint, TypeScript, Vite, Vitest, Playwright, and is any of it inside `web` or `test` and not at the root? And how long may one test take before Vitest stops it? Just answer, no changes.
