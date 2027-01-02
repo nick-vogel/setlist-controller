@@ -81,6 +81,7 @@ describe('the checks', () => {
 
     expect(repeatedTestRuns?.([first, again])).toEqual(['pnpm vitest run test/a.test.ts']);
     expect(repeatedTestRuns?.([first, { tool: 'Edit', input: {}, output: '' }, again])).toEqual([]);
+    expect(repeatedTestRuns?.([shell('pnpm vitest run a.test.ts; cd ../base; pnpm vitest run a.test.ts')]), 'two trees compared').toEqual([]);
     expect(repeatedTestRuns?.([first, shell("sed -i '' s/a/b/ src/a.ts"), again])).toEqual([]);
   });
 });

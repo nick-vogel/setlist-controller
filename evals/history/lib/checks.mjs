@@ -203,10 +203,10 @@ export function repeatedTestRuns(calls) {
     const command = input.command ?? '';
     if (shellEdit.test(command)) since = new Set();
     if (/operation not permitted: \S/i.test(output)) continue;
-    for (const run of testRuns(command)) {
-      if (since.has(run)) repeats.push(run);
-      since.add(run);
-    }
+    // One command that runs the same tests twice compares two trees, or looks for a flake.
+    const runs = new Set(testRuns(command));
+    repeats.push(...[...runs].filter((run) => since.has(run)));
+    for (const run of runs) since.add(run);
   }
   return repeats;
 }
