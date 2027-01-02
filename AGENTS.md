@@ -3,6 +3,15 @@
 The repo's other rules live in `.claude/rules/`. Read `.claude/rules/public-repository.md` before any commit, push or
 pull request.
 
+## Searching
+
+On a Mac, `git grep -E` knows no `\b`, `\w`, `\d` or `\s`: what holds one matches nothing, with no error, and the answer
+reads as "no other place". Use `git grep -P` for those.
+
+A change to a number, a name or a behaviour leaves the old one behind in comments, styles, the README and `e2e/`. Before
+you finish, search every tracked file outside `docs/reviews/` for the old one. Correct each place, or say why it stays. A
+review does the same search, and lists what the change left.
+
 ## Branch flow
 
 **setlist-controller runs the per-ticket flow, from the next epic that starts.** Each ticket branches from `main` and
