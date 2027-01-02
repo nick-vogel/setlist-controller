@@ -3,7 +3,7 @@
 - Branch: `history-evals`
 - Reviewed HEAD: `1a4b629b2efc666a8839b9bd5328bc886ba3e4cd`
 - Reviewer: GPT-6.3 Astra (high), one run with a review part and an adversarial part
-- Verdict: hold. Every finding is fixed in `51babd7e`.
+- Verdict: hold. Every finding is fixed in `51babd7e`, and review 2 reopened some.
 
 | Finding | Proof by the reviewer | Fix |
 | --- | --- | --- |
