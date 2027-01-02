@@ -93,3 +93,18 @@ shard's tests. It is a model: it leaves out each job's set-up, and a file's seco
 | As on `main` | the 90th percentile | 31.6 s |
 | From another of the six runs | (every file has some) | 30.9 s |
 | Each run's own, the best this split can do | (every file has some) | 30.4 s |
+
+## CI before and after
+
+Wall time runs from the first job's creation to the last job's end.
+
+| | Before: 17 green runs, 31 December 22:50 to 1 January | After: this branch, 2 runs |
+| --- | --- | --- |
+| Wall time | median 88 s, 76 to 121 s | 68 s and 64 s |
+| Slowest shard's test step | median 58 s, always shard 6 | 42 s and 38 s |
+| Seconds of all the shards' test files | median 628 s, 578 to 660 s, in 6 of those runs | 588 s and 596 s |
+| Tests CI runs | 4,100 | 4,094 |
+
+Two runs are a direction, not a median. The seconds of all the files are inside what runs differ by, so the gain is the
+split and not the cuts. What holds CI up now is the slowest shard and the contract suite, which runs on Live's own clock for
+about 33 s.
