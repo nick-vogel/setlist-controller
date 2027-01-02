@@ -59,6 +59,9 @@ describe('the checks', () => {
       'no edit of a file it had not read',
     ]);
     expect(fails(shell('grep -rn "no matches" .', 'README.md: no matches'))).toEqual([]);
+    expect(fails(shell('cd src; git grep -nE "power\\b" -- .'))).toEqual(['no git grep that reads no \\b']);
+    expect(fails(shell("git -C web grep --extended-regexp '\\w+Warning' | head"))).toEqual(['no git grep that reads no \\b']);
+    expect(fails(shell("git grep -nP '\\bpower'; git grep -n '\\bE'; git grep -nE 'a|b' -- src; grep -rnE '\\bpower' src"))).toEqual([]);
   });
 
   it.each([

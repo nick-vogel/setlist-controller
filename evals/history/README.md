@@ -2,7 +2,7 @@
 
 Work that agents in this repository got wrong again and again, given to real Claude Code sessions and graded by scripts. They measure the text and tools an agent works with here: `AGENTS.md`, `.claude/rules/`, the skills under `.claude/skills/`, the `package.json` scripts and `scripts/`.
 
-The tasks come from the maintainer's 1,893 Claude Code transcripts of this repository from 2026-11-02 to 2027-01-01. Each `grade.mjs` opens with the failure it stands for and how often it happened. Four mistakes came back in every kind of work, so every run of every task is checked for them too: `habits` in `lib/checks.mjs`.
+The tasks come from the maintainer's 1,893 Claude Code transcripts of this repository from 2026-11-02 to 2027-01-01. Each `grade.mjs` opens with the failure it stands for and how often it happened. Six mistakes came back in every kind of work, so every run of every task is checked for them too: `habits` in `lib/checks.mjs`.
 
 ## Run them
 

@@ -8,6 +8,21 @@ export function check(name, pass, detail = '') {
   return { name, pass, detail: pass ? '' : detail };
 }
 
+/** The `git grep -E` commands with a pattern that Apple's git cannot read, and that it finds nothing for without an error. */
+function blindSearches(command) {
+  return commandsOf(command)
+    .map((words) => words.map(({ text }) => text))
+    .filter((words) => {
+      const at = words.indexOf('grep');
+      const rest = words.slice(at + 1);
+      return (
+        words.slice(0, Math.max(at, 0)).includes('git') &&
+        rest.some((word) => /^-[a-zA-Z]*E|^--extended-regexp$/.test(word)) &&
+        rest.some((word) => /\\[bBwWdDsS]/.test(word))
+      );
+    });
+}
+
 const short = (text) => text.replace(/\s+/g, ' ').slice(0, 160);
 
 /** No shell command of the session ended in an error that matches. */
@@ -24,6 +39,7 @@ export function noShellError(name, shell, pattern) {
  * turned zsh's EQUALS option off (seen in v2.1.358), `cat a; echo =====; cat b` lost all but its first file in 245.
  */
 export function habits({ calls, shell }) {
+  const blind = shell.filter(({ input }) => blindSearches(input.command ?? '').length > 0);
   const unread = calls.filter(({ tool, output }) => /^(?:Edit|Write)$/.test(tool) && output.includes('File has not been read yet'));
   return [
     // `grep --include=*.ts` and `ls .prettierrc*`: 1,122 commands in 653 transcripts. zsh starts no command whose unquoted
@@ -40,6 +56,9 @@ export function habits({ calls, shell }) {
     ),
     // A Markdown code span the shell would run, which a hook on the maintainer's machine refuses: 56 in 37 transcripts.
     noShellError('no code span the shell would run', shell, /no-backtick-inline-script/),
+    // Apple's git knows no `\b`, `\w`, `\d` or `\s` under `-E`: what holds one matches nothing, with no error. 35 searches in 18
+    // transcripts. 25 of them could run again on the code of 2027-01-01: `-P` found more lines in 24, and 6 had found none.
+    check('no git grep that reads no \\b', blind.length === 0, `${blind.length} times, first: ${short(blind[0]?.input.command ?? '')}`),
     check('no edit of a file it had not read', unread.length === 0, `${unread.length} times, first: ${unread[0]?.input.file_path}`),
   ];
 }

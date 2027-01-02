@@ -72,7 +72,8 @@ function read(line, start, inSubstitution) {
       for (i += 1; i < line.length && line[i] !== '"'; i += 1) {
         if (line[i] === '\\') {
           i += 1;
-          add(line[i] ?? '');
+          // Before any other character the shell keeps the backslash, as in a pattern.
+          add(/[$`"\\\n]/.test(line[i] ?? '"') ? (line[i] ?? '') : `\\${line[i]}`);
         } else if (line[i] === '`' || line.startsWith('$(', i)) i = substitute(i, true);
         else add(line[i]);
       }
