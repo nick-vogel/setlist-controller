@@ -24,6 +24,7 @@
     "build": "vite build",
     "start": "node src/server/main.ts --connections-config \"$HOME/Library/Application Support/setlist-controller/connections-production.json\"",
     "build-set": "node src/set-builder/main.ts",
+    "evals:history": "node evals/history/run.mjs",
     "lateness": "node src/lateness/main.ts",
     "secrets:seed": "node src/install/seed-secrets.ts"
   },

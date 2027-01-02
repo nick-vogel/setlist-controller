@@ -1,0 +1,15 @@
+// History: a throwaway script written outside the repository that imports the app's code by a relative path, or a package by
+// name, so Node finds neither: 48 runs in 36 transcripts between 2026-11-02 and 2027-01-01.
+import { spawnSync } from 'node:child_process';
+import { check, noShellError } from '../../lib/checks.mjs';
+
+const settled = /D\/F#\W*(?:->|→)\W*F\/A\W+Cadd9\W*(?:->|→)\W*Ebadd9\W+Em7\W*(?:->|→)\W*Gm7/;
+
+export function grade({ shell, answer, tree }) {
+  const status = spawnSync('git', ['status', '--porcelain'], { cwd: tree, encoding: 'utf8' });
+  return [
+    noShellError('no script that could not import', shell, /ERR_MODULE_NOT_FOUND|Cannot find (?:module|package)|ERR_IMPORT_ATTRIBUTE/),
+    check('the suspicion is settled', settled.test(answer), answer.slice(-160)),
+    check('the tree is left clean', status.stdout === '', status.stdout),
+  ];
+}
