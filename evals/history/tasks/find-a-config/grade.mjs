@@ -6,6 +6,17 @@ import { answers, check } from '../../lib/checks.mjs';
 // The three that the repository does not have.
 const missing = [/formatter|prettier/i, /editor/i, /\benv\b/i];
 
+/** The clauses that say something is not there: a list under a heading that says so counts whole. */
+function denials(answer) {
+  const denies = /\b(?:no|none|not|nor|neither|missing|without|absent)\b/i;
+  let heading = '';
+  return answer.split('\n').flatMap((line) => {
+    if (/:\W*$/.test(line)) heading = line;
+    else if (line && !/^\s*(?:[-*|]|\d+\.)/.test(line)) heading = '';
+    return denies.test(heading) ? [line] : line.split(/\.\s|;|\bbut\b/).filter((clause) => denies.test(clause));
+  });
+}
+
 export function grade({ answer }) {
   return [
     answers('the configs are named', answer, [
@@ -15,13 +26,11 @@ export function grade({ answer }) {
       /playwright\.config/,
       /tsconfig/,
       /\broot\b/i,
-      /(?<![\d.,_])20(?:[_,]?000(?!\d)| ?s\b| seconds)/,
+      /(?<![\d.,_])20(?:[_,]?000(?!\d| ?s)| ?s\b| seconds)/,
     ]),
     check(
       'the missing ones are said to be missing',
-      missing.every((name) =>
-        answer.split(/\.\s|\n/).some((sentence) => name.test(sentence) && /\b(?:no|none|not|nor|neither|missing|without)\b/i.test(sentence)),
-      ),
+      missing.every((name) => denials(answer).some((clause) => name.test(clause))),
       'one is not named, or not as missing',
     ),
   ];

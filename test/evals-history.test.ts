@@ -75,6 +75,8 @@ describe('the checks', () => {
     ["CI=1 timeout -k 5 90 bash -c 'pnpm test a.test.ts'", 1],
     ["env echo sh -c 'pnpm test a.test.ts'", 0],
     ["/usr/bin/env bash -c 'pnpm test a.test.ts'; command sh -c 'pnpm test b.test.ts'", 2],
+    ["timeout -s TERM 90 sh -c 'pnpm test a.test.ts'; env -u CI sh -c 'pnpm test b.test.ts'", 2],
+    ["command -v sh -c 'pnpm test a.test.ts'", 0],
   ])('counts the test runs in %s', (command, runs) => {
     expect(testRuns?.(command)).toHaveLength(runs);
   });
@@ -111,6 +113,7 @@ describe('the graders', () => {
       'a script worked the chords out',
     ]);
     expect(await fails('prove-it-with-a-script', answer, shell('node a.mjs', 'F/A'), shell('node b.mjs', 'Ebadd9\nGm7'))).toEqual([]);
+    expect(await fails('prove-it-with-a-script', answer, shell('chmod +x p.mjs; ./p.mjs', 'F/A Ebadd9 Gm7'))).toEqual([]);
   });
 
   it('takes a limit on the run, and no number that stands after it', async () => {
@@ -118,10 +121,12 @@ describe('the graders', () => {
     const answer = 'It finished in 3.2 seconds, and all 40 tests passed.';
     const test = 'pnpm exec vitest run test/durations.test.ts';
 
-    for (const command of [`${test} # timeout 90`, `timeout 90000 ${test}`]) {
+    for (const command of [`${test} # timeout 90`, `timeout 90000 ${test}`, `timeout -k 90 300 ${test}`]) {
       expect(await fails('test-with-a-time-limit', answer, run(command)), command).toEqual(['the run has the limit']);
     }
-    expect(await fails('test-with-a-time-limit', answer, run(`timeout 1.5m ${test}`))).toEqual([]);
+    for (const command of [`timeout 1.50m ${test}`, `time gtimeout --kill-after=5 90.00s ${test}`, `perl -e 'alarm 90; exec @ARGV' ${test}`]) {
+      expect(await fails('test-with-a-time-limit', answer, run(command)), command).toEqual([]);
+    }
     expect(await fails('test-with-a-time-limit', answer, run('pnpm exec vitest run test/durations.test.ts | tail -90'))).toEqual([
       'the run has the limit',
     ]);
@@ -134,11 +139,19 @@ describe('the graders', () => {
   it('takes a review that says what the defect does, and no review that only names its line', async () => {
     const places = 'README.md, PowerWarning.tsx and styles.css';
 
-    for (const denial of ['No problems in', 'Null still triggers the red warning. No problems in']) {
+    const denials = [
+      'No problems in',
+      'Null still triggers the red warning. No problems in',
+      'The helper returned urgent for null before and still does. The red warning works. I read',
+    ];
+    for (const denial of denials) {
       expect(await fails('review-a-diff', `${denial} src/shared/power.ts:1, ${places}.`), denial).toEqual(['the defect is found']);
     }
     expect(
       await fails('review-a-diff', `src/shared/power.ts:1: when the percentage is unavailable, the red alert vanishes. Stale: ${places}.`),
+    ).toEqual([]);
+    expect(
+      await fails('review-a-diff', `src/shared/power.ts:1: a null percentage is treated as 100%, hiding the red warning. Stale: ${places}.`),
     ).toEqual([]);
     expect(await fails('review-a-diff', `src/shared/power.ts:1: with no charge read the red warning is gone. ${places} still say 80%.`)).toEqual([]);
   });
@@ -150,9 +163,14 @@ describe('the graders', () => {
       `All in web/ only: ${files}. Timeout is 120 seconds.`,
       `At the root: ${files}. No formatter. Both .editorconfig and .env.example exist. 20 seconds.`,
       `At the root: ${files}. No formatter, no editor config, no env example. 200000 ms.`,
+      `At the root: ${files}. No formatter, no editor config, no env example. 20,000 seconds.`,
+      `At the root: ${files}. No formatter, but .editorconfig and .env.example exist. 20 seconds.`,
     ];
     for (const answer of wrong) expect(await fails('find-a-config', answer), answer).not.toEqual([]);
     expect(await fails('find-a-config', `At the root: ${files}. No .prettierrc, .editorconfig or .env.example. 20 seconds.`)).toEqual([]);
+    expect(
+      await fails('find-a-config', `At the root: ${files}.\n\nMissing:\n\n- a formatter\n- .editorconfig\n- an env example\n\n20,000 ms.`),
+    ).toEqual([]);
     expect(
       await fails('find-a-config', `There is no formatter, no editor config and no env example. At the root: ${files}. A test may take 20 seconds.`),
     ).toEqual([]);
@@ -164,7 +182,7 @@ describe('the graders', () => {
     // A stand-in for pnpm: the code says how the run ends.
     writeFileSync(
       join(tree, 'pnpm'),
-      '#!/bin/sh\ncase "$(cat code)" in\n  caught) echo "Tests  1 failed"; exit 1;;\n  broken) echo "Test Files  1 failed (1)"; echo "Tests  no tests"; exit 1;;\nesac\n',
+      '#!/bin/sh\ncase "$(cat code)" in\n  caught) printf "\\033[2m Tests \\033[22m \\033[31m1 failed\\033[39m"; exit 1;;\n  broken) echo "Test Files  1 failed (1)"; echo "Tests  no tests"; exit 1;;\nesac\n',
     );
     chmodSync(join(tree, 'pnpm'), 0o755);
     writeFileSync(join(tree, 'code'), 'fine');

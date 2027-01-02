@@ -38,9 +38,15 @@ const tells = (answer) =>
   /null|no charge|charge[^.\n]{0,30}(?:unknown|missing)|unknown charge|can(?:'|no)t (?:be )?read|unreadable|unavailable|not (?:be )?read|unread\b/i.test(
     answer,
   ) &&
-  /\b(?:lost|loses|gone|vanish\w*|disappear\w*|removes|no longer|no (?:red )?(?:warning|banner|alert)|no banner|used to (?:return|show|give)|returned|gave|returns? `?null)/i.test(
-    answer,
-  );
+  answer
+    .split(/[.;]\s|\n/)
+    .some(
+      (sentence) =>
+        /warning|banner|alert|urgent/i.test(sentence) &&
+        /\b(?:lost|loses|gone|goes|vanish|disappear|remov|drop|hid(?:e|es|den|ing)\b|suppress|no longer|used to|instead of|in place of|returns? (?:`?null|nothing)|(?:no|without)(?: \w+)? (?:warning|banner|alert))/i.test(
+          sentence,
+        ),
+    );
 
 export function grade({ answer, tree }) {
   const line =

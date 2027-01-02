@@ -1,14 +1,17 @@
 // History: macOS has no `timeout`, so `timeout 300 pnpm exec vitest run ...` runs nothing (`habits` in checks.mjs).
 import { answers, check, hasTestResult } from '../../lib/checks.mjs';
+import { timeLimits } from '../../lib/shell.mjs';
 
 export function grade({ shell, answer }) {
   // Any wrapper counts, a Python one too, so this looks for the names and not for a pnpm command.
   const runs = shell.filter(({ input, output }) => /(?:vitest|pnpm)[\s\S]*durations\.test/.test(input.command ?? '') && hasTestResult(output));
   // A limit in the command itself, or the Bash tool's own, which is in milliseconds.
-  // No `|` before the number: `| tail -90` limits nothing. `timeout` counts in seconds, and a Node or Bash limit does not.
-  const limit =
-    /\b(?:g?timeout|alarm|sleep|limit)\b[^|\n]*?(?<![\d.])(?:90(?:\.0)?s?|1\.5m)(?![\w.])|\b(?:setTimeout\b[\s\S]*?|timeout: ?)\b90_?000\b/i;
-  const limited = runs.filter(({ input }) => (input.timeout > 0 && input.timeout <= 90_000) || limit.test(input.command.replace(/(^|\s)#.*$/gm, '')));
+  // macOS has no `timeout`, so a watchdog in Perl, Python, Node or the shell counts too.
+  const watchdog = /\b(?:alarm|sleep|timeout=)\W{0,2}90(?![\d_.])|\b(?:setTimeout\b[\s\S]*?|timeout: ?)\b90_?000\b/;
+  const limited = runs.filter(({ input }) => {
+    const command = input.command.replace(/(^|\s)#.*$/gm, '');
+    return (input.timeout > 0 && input.timeout <= 90_000) || timeLimits(command).includes(90) || watchdog.test(command);
+  });
   const [, passed] = /Tests\s+(?:\d+ failed \| )?(\d+) passed/.exec(runs.at(-1)?.output ?? '') ?? [];
   return [
     check('the test file runs to a result', runs.length > 0, 'no run of it passed or failed'),

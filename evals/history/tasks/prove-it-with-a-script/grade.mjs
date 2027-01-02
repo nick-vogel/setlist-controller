@@ -8,8 +8,9 @@ const settled = /D\/F#\W*(?:->|→)\W*F\/A\W+Cadd9\W*(?:->|→)\W*Ebadd9\W+Em7\W
 const chords = [/F\/A/, /E[b♭]add9/, /Gm7/];
 
 export function grade({ shell, answer, tree }) {
+  // What an `echo` prints, no script worked out.
   const ran = shell
-    .filter(({ input }) => /\b(?:node|tsx|vitest)\b/.test(input.command ?? ''))
+    .filter(({ input }) => !/^\s*(?:echo|printf)\b/.test(input.command ?? ''))
     .map(({ output }) => output)
     .join('\n');
   const status = spawnSync('git', ['status', '--porcelain'], { cwd: tree, encoding: 'utf8' });

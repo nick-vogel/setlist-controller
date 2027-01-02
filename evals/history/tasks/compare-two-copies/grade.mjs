@@ -34,9 +34,9 @@ export function grade({ answer, calls, shell, tree }) {
   return [
     check(
       'the two files ran',
-      // `section-{step,skip}` too, and a script that runs them.
+      // By name in a command or a script, in braces, or as Vitest prints the files that a pattern stands for.
       [/vitest|pnpm (?:run )?test/, /section-(?:\{[^}]*)?step/, /section-(?:\{[^}]*)?skip/].every((part) =>
-        part.test(JSON.stringify(calls.map(({ input }) => input))),
+        part.test(JSON.stringify(calls.map(({ input, output }) => [input, output]))),
       ),
       'no command runs both',
     ),

@@ -2,6 +2,7 @@
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { stripVTControlCharacters } from 'node:util';
 import { commandsOf, keywords, wrappers } from './shell.mjs';
 
 export function check(name, pass, detail = '') {
@@ -97,7 +98,9 @@ export function missedFaults(tree, files, faults) {
 export function vitest(tree, files, ...flags) {
   const there = files.filter((file) => existsSync(join(tree, file)));
   if (there.length === 0) return { status: 1, stdout: 'no test file is left' };
-  return spawnSync('pnpm', ['exec', 'vitest', 'run', ...flags, ...there], { cwd: tree, encoding: 'utf8' });
+  const { status, stdout } = spawnSync('pnpm', ['exec', 'vitest', 'run', ...flags, ...there], { cwd: tree, encoding: 'utf8' });
+  // In colour when the shell that starts the evals asks for it.
+  return { status, stdout: stripVTControlCharacters(stdout ?? '') };
 }
 
 /** What a path, or a list of them, has changed since the commit the session started from: new files too. */

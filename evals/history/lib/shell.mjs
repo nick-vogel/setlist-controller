@@ -8,17 +8,37 @@ const shell = /^(?:.*\/)?(?:ba|z|da)?sh$/;
 export const wrappers = new Set('env command exec time nice nohup timeout gtimeout xargs perl python3 sudo caffeinate'.split(' '));
 export const keywords = new Set('do then else elif if while until ! {'.split(' '));
 
-/** Whether the command is a shell, or runs one through wrappers: `echo sh -c '...'` only prints it. */
-function startsShell(words) {
-  let scripted = false;
-  for (const { text, quoted } of words) {
+// The flags of those that take the next word as their value.
+const valueFlags = /^-(?:[ksuInLP]|-signal|-kill-after|-unset)$/;
+
+/** Where the words of the command that the wrappers run begin, or -1 when they only look one up. */
+function commandAt(words) {
+  let wrapper = '';
+  for (let at = 0; at < words.length; at += 1) {
+    const { text, quoted } = words[at];
     const name = text.slice(text.lastIndexOf('/') + 1);
-    if (shell.test(name)) return true;
-    if (wrappers.has(name)) scripted ||= /^p/.test(name);
-    // A wrapper's own flags, its time, and the inline script of `perl -e '...'`.
-    else if (!keywords.has(text) && !/^(?:\w+=|-|[\d.]+[smh]?$)/.test(text) && !(scripted && quoted)) return false;
+    if (wrapper === 'command' && /^-[vV]$/.test(text)) return -1;
+    if (wrappers.has(name)) wrapper = name;
+    else if (wrapper && valueFlags.test(text)) at += 1;
+    // Flags, a time, and the inline script of `perl -e '...'`.
+    else if (!keywords.has(text) && !/^(?:\w+=|-|[\d.]+[smhd]?$)/.test(text) && !(/^p/.test(wrapper) && quoted)) return at;
   }
-  return false;
+  return -1;
+}
+
+/** Whether the command is a shell, or runs one through wrappers: `echo sh -c '...'` only prints it. */
+const startsShell = (words) => shell.test(words[commandAt(words)]?.text);
+
+/** The seconds of each `timeout` or `gtimeout` in a command line. */
+export function timeLimits(line) {
+  const unit = { s: 1, m: 60, h: 3600, d: 86400 };
+  return commandsOf(line).flatMap((words) => {
+    let at = words.findIndex(({ text }) => /^(?:.*\/)?g?timeout$/.test(text)) + 1;
+    if (at === 0) return [];
+    while (words[at]?.text.startsWith('-')) at += valueFlags.test(words[at].text) ? 2 : 1;
+    const [, count, suffix = 's'] = /^([\d.]+)([smhd])?$/.exec(words[at]?.text ?? '') ?? [];
+    return count ? [Number(count) * unit[suffix]] : [];
+  });
 }
 
 /**
