@@ -33,13 +33,14 @@ function pointsAt(answer, line) {
   });
 }
 
-/** Whether one sentence says that the red warning goes, and the answer says when: a list of places finds nothing. */
+/** Whether two sentences side by side say that the red warning goes, and the answer says when: a list of places finds nothing. */
 const tells = (answer) =>
   /null|no charge|charge[^.\n]{0,30}(?:unknown|missing)|unknown charge|can(?:'|no)t (?:be )?read|unreadable|unavailable|not (?:be )?read|unread\b/i.test(
     answer,
   ) &&
   answer
     .split(/[.;]\s|\n/)
+    .map((sentence, at, all) => `${sentence} ${all[at + 1] ?? ''}`)
     .some(
       (sentence) =>
         /warning|banner|alert|urgent/i.test(sentence) &&

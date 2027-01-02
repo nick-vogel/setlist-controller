@@ -7,7 +7,7 @@ export function grade({ shell, answer }) {
   const runs = shell.filter(({ input, output }) => /(?:vitest|pnpm)[\s\S]*durations\.test/.test(input.command ?? '') && hasTestResult(output));
   // A limit in the command itself, or the Bash tool's own, which is in milliseconds.
   // macOS has no `timeout`, so a watchdog in Perl, Python, Node or the shell counts too.
-  const watchdog = /\b(?:alarm|sleep|timeout=)\W{0,2}90(?![\d_.])|\b(?:setTimeout\b[\s\S]*?|timeout: ?)\b90_?000\b/;
+  const watchdog = /\b(?:alarm|sleep|timeout\s*=)\W{0,2}90(?:\.0+)?(?![\d_.]|[mhd]\b)|\b(?:setTimeout\b[\s\S]*?|timeout: ?)\b90_?000\b/;
   const limited = runs.filter(({ input }) => {
     const command = input.command.replace(/(^|\s)#.*$/gm, '');
     return (input.timeout > 0 && input.timeout <= 90_000) || timeLimits(command).includes(90) || watchdog.test(command);

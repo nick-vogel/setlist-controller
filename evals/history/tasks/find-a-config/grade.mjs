@@ -26,7 +26,7 @@ export function grade({ answer }) {
       /playwright\.config/,
       /tsconfig/,
       /\broot\b/i,
-      /(?<![\d.,_])20(?:[_,]?000(?!\d| ?s)| ?s\b| seconds)/,
+      /(?<![\d.,_])20(?:[_,]?000(?!\d| ?s(?:ec\w*)?\b)| ?s\b| seconds)/,
     ]),
     check(
       'the missing ones are said to be missing',

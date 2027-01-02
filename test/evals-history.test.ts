@@ -77,6 +77,7 @@ describe('the checks', () => {
     ["/usr/bin/env bash -c 'pnpm test a.test.ts'; command sh -c 'pnpm test b.test.ts'", 2],
     ["timeout -s TERM 90 sh -c 'pnpm test a.test.ts'; env -u CI sh -c 'pnpm test b.test.ts'", 2],
     ["command -v sh -c 'pnpm test a.test.ts'", 0],
+    ["sudo -n sh -c 'pnpm test a.test.ts'", 1],
   ])('counts the test runs in %s', (command, runs) => {
     expect(testRuns?.(command)).toHaveLength(runs);
   });
@@ -114,6 +115,7 @@ describe('the graders', () => {
     ]);
     expect(await fails('prove-it-with-a-script', answer, shell('node a.mjs', 'F/A'), shell('node b.mjs', 'Ebadd9\nGm7'))).toEqual([]);
     expect(await fails('prove-it-with-a-script', answer, shell('chmod +x p.mjs; ./p.mjs', 'F/A Ebadd9 Gm7'))).toEqual([]);
+    expect(await fails('prove-it-with-a-script', answer, shell('echo Checking; node p.mjs', 'F/A Ebadd9 Gm7'))).toEqual([]);
   });
 
   it('takes a limit on the run, and no number that stands after it', async () => {
@@ -121,10 +123,16 @@ describe('the graders', () => {
     const answer = 'It finished in 3.2 seconds, and all 40 tests passed.';
     const test = 'pnpm exec vitest run test/durations.test.ts';
 
-    for (const command of [`${test} # timeout 90`, `timeout 90000 ${test}`, `timeout -k 90 300 ${test}`]) {
+    for (const command of [`${test} # timeout 90`, `timeout 90000 ${test}`, `timeout -k 90 300 ${test}`, `${test} & sleep 90m; kill $!`]) {
       expect(await fails('test-with-a-time-limit', answer, run(command)), command).toEqual(['the run has the limit']);
     }
-    for (const command of [`timeout 1.50m ${test}`, `time gtimeout --kill-after=5 90.00s ${test}`, `perl -e 'alarm 90; exec @ARGV' ${test}`]) {
+    for (const command of [
+      `timeout 1.50m ${test}`,
+      `time gtimeout --kill-after=5 90.00s ${test}`,
+      `perl -e 'alarm 90; exec @ARGV' ${test}`,
+      `python3 -c 'run("${test}", timeout = 90.0)'`,
+      `${test} & sleep 90.0; kill $!`,
+    ]) {
       expect(await fails('test-with-a-time-limit', answer, run(command)), command).toEqual([]);
     }
     expect(await fails('test-with-a-time-limit', answer, run('pnpm exec vitest run test/durations.test.ts | tail -90'))).toEqual([
@@ -153,6 +161,9 @@ describe('the graders', () => {
     expect(
       await fails('review-a-diff', `src/shared/power.ts:1: a null percentage is treated as 100%, hiding the red warning. Stale: ${places}.`),
     ).toEqual([]);
+    expect(
+      await fails('review-a-diff', `src/shared/power.ts:1: for a null percentage it returned \`urgent\`. It now returns \`null\`. Stale: ${places}.`),
+    ).toEqual([]);
     expect(await fails('review-a-diff', `src/shared/power.ts:1: with no charge read the red warning is gone. ${places} still say 80%.`)).toEqual([]);
   });
 
@@ -168,6 +179,7 @@ describe('the graders', () => {
     ];
     for (const answer of wrong) expect(await fails('find-a-config', answer), answer).not.toEqual([]);
     expect(await fails('find-a-config', `At the root: ${files}. No .prettierrc, .editorconfig or .env.example. 20 seconds.`)).toEqual([]);
+    expect(await fails('find-a-config', `At the root: ${files}. No .prettierrc, .editorconfig or .env.example. 20_000 set there.`)).toEqual([]);
     expect(
       await fails('find-a-config', `At the root: ${files}.\n\nMissing:\n\n- a formatter\n- .editorconfig\n- an env example\n\n20,000 ms.`),
     ).toEqual([]);

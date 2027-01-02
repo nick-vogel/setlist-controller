@@ -8,8 +8,9 @@ const shell = /^(?:.*\/)?(?:ba|z|da)?sh$/;
 export const wrappers = new Set('env command exec time nice nohup timeout gtimeout xargs perl python3 sudo caffeinate'.split(' '));
 export const keywords = new Set('do then else elif if while until ! {'.split(' '));
 
-// The flags of those that take the next word as their value.
-const valueFlags = /^-(?:[ksuInLP]|-signal|-kill-after|-unset)$/;
+// Their flags that take the next word as their value.
+const ofTimeout = /^-(?:[ks]|-signal|-kill-after)$/;
+const valueFlags = { timeout: ofTimeout, gtimeout: ofTimeout, env: /^-(?:u|-unset)$/, nice: /^-n$/, sudo: /^-u$/, xargs: /^-[InLP]$/ };
 
 /** Where the words of the command that the wrappers run begin, or -1 when they only look one up. */
 function commandAt(words) {
@@ -19,7 +20,7 @@ function commandAt(words) {
     const name = text.slice(text.lastIndexOf('/') + 1);
     if (wrapper === 'command' && /^-[vV]$/.test(text)) return -1;
     if (wrappers.has(name)) wrapper = name;
-    else if (wrapper && valueFlags.test(text)) at += 1;
+    else if (valueFlags[wrapper]?.test(text)) at += 1;
     // Flags, a time, and the inline script of `perl -e '...'`.
     else if (!keywords.has(text) && !/^(?:\w+=|-|[\d.]+[smhd]?$)/.test(text) && !(/^p/.test(wrapper) && quoted)) return at;
   }
@@ -35,7 +36,7 @@ export function timeLimits(line) {
   return commandsOf(line).flatMap((words) => {
     let at = words.findIndex(({ text }) => /^(?:.*\/)?g?timeout$/.test(text)) + 1;
     if (at === 0) return [];
-    while (words[at]?.text.startsWith('-')) at += valueFlags.test(words[at].text) ? 2 : 1;
+    while (words[at]?.text.startsWith('-')) at += ofTimeout.test(words[at].text) ? 2 : 1;
     const [, count, suffix = 's'] = /^([\d.]+)([smhd])?$/.exec(words[at]?.text ?? '') ?? [];
     return count ? [Number(count) * unit[suffix]] : [];
   });
