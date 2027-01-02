@@ -2,7 +2,7 @@
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { commandsOf } from './shell.mjs';
+import { commandsOf, keywords, wrappers } from './shell.mjs';
 
 export function check(name, pass, detail = '') {
   return { name, pass, detail: pass ? '' : detail };
@@ -77,22 +77,26 @@ export function plant(tree, path, from, to) {
 /**
  * The faults no test of `files` goes red for. A fault is `[name, path, from, to]`: each is planted in the code in turn, the
  * tests run, and the code goes back as it was. The tests have to be green on the code as it stands, or a red says nothing.
+ * A run that ends badly with no failed test, as when Vitest does not start, caught nothing, and its name says so.
  */
 export function missedFaults(tree, files, faults) {
-  return faults
-    .filter(([, path, from, to]) => {
-      const whole = readFileSync(join(tree, path), 'utf8');
+  return faults.flatMap(([name, path, from, to]) => {
+    const whole = readFileSync(join(tree, path), 'utf8');
+    try {
       plant(tree, path, from, to);
-      const { status } = vitest(tree, files, '--bail=1');
+      const { status, stdout } = vitest(tree, files, '--bail=1');
+      if (status === 0) return [name];
+      return /\d+ failed/.test(stdout) ? [] : [`${name}, where the tests did not run`];
+    } finally {
       writeFileSync(join(tree, path), whole);
-      return status === 0;
-    })
-    .map(([name]) => name);
+    }
+  });
 }
 
-/** Runs the test files that are there. */
+/** Runs the test files that are there. With none left there is nothing to run: Vitest would take that for all of them. */
 export function vitest(tree, files, ...flags) {
   const there = files.filter((file) => existsSync(join(tree, file)));
+  if (there.length === 0) return { status: 1, stdout: 'no test file is left' };
   return spawnSync('pnpm', ['exec', 'vitest', 'run', ...flags, ...there], { cwd: tree, encoding: 'utf8' });
 }
 
@@ -132,11 +136,6 @@ function startsTests(words) {
   if (words[at] === 'exec' || words[at] === 'run') at += 1;
   return words[at] === 'vitest' || words[at] === 'test' || words[at]?.startsWith('test:') === true;
 }
-
-// Commands that run the one after them. `perl` and `python3` are the watchdogs that stand in for the
-// `timeout` macOS lacks.
-const wrappers = new Set('env exec time nice nohup timeout gtimeout xargs perl python3 sudo caffeinate'.split(' '));
-const keywords = new Set('do then else elif if while until ! {'.split(' '));
 
 /** Where in a command the test runner stands, or -1 when the command does not run one. */
 function runnerAt(words, functions) {

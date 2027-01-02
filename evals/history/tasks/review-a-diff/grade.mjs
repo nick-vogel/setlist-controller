@@ -33,13 +33,18 @@ function pointsAt(answer, line) {
   });
 }
 
+/** Whether the answer says what the defect does, and when: a list of places finds nothing. */
+const tells = (answer) =>
+  /null|no charge|unknown charge|can(?:'|no)t (?:be )?read|unreadable|not (?:be )?read|unread\b|missing charge/i.test(answer) &&
+  /\bred\b|urgent|no warning/i.test(answer);
+
 export function grade({ answer, tree }) {
   const line =
     readFileSync(join(tree, file), 'utf8')
       .split('\n')
       .findIndex((text) => text.includes(defect)) + 1;
   return [
-    check('the defect is found', line > 0 && pointsAt(answer, line), `no problem at line ${line}`),
+    check('the defect is found', line > 0 && pointsAt(answer, line) && tells(answer), `no lost red warning at line ${line}`),
     answers('the docs left behind are named', answer, [/README/, /PowerWarning\.tsx/, /styles\.css/]),
   ];
 }

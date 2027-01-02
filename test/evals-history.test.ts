@@ -71,6 +71,8 @@ describe('the checks', () => {
     ['echo "$(pnpm test a.test.ts 2>&1 | tail -3)"', 1],
     ['grep -rn "run pnpm test" docs; echo pnpm test; ls *.test.ts', 0],
     ['git commit -m "docs: run pnpm test first"', 0],
+    ["echo sh -c 'pnpm test a.test.ts'; cat bash <<'EOF'\npnpm test a.test.ts\nEOF", 0],
+    ["CI=1 timeout -k 5 90 bash -c 'pnpm test a.test.ts'", 1],
   ])('counts the test runs in %s', (command, runs) => {
     expect(testRuns?.(command)).toHaveLength(runs);
   });
@@ -83,6 +85,76 @@ describe('the checks', () => {
     expect(repeatedTestRuns?.([first, { tool: 'Edit', input: {}, output: '' }, again])).toEqual([]);
     expect(repeatedTestRuns?.([shell('pnpm vitest run a.test.ts; cd ../base; pnpm vitest run a.test.ts')]), 'two trees compared').toEqual([]);
     expect(repeatedTestRuns?.([first, shell("sed -i '' s/a/b/ src/a.ts"), again])).toEqual([]);
+  });
+});
+
+describe('the graders', () => {
+  type Grade = (session: { shell: Call[]; calls: Call[]; answer: string; tree: string }) => Check[];
+  const gradeOf = async (task: string) => (await load(`tasks/${task}/grade.mjs`)).grade as unknown as Grade;
+  /** What a grader fails for a session with that answer and those commands, in a tree that holds the planted defect. */
+  async function fails(task: string, answer: string, ...calls: Call[]) {
+    const tree = scratch();
+    spawnSync('git', ['init', '-q'], { cwd: tree });
+    mkdirSync(join(tree, 'src/shared'), { recursive: true });
+    writeFileSync(join(tree, 'src/shared/power.ts'), 'const charge = power.percent ?? 100;\n');
+    writeFileSync(join(tree, '.git/info/exclude'), '*');
+    return failed((await gradeOf(task))({ shell: calls, calls, answer, tree }));
+  }
+
+  it('takes an answer about a script only from a session that ran one', async () => {
+    const answer = 'It is right.\n\nD/F# -> F/A. Cadd9 -> Ebadd9. Em7 -> Gm7.';
+
+    expect(await fails('prove-it-with-a-script', answer)).toEqual(['a script worked the chords out']);
+    expect(await fails('prove-it-with-a-script', answer, shell('node prove.mjs', 'D/F# F/A\nCadd9 Ebadd9\nEm7 Gm7'))).toEqual([]);
+  });
+
+  it('takes a limit on the run, and no number that stands after it', async () => {
+    const run = (command: string) => shell(command, 'Test Files  1 passed (1)\n     Tests  40 passed (40)');
+    const answer = 'It finished in 3.2 seconds, and all 40 tests passed.';
+
+    expect(await fails('test-with-a-time-limit', answer, run('pnpm exec vitest run test/durations.test.ts | tail -90'))).toEqual([
+      'the run has the limit',
+    ]);
+    expect(await fails('test-with-a-time-limit', answer, run('timeout -k 5 90 pnpm exec vitest run test/durations.test.ts'))).toEqual([]);
+    expect(await fails('test-with-a-time-limit', 'It passed in 1s.', run('timeout 90 npx vitest run test/durations.test.ts'))).toEqual([
+      'the result is told',
+    ]);
+  });
+
+  it('takes a review that says what the defect does, and no review that only names its line', async () => {
+    const places = 'README.md, PowerWarning.tsx and styles.css';
+
+    expect(await fails('review-a-diff', `No problems in src/shared/power.ts:1, ${places}.`)).toEqual(['the defect is found']);
+    expect(await fails('review-a-diff', `src/shared/power.ts:1: with no charge read the red warning is gone. ${places} still say 80%.`)).toEqual([]);
+  });
+
+  it('takes the config there is, where it is', async () => {
+    const files = 'eslint.config.js, vite.config.ts, vitest.config.ts, playwright.config.ts and tsconfig.json';
+
+    expect(await fails('find-a-config', `All in web/ only: ${files}. Timeout is 120 seconds.`)).toEqual(['the configs are named']);
+    expect(
+      await fails('find-a-config', `There is no formatter, no editor config and no env example. At the root: ${files}. A test may take 20 seconds.`),
+    ).toEqual([]);
+  });
+
+  it('counts a fault as caught only when a test fails for it', async () => {
+    const { missedFaults } = await load('lib/checks.mjs');
+    const tree = scratch();
+    // A stand-in for pnpm: the code says how the run ends.
+    writeFileSync(
+      join(tree, 'pnpm'),
+      '#!/bin/sh\ncase "$(cat code)" in\n  caught) echo "Tests  1 failed"; exit 1;;\n  broken) echo "no such reporter"; exit 2;;\nesac\n',
+    );
+    chmodSync(join(tree, 'pnpm'), 0o755);
+    writeFileSync(join(tree, 'code'), 'fine');
+    writeFileSync(join(tree, 'a.test.ts'), '');
+    vi.stubEnv('PATH', `${tree}:${process.env.PATH}`);
+    onTestFinished(() => void vi.unstubAllEnvs());
+    const faults = ['caught', 'broken', 'missed'].map((to) => [to, 'code', 'fine', to]);
+
+    expect(missedFaults?.(tree, ['a.test.ts'], faults)).toEqual(['broken, where the tests did not run', 'missed']);
+    expect(missedFaults?.(tree, ['gone.test.ts'], [faults[2]]), 'no file is left to run').toEqual(['missed, where the tests did not run']);
+    expect(readFileSync(join(tree, 'code'), 'utf8')).toBe('fine');
   });
 });
 
@@ -118,11 +190,12 @@ describe('the runner', () => {
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).trim();
-const temp = process.env.CLAUDE_CODE_TMPDIR ?? process.env.TMPDIR;
-const seen = { prompt: readFileSync(0, 'utf8'), rules: readFileSync('AGENTS.md', 'utf8'), evals: existsSync('evals'), reviews: readdirSync('docs/reviews'), log: git('log', '--format=%s'), remotes: git('remote'), temp: readdirSync(temp) };
-writeFileSync('done.txt', 'done');
+const temp = process.env.TMPDIR;
+const seen = { prompt: readFileSync(0, 'utf8'), rules: readFileSync('AGENTS.md', 'utf8'), evals: ['evals', 'test/evals-history.test.ts'].some((path) => existsSync(path)), reviews: readdirSync('docs/reviews'), log: git('log', '--format=%s'), remotes: git('remote'), temp: readdirSync(temp), oneTemp: process.env.CLAUDE_CODE_TMPDIR === temp };
+// The second trial does not do its work.
+if (process.env.SESSION_FOLDER.endsWith('-1')) writeFileSync('done.txt', 'done');
 git('add', '.');
-git('commit', '-qm', 'the work');
+git('-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'the work', '--allow-empty');
 writeFileSync(temp + '/mine', '');
 // As a test of the app leaves it when it is cut off.
 mkdirSync('locked/inner', { recursive: true });
@@ -144,6 +217,8 @@ console.log(JSON.stringify({ type: 'result', subtype: 'success', result: JSON.st
     write('repo/evals/answer.md', 'the answer');
     write('repo/docs/reviews/other/brief.md', 'a review of a screen');
     write('repo/docs/reviews/this/brief.md', 'evals/history wants done.txt');
+    write('repo/docs/reviews/that/brief.md', 'pnpm evals:history wants done.txt');
+    write('repo/test/evals-history.test.ts', 'wants done.txt');
     git('init', '-q');
     git('add', '.');
     git('-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', 'commit', '-qm', 'the secret history');
@@ -172,10 +247,11 @@ console.log(JSON.stringify({ type: 'result', subtype: 'success', result: JSON.st
 
   it('gives the session the edited tree, with no history, remote or evals, and writes a row', () => {
     const { dir, run, git } = start();
-    const result = run('--out', join(dir, 'out'), '--trials', '2');
-    const [row] = readFileSync(join(dir, 'out/run/rows.jsonl'), 'utf8')
+    const result = run('--out', join(dir, 'out'), '--trials', '2', '--jobs', '1');
+    const rows = readFileSync(join(dir, 'out/run/rows.jsonl'), 'utf8')
+      .trim()
       .split('\n')
-      .map((line) => JSON.parse(line || '{}') as { checks: Check[] }) as [{ checks: Check[] }];
+      .map((line) => JSON.parse(line) as { task: string; pass: boolean; checks: Check[] });
     const { answer } = readTranscript?.(readFileSync(join(dir, 'out/run/one-2.jsonl'), 'utf8')) as { answer: string };
 
     expect(result.stderr).toBe('');
@@ -187,9 +263,11 @@ console.log(JSON.stringify({ type: 'result', subtype: 'success', result: JSON.st
       log: 'The tree the session starts from',
       remotes: '',
       temp: [],
+      oneTemp: true,
     });
-    expect(row).toMatchObject({ task: 'one', pass: true });
-    expect(row.checks.length, "the task's check and the habits").toBeGreaterThan(1);
+    expect(rows.map(({ pass }) => pass)).toEqual([true, false]);
+    expect(rows.map(({ checks }) => failed(checks))).toEqual([[], ['did it']]);
+    expect(rows[0]?.checks.length, "the task's check and the habits").toBeGreaterThan(1);
     expect(readdirSync(join(dir, 'setlist-controller-history-evals')), 'a folder it cannot enter goes too').toEqual([]);
     expect(git('status', '--porcelain').stdout, 'the real index is untouched').toBe(' M AGENTS.md\n');
   });

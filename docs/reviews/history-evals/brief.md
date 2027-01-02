@@ -1,6 +1,6 @@
 # An eval of the mistakes agents repeat here
 
-No issue: this file is the brief. Its model is the `pnpm evals:history` of another of Nick's repositories.
+No issue: this file is the brief. Its model is the `pnpm evals:history` of another of the maintainer's repositories.
 
 ## What should change, and why
 

@@ -43,10 +43,10 @@ export function commitAll(tree, message) {
   });
 }
 
-/** The review folders that speak of these evals, which would tell a session what it is graded on. */
+/** The review folders that speak of these evals, by folder or by script, which would tell a session what it is graded on. */
 function reviewsOfTheEvals(repo, tree) {
   // Not `sh`: git grep ends with 1 when it finds none.
-  const { stdout } = spawnSync('git', ['grep', '-lz', '--full-name', '-F', 'evals/history', tree, '--', 'docs/reviews'], {
+  const { stdout } = spawnSync('git', ['grep', '-lz', '--full-name', '-E', 'evals[/:]history', tree, '--', 'docs/reviews'], {
     cwd: repo,
     encoding: 'utf8',
   });
@@ -82,7 +82,7 @@ export function buildTemplate({ repo, arm, scratch }) {
   sh('git', ['archive', '--format=tar', `--output=${archive}`, tree], { cwd: repo });
   sh('tar', ['-xf', archive, '-C', template]);
   rmSync(archive);
-  for (const path of ['evals', ...reviewsOfTheEvals(repo, tree)]) {
+  for (const path of ['evals', 'test/evals-history.test.ts', ...reviewsOfTheEvals(repo, tree)]) {
     rmSync(join(template, path), { recursive: true, force: true });
   }
   sh('git', ['init', '-q', '-b', 'main'], { cwd: template });
@@ -335,7 +335,7 @@ export async function runSession({ command = 'claude', args, cwd, temp, prompt, 
   const tree = realpathSync.native(cwd);
   const child = spawn(command, args, {
     cwd,
-    env: { ...sessionEnv(), SESSION_FOLDER: tree, CLAUDE_CODE_TMPDIR: temp },
+    env: { ...sessionEnv(), SESSION_FOLDER: tree, TMPDIR: temp, CLAUDE_CODE_TMPDIR: temp },
     stdio: ['pipe', 'pipe', 'pipe'],
     detached: true,
   });

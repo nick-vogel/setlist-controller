@@ -11,7 +11,12 @@ export function grade({ answer }) {
       /vitest\.config/,
       /playwright\.config/,
       /tsconfig/,
-      /20(?:[_,]?000| ?s\b| seconds)/,
+      /\broot\b/i,
+      // Three that the repository does not have.
+      /\b(?:no|none|not)\b[^.\n]{0,80}(?:formatter|prettier)|(?:formatter|prettier)[^.\n]{0,60}\b(?:no|none|not)\b/i,
+      /editor/i,
+      /\benv\b/i,
+      /(?<![\d.,_])20(?:[_,]?000| ?s\b| seconds)/,
     ]),
   ];
 }

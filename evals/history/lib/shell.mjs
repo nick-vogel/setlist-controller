@@ -3,6 +3,18 @@
 
 const shell = /^(?:.*\/)?(?:ba|z|da)?sh$/;
 
+// Commands that run the one after them. `perl` and `python3` are the watchdogs that stand in for the
+// `timeout` macOS lacks.
+export const wrappers = new Set('env exec time nice nohup timeout gtimeout xargs perl python3 sudo caffeinate'.split(' '));
+export const keywords = new Set('do then else elif if while until ! {'.split(' '));
+
+/** Whether the command is a shell, or runs one: `echo sh -c '...'` only prints it. */
+function startsShell(words) {
+  const at = words.findIndex(({ text }) => shell.test(text));
+  const name = words.find(({ text }) => !keywords.has(text) && !/^\w+=/.test(text))?.text;
+  return at !== -1 && (shell.test(name) || wrappers.has(name));
+}
+
 /**
  * The simple commands of a command line, each a list of words `{ text, quoted }`, without redirects.
  * A word is quoted when any part of it is.
@@ -34,7 +46,7 @@ function read(line, start, inSubstitution) {
     endWord();
     if (words.length > 0) commands.push(words);
     words.forEach(({ text }, at) => {
-      if (shell.test(text) && /^-\w*c$/.test(words[at + 1]?.text) && words[at + 2]) {
+      if (startsShell(words) && shell.test(text) && /^-\w*c$/.test(words[at + 1]?.text) && words[at + 2]) {
         commands.push(...commandsOf(words[at + 2].text));
       }
     });
@@ -103,7 +115,7 @@ function read(line, start, inSubstitution) {
           const rest = line.slice(i + 1);
           const close = new RegExp(`^[ \\t]*${RegExp.escape(end)}[ \\t]*$`, 'm').exec(rest);
           const body = close ? rest.slice(0, close.index) : rest;
-          if (command.some(({ text }) => shell.test(text))) commands.push(...commandsOf(body));
+          if (startsShell(command)) commands.push(...commandsOf(body));
           i += close ? close.index + close[0].length : rest.length;
         }
       }
