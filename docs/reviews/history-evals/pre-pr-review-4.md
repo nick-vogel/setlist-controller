@@ -14,3 +14,5 @@
 | LOW. "20_000 set in" fails `find-a-config` | Ran it | The unit is a whole word |
 
 Each is a case in `test/evals-history.test.ts`, red before the fix. The 93 finished sessions still score 91.
+
+Re-check 5, of `b668c98a..95252dc0` by the same reviewer: all five closed, and no open MEDIUM or higher finding. One LOW is left open: in `review-a-diff` two sentences side by side can join a wrong claim about the warning to another change ("null still returns urgent on battery. The threshold drops ..."). It takes a reviewer who cites the changed lines and misreads them.
