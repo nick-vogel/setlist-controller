@@ -1,0 +1,1 @@
+Build Sunday's set: Goodness of God, Great Are You Lord, Trust in God. Overlap the first into the second, a pad between the second and the third, and keep a pad going in D after the last one. I'm not at my own Mac, so take the library in `test/fixtures/set-builder/library` and put the set in `dist/sets`.

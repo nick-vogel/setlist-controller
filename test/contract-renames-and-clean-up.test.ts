@@ -35,7 +35,7 @@ describe('the contract check, the renames, the metronome and the clean-up', () =
     const addresses = live?.received.map((message) => message.address) ?? [];
     expect(addresses.lastIndexOf(SET_NAME)).toBeLessThan(addresses.indexOf(START));
     expect(toReport(record)).toContain('A locator renamed with cue_point/set/name keeps its index and beat');
-  }, 10_000);
+  });
 
   it('records that a rename did not land in place when Live loses it', async () => {
     const { running, interrupt } = await interruptedRun(listening, TEST_SET_TRACKS, 5000, { lose: SET_NAME });
@@ -46,7 +46,7 @@ describe('the contract check, the renames, the metronome and the clean-up', () =
     expect(live?.lost.map((message) => message.args)).toEqual([[1, '1 - Verse +SKIP']]);
     expect(observation(record, RENAME_IN_PLACE)).toBe('no');
     expect(observation(record, RENAME_RESTORES)).toBe('yes');
-  }, 10_000);
+  });
 
   it('records that a second rename did not restore the Verse when Live loses it, and puts the name back itself', async () => {
     const { live: fake, running, interrupt } = await runAtRename((fake) => fake.loseNext(SET_NAME));
@@ -59,7 +59,7 @@ describe('the contract check, the renames, the metronome and the clean-up', () =
     expect(observation(record, RENAME_IN_PLACE)).toBe('yes');
     expect(observation(record, RENAME_RESTORES)).toBe('no');
     await vi.waitFor(() => expect(fake.cuePoints()).toEqual(TEST_SET));
-  }, 10_000);
+  });
 
   it("puts the Verse's name back when it is interrupted between the step's two renames", async () => {
     const { live: fake, running } = await runAtRename((_fake, interrupt) => interrupt());
@@ -71,7 +71,7 @@ describe('the contract check, the renames, the metronome and the clean-up', () =
       [1, '1 - Verse +SKIP'],
       [1, '1 - Verse'],
     ]);
-  }, 10_000);
+  });
 
   it('covers the metronome message, and leaves the metronome as it found it', async () => {
     const { running, interrupt } = await interruptedRun();
@@ -89,7 +89,7 @@ describe('the contract check, the renames, the metronome and the clean-up', () =
       'reads back on': 'yes',
       'set back as it was': 'yes',
     });
-  }, 10_000);
+  });
 
   it('turns a metronome that was on off and on again, and leaves it on', async () => {
     const { running, interrupt } = await interruptedRun(undefined, undefined, 8000, { metronome: true });
@@ -100,7 +100,7 @@ describe('the contract check, the renames, the metronome and the clean-up', () =
     expect(live?.received.filter((message) => message.address === SET_METRONOME).map((message) => message.args)).toEqual([[0], [1], [1]]);
     expect(live?.metronome()).toBe(true);
     expect(record.steps.find((step) => step.name === 'metronome')?.observations['reads back on']).toBe('yes');
-  }, 10_000);
+  });
 
   it('records that the metronome does not read back on when Live never gets a metronome set', async () => {
     const { running, interrupt } = await interruptedRun(undefined, undefined, 8000, { metronome: true, lose: SET_METRONOME });
@@ -109,7 +109,7 @@ describe('the contract check, the renames, the metronome and the clean-up', () =
     const record = await running;
 
     expect(record.steps.find((step) => step.name === 'metronome')?.observations['reads back on']).toBe('no');
-  }, 10_000);
+  });
 
   it('turns the metronome back off when it is interrupted after it turned it on', async () => {
     const { running, interrupt } = await interruptedRun((message) => message.address === SET_METRONOME);
@@ -119,7 +119,7 @@ describe('the contract check, the renames, the metronome and the clean-up', () =
     expect((await running).aborted).toBe(INTERRUPTED);
     expect(live?.received.some((message) => message.address === START)).toBe(false);
     await vi.waitFor(() => expect(live?.metronome()).toBe(false));
-  }, 10_000);
+  });
 
   it('still finishes the run when a clean-up send fails', async () => {
     const { running, interrupt } = await interruptedRun();
@@ -133,7 +133,7 @@ describe('the contract check, the renames, the metronome and the clean-up', () =
 
     expect((await running).aborted).toBe(INTERRUPTED);
     expect(logged).toHaveBeenCalledWith('Contract check: UDP socket error', expect.objectContaining({ message: 'send failed' }));
-  }, 10_000);
+  });
 
   it('leaves the last complete report as it was when Ctrl-C stops a run, and writes the partial one beside it', async () => {
     await mkdir(join(REPO_ROOT, 'dist'), { recursive: true });

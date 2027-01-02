@@ -26,6 +26,7 @@ import { leaderSocketPath, producerSocketPath, SETUP_CONNECTIONS_API, SETUP_DEVI
 import type { Device } from '../src/shared/devices.ts';
 import type { ConnectionsStatus, FlagsStatus, PedalStatus } from '../src/shared/setup.ts';
 import type { ProducerSnapshot, Snapshot } from '../src/shared/snapshot.ts';
+import { WAIT_TIMEOUT_MS } from './wait-timeout.ts';
 
 // Every start_listen the server sends Live when it connects, in the order it sends them. Written out, not
 // read from LISTENED_PROPERTIES, so a listener dropped from the server fails the tests that read it.
@@ -305,10 +306,6 @@ export async function closeInOrder(steps: CloseStep[], timeoutMs = CLOSE_TIMEOUT
   if (errors.length > 0) throw errors[0];
 }
 
-// Long enough for the file rename in a save, which a busy Mac held up for more than 4.8 s (2026-12-29), and shorter than
-// Vitest's own test timeout (vitest.config.ts), so this error is the one a test reports.
-const WAIT_TIMEOUT_MS = 8000;
-
 // Resolves once condition holds. The harness serves Playwright too, so it polls without Vitest.
 async function until(condition: () => boolean, what: string): Promise<void> {
   const start = performance.now();
@@ -550,10 +547,6 @@ export async function newLogDir(): Promise<string> {
 export async function removeLogDirs(): Promise<void> {
   await Promise.all(logFolders.splice(0).map((folder) => rm(folder, { recursive: true, force: true })));
 }
-
-// The options of a vi.waitFor on the lateness log, on a file of picks, or on anything else a busy Mac holds up for longer
-// than Vitest's default of 1 s: the server moves and writes each file, and a rename can stall for seconds.
-export const LOG_WAIT = { timeout: WAIT_TIMEOUT_MS };
 
 // The lateness log's lines, each parsed, or none while there is no file.
 export async function linesOf(path: string): Promise<Record<string, unknown>[]> {

@@ -85,7 +85,7 @@ describe('the contract check, the set-time and count-in steps', () => {
       types: 'i',
       value: 2,
     });
-  }, 10_000);
+  });
 });
 
 // The judgement of the set-time steps, fed the playhead reports real Live sent after the sends in the

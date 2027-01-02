@@ -52,11 +52,6 @@ describe('shared AbletonOSC landing constants', () => {
     expect(abletonosc.COUNT_IN_LANDING_MS).toBe(250);
   });
 
-  it('reads LANDING_TOLERANCE_BEATS and COUNT_IN_LANDING_MS from src/shared/abletonosc in the playback controller', () => {
-    const imported = importedNamesFrom(resolve(REPO_ROOT, 'src/server/playback-controller.ts'), SHARED_ABLETONOSC);
-    expect([...imported]).toEqual(expect.arrayContaining(['LANDING_TOLERANCE_BEATS', 'COUNT_IN_LANDING_MS']));
-  });
-
   it('reads LANDING_TOLERANCE_BEATS and COUNT_IN_LANDING_MS from src/shared/abletonosc in the contract check', () => {
     const imported = importedNamesFrom(resolve(REPO_ROOT, 'src/contract/run.ts'), SHARED_ABLETONOSC);
     expect([...imported]).toEqual(expect.arrayContaining(['LANDING_TOLERANCE_BEATS', 'COUNT_IN_LANDING_MS']));

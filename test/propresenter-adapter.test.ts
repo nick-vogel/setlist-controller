@@ -5,7 +5,6 @@ import type { Cue } from '../src/server/cues.ts';
 import { proPresenterKind } from '../src/server/propresenter.ts';
 import type { Target } from '../src/server/target.ts';
 import type { SetList } from '../src/shared/snapshot.ts';
-import { LOG_WAIT } from './harness.ts';
 
 // The ProPresenter adapter driven straight, with no server, against a small HTTP ProPresenter of two
 // made-up presentations whose triggers it can answer late, so two cues can be out at once
@@ -114,7 +113,7 @@ async function startRig(requestTimeoutMs = 15_000) {
     fileChanged: () => {},
   });
   // The adapter reads the live slide once it holds the open stream, so that read shows the stream open at its end too.
-  await vi.waitFor(() => expect({ status: statuses.at(-1), streams: streams.size, liveSlideReads }).toEqual({ status: 'online', streams: 1, liveSlideReads: 1 }), { ...LOG_WAIT, interval: 5 });
+  await vi.waitFor(() => expect({ status: statuses.at(-1), streams: streams.size, liveSlideReads }).toEqual({ status: 'online', streams: 1, liveSlideReads: 1 }), { interval: 5 });
   await target.check(SET);
   await target.pick?.('P', SET);
   await target.check(SET);

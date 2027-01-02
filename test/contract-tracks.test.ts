@@ -61,7 +61,7 @@ describe('the contract check, the tracks', () => {
     // The names the controller finds the CUES track by, and each spoken cue's clip on it.
     expect(live?.received.filter((message) => message.address === TRACK_NAMES)).toEqual([{ address: TRACK_NAMES, args: [], types: '' }]);
     expect(live?.received.filter((message) => message.address === CLIP_NAMES)).toEqual([{ address: CLIP_NAMES, args: [3], types: 'i' }]);
-  }, 10_000);
+  });
 
   it("covers the guide's mute on the Single track, and leaves it unmuted", async () => {
     const { running, interrupt } = await interruptedRun();
@@ -86,7 +86,7 @@ describe('the contract check, the tracks', () => {
     // The step runs before anything plays.
     const addresses = live?.received.map((message) => message.address) ?? [];
     expect(addresses.lastIndexOf(GET_MUTE)).toBeLessThan(addresses.indexOf(START));
-  }, 10_000);
+  });
 
   it('unmutes the track when it is interrupted after it muted it', async () => {
     const { running, interrupt } = await interruptedRun((message) => message.address === SET_MUTE);
@@ -97,7 +97,7 @@ describe('the contract check, the tracks', () => {
     expect(live?.received.some((message) => message.address === START)).toBe(false);
     await vi.waitFor(() => expect(live?.mutes()).toEqual([false, false, false, false]));
     expect(live?.received.filter((message) => message.address === SET_MUTE).at(-1)?.args).toEqual([2, 0]);
-  }, 10_000);
+  });
 
   it("warns when the set's tracks are not the test set's, naming both lists", async () => {
     // The metronome and mute steps both run before Live starts, and with no track at the mute step's index the mute
@@ -117,7 +117,7 @@ describe('the contract check, the tracks', () => {
     expect(record.warnings).toEqual([
       "The tracks are Drums (not grouped), Kick (grouped), not the test set's Group (not grouped), Grouped (grouped), Single (not grouped), CUES (not grouped).",
     ]);
-  }, 10_000);
+  });
 
   it('sets every volume back when it is interrupted after it changed one', async () => {
     const { running, interrupt } = await interruptedRun((message) => message.address === SET_VOLUME);
@@ -127,5 +127,5 @@ describe('the contract check, the tracks', () => {
     expect((await running).aborted).toBe(INTERRUPTED);
     expect(live?.received.some((message) => message.address === START)).toBe(false);
     await vi.waitFor(() => expect(live?.volumes()).toEqual(START_VOLUMES));
-  }, 10_000);
+  });
 });

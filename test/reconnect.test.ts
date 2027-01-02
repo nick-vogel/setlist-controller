@@ -206,7 +206,7 @@ describe("the page's connection to the server", () => {
     proxy.restore();
     await vi.waitFor(() => expect(statuses.at(-1)).toBe(true), { timeout: 5000, interval: 20 });
     expect(statuses.slice(1, -1).every((open) => !open)).toBe(true);
-  }, 10_000);
+  });
 
   it('reports the connection down when the socket a wake replaced closes while the fresh try hangs', async () => {
     rig = await startRig(SET, { playing: false, position: 0 });
@@ -223,7 +223,7 @@ describe("the page's connection to the server", () => {
 
     proxy.restore();
     await vi.waitFor(() => expect(statuses.at(-1)).toBe(true), { timeout: 5000, interval: 20 });
-  }, 10_000);
+  });
 
   it('reports the connection up only once the snapshot has come', async () => {
     rig = await startRig(SET, { playing: false, position: 0 });
