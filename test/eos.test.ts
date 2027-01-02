@@ -11,7 +11,7 @@ import type { Connection, ProducerSnapshot } from '../src/shared/snapshot.ts';
 import { near, rowOf } from './armed-rig.ts';
 import { connectionsConfigs, RECORDED_FOLLOW_CHAIN, RECORDED_FOLLOW_SHOW, RECORDED_RACING_FIRES, RECORDED_SHOW, SONG_SHOW, startFakeEos, type FakeEos, type FakeEosCue } from './fake-eos.ts';
 import { fakeKind, fakeTarget } from './fake-target.ts';
-import { linesOf, loaded, LOG_WAIT, newLogDir, removeLogDirs, startRig, withoutTime, type Rig } from './harness.ts';
+import { linesOf, loaded, newLogDir, removeLogDirs, startRig, withoutTime, type Rig } from './harness.ts';
 
 // The lights: the Eos target, through the real server against the fake Live, talking OSC over TCP to
 // the fake Eos (fake-eos.ts) on a port the OS assigns. No test reaches a real Eos, nor connects to
@@ -3729,7 +3729,7 @@ describe('the lights pick across a restart', () => {
     await before.onlineOn('iMac');
     await before.pick('Production Mac');
     await before.onlineOn('Production Mac');
-    await vi.waitFor(async () => expect(await stored(statePath)).toEqual({ picks: { [config]: 'Production Mac' } }), { ...LOG_WAIT, interval: 5 });
+    await vi.waitFor(async () => expect(await stored(statePath)).toEqual({ picks: { [config]: 'Production Mac' } }), { interval: 5 });
     const firstAccepted = first.accepted();
     const secondAccepted = second.accepted();
 
@@ -3779,14 +3779,14 @@ describe('the lights pick across a restart', () => {
     await onA.onlineOn('iMac');
     await onA.pick('Production Mac');
     await onA.onlineOn('Production Mac');
-    await vi.waitFor(async () => expect(await stored(statePath)).toEqual({ picks: { [configA]: 'Production Mac' } }), { ...LOG_WAIT, interval: 5 });
+    await vi.waitFor(async () => expect(await stored(statePath)).toEqual({ picks: { [configA]: 'Production Mac' } }), { interval: 5 });
 
     const onB = await serve(configB, statePath);
     await onB.onlineOn('iMac');
     // A pick with B keeps A's pick beside it in the one store.
     await onB.pick('Production Mac');
     await onB.onlineOn('Production Mac');
-    await vi.waitFor(async () => expect(await stored(statePath)).toEqual({ picks: { [configA]: 'Production Mac', [configB]: 'Production Mac' } }), { ...LOG_WAIT, interval: 5 });
+    await vi.waitFor(async () => expect(await stored(statePath)).toEqual({ picks: { [configA]: 'Production Mac', [configB]: 'Production Mac' } }), { interval: 5 });
 
     for (const config of [configA, configB]) await (await serve(config, statePath)).onlineOn('Production Mac');
   });

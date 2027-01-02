@@ -18,5 +18,5 @@ describe('the contract check, starting and stopping Live', () => {
     expect((await running).aborted).toBe(INTERRUPTED);
     await vi.waitFor(() => expect(afterStart().map((message) => message.address)).toEqual(expect.arrayContaining([STOP, LOOP])));
     expect(afterStart().find((message) => message.address === LOOP)?.args).toEqual([0]);
-  }, 10_000);
+  });
 });

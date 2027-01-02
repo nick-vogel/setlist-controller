@@ -8,7 +8,7 @@ import { armedRig, BEAT_MS, closeRig, near, rig } from './armed-rig.ts';
 import { BRIDGE, SET as COUNT_IN_SET } from './count-in-set.ts';
 import { startController } from './controller-rig.ts';
 import { fakeTarget, type FakeTarget } from './fake-target.ts';
-import { linesOf, LOG_WAIT, newLogDir, removeLogDirs, withoutTime } from './harness.ts';
+import { linesOf, newLogDir, removeLogDirs, withoutTime } from './harness.ts';
 
 // How late each cue reaches each target: the time the server handed it over, on the rig's manual
 // clock, minus the time its beat was due, from the last report of the playhead and Live's tempo. The
@@ -104,7 +104,7 @@ describe('the lateness of a cue', () => {
     expect(target.cues.at(-1)).toMatchObject({ name: 'Verse', cause: 'loop' });
     expect(lateness().last).toBe(late);
     const logged = late === null ? [{ section: 'Verse', lateMs: null, unmeasured: 'not-played-across' }] : [{ section: 'Verse', lateMs: late }];
-    await vi.waitFor(async () => expect(briefly(await linesOf(path))).toEqual(logged), LOG_WAIT);
+    await vi.waitFor(async () => expect(briefly(await linesOf(path))).toEqual(logged));
   });
 
   it('measures a jump against the start of the section it lands on', async () => {
@@ -190,7 +190,6 @@ describe('what is not measured', () => {
 
     await vi.waitFor(async () =>
       expect((await linesOf(path)).map(({ section, cause, lateMs }) => ({ section, cause, lateMs }))).toEqual([{ section: 'Bridge', cause: 'count-in', lateMs: 500 }]),
-      LOG_WAIT,
     );
   });
 
@@ -220,7 +219,7 @@ describe('what is not measured', () => {
       { section: 'Chorus', lateMs: null, unmeasured: 'not-played-across' },
       { section: 'End', lateMs: 250 },
     ];
-    await vi.waitFor(async () => expect(briefly(await linesOf(path))).toEqual(logged), LOG_WAIT);
+    await vi.waitFor(async () => expect(briefly(await linesOf(path))).toEqual(logged));
   });
 
   it('leaves a cue raised ahead of the playhead unmeasured, never negative', () => {
@@ -335,7 +334,7 @@ describe('the lateness log', () => {
       line('propresenter', 'End', 250),
       line('lights', 'End', 250),
     ];
-    await vi.waitFor(async () => expect(withoutTime(await linesOf(path))).toEqual(expected), LOG_WAIT);
+    await vi.waitFor(async () => expect(withoutTime(await linesOf(path))).toEqual(expected));
     for (const { time } of await linesOf(path)) {
       expect(time).toMatch(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/);
       expect(Date.parse(time as string)).toBeGreaterThanOrEqual(started);
@@ -377,7 +376,7 @@ describe('the lateness log', () => {
     expect(await linesOf(path)).toEqual([]);
     slides.goOffline();
 
-    await vi.waitFor(async () => expect(withoutTime(await linesOf(path))).toEqual([line('slides', 'Verse', 250)]), LOG_WAIT);
+    await vi.waitFor(async () => expect(withoutTime(await linesOf(path))).toEqual([line('slides', 'Verse', 250)]));
   });
 
   it('gets one line for each Fire again, armed or not, with no lateness and the reason, and the row keeps its lateness', async () => {
@@ -388,7 +387,7 @@ describe('the lateness log', () => {
     producer.send({ kind: 'disarm', target: 'disarmed' });
     await seen;
     await play(8.5, 16.5);
-    await vi.waitFor(async () => expect(await linesOf(path)).toHaveLength(1), LOG_WAIT);
+    await vi.waitFor(async () => expect(await linesOf(path)).toHaveLength(1));
 
     // Fire again twice on the armed target and once on the disarmed one, a beat on in the Verse.
     await play(1, 17.5);
@@ -397,7 +396,7 @@ describe('the lateness log', () => {
 
     const fired = (target: string) => ({ ...line(target, 'Verse', 0), cause: 'fire-again', lateMs: null, unmeasured: 'fire-again' });
     const expected = [line('armed', 'Verse', 250), fired('armed'), fired('disarmed'), fired('armed')];
-    await vi.waitFor(async () => expect(withoutTime(await linesOf(path))).toEqual(expected), LOG_WAIT);
+    await vi.waitFor(async () => expect(withoutTime(await linesOf(path))).toEqual(expected));
     expect(lateness('armed')).toEqual({ last: 250, median: 250, acted: null, actedMedian: null });
     expect(lateness('disarmed')).toEqual(NOT_MEASURED);
   });
@@ -414,7 +413,7 @@ describe('the lateness log', () => {
     slides.act();
 
     const expected = [line('slides', 'Verse', 250), { ...line('slides', 'Verse', 0), cause: 'fire-again', lateMs: null, unmeasured: 'fire-again' }];
-    await vi.waitFor(async () => expect(withoutTime(await linesOf(path))).toEqual(expected), LOG_WAIT);
+    await vi.waitFor(async () => expect(withoutTime(await linesOf(path))).toEqual(expected));
     expect((await linesOf(path))[0]).toHaveProperty('actedMs', null);
   });
 
@@ -425,10 +424,10 @@ describe('the lateness log', () => {
 
     await play(8.5, 16.5);
     await play(15.75, 32.25);
-    await vi.waitFor(async () => expect(await linesOf(path)).toHaveLength(2), LOG_WAIT);
+    await vi.waitFor(async () => expect(await linesOf(path)).toHaveLength(2));
     await play(16.25, 48.5);
 
-    await vi.waitFor(async () => expect(withoutTime(await linesOf(path))).toEqual([line('propresenter', 'End', 250)]), LOG_WAIT);
+    await vi.waitFor(async () => expect(withoutTime(await linesOf(path))).toEqual([line('propresenter', 'End', 250)]));
     expect(withoutTime(await linesOf(`${path}.1`))).toEqual([line('propresenter', 'Verse', 250), line('propresenter', 'Chorus', 125)]);
     expect((await readFile(`${path}.1`, 'utf8')).endsWith('\n')).toBe(true);
   });

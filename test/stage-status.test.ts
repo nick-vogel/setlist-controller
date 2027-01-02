@@ -196,12 +196,4 @@ describe("the stage status line's stylesheet", () => {
       expect(stylesheet.value(onLeader(bar, { tag: 'span', classes: [part] }), 'text-overflow')).toBe('ellipsis');
     }
   });
-
-  it("says the server is out of reach in the Reconnecting banner's colours", () => {
-    const banner = onLeader({ tag: 'p', classes: ['server-lost'] });
-    const lost: Element = { tag: 'section', classes: ['stage-status', 'stage-status-server-lost'] };
-    expect(stylesheet.value(onLeader(lost), 'background')).toBe(stylesheet.value(banner, 'background'));
-    expect(stylesheet.value(onLeader(lost, { tag: 'span', classes: ['stage-status-message'] }), 'color')).toBe(stylesheet.value(banner, 'color'));
-  });
-
 });

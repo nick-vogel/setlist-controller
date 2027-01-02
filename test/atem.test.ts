@@ -5,7 +5,7 @@ import { atemKind, type SwitcherRecording } from '../src/server/atem.ts';
 import { manualClock, type Clock } from '../src/server/clock.ts';
 import type { Connection, ProducerSnapshot } from '../src/shared/snapshot.ts';
 import { ATEM_MINI_SOURCES, PRO_ISO_RECORDING, fakeSwitcher, type FakeSwitcher } from './fake-switcher.ts';
-import { linesOf, loaded, LOG_WAIT, newLogDir, removeLogDirs, startRig, withoutTime, type Rig } from './harness.ts';
+import { linesOf, loaded, newLogDir, removeLogDirs, startRig, withoutTime, type Rig } from './harness.ts';
 
 // The ATEM target, through the real server against the fake Live, with a fake switcher client in
 // place of the one built on the ATEM library. A test checks only what the fake was told and what the
@@ -722,7 +722,7 @@ describe('how late the ATEM gets and acts on a cue', () => {
     await play(28.25, 40.25);
     expect(await lateness()).toEqual({ last: 125, median: 125, acted: 125, actedMedian: 125 });
 
-    await vi.waitFor(async () => expect(withoutTime(await linesOf(path))).toEqual([countOffLine(125, 125)]), LOG_WAIT);
+    await vi.waitFor(async () => expect(withoutTime(await linesOf(path))).toEqual([countOffLine(125, 125)]));
   });
 
   it("never acts on a cut the producer's Pro or Camera button makes, nor writes a line for it", async () => {
@@ -759,7 +759,7 @@ describe('how late the ATEM gets and acts on a cue', () => {
     expect(await lateness()).toEqual({ last: 125, median: 125, acted: null, actedMedian: null });
 
     await drop();
-    await vi.waitFor(async () => expect(withoutTime(await linesOf(path))).toEqual([countOffLine(125, null)]), LOG_WAIT);
+    await vi.waitFor(async () => expect(withoutTime(await linesOf(path))).toEqual([countOffLine(125, null)]));
   });
 
   it('never acts on a cut made at the ATEM, which still pauses it, and the Count Off waiting on its report goes out with null', async () => {
@@ -775,7 +775,7 @@ describe('how late the ATEM gets and acts on a cue', () => {
     expect(await lateness()).toEqual({ last: 125, median: 125, acted: null, actedMedian: null });
 
     await drop();
-    await vi.waitFor(async () => expect(withoutTime(await linesOf(path))).toEqual([countOffLine(125, null)]), LOG_WAIT);
+    await vi.waitFor(async () => expect(withoutTime(await linesOf(path))).toEqual([countOffLine(125, null)]));
   });
 
   it("never acts on a Count Off whose cut the switcher client refuses, whose line goes out with null", async () => {
@@ -790,7 +790,7 @@ describe('how late the ATEM gets and acts on a cue', () => {
     expect(await lateness()).toEqual({ last: 125, median: 125, acted: null, actedMedian: null });
 
     await drop();
-    await vi.waitFor(async () => expect(withoutTime(await linesOf(path))).toEqual([countOffLine(125, null)]), LOG_WAIT);
+    await vi.waitFor(async () => expect(withoutTime(await linesOf(path))).toEqual([countOffLine(125, null)]));
   });
 
   it('never acts on a Count Off whose report comes more than 2 seconds after its cut, which pauses it as a change by hand', async () => {
@@ -810,7 +810,7 @@ describe('how late the ATEM gets and acts on a cue', () => {
     const offline = sees('offline');
     switcher.goOffline();
     await offline;
-    await vi.waitFor(async () => expect(withoutTime(await linesOf(path))).toEqual([countOffLine(125, null)]), LOG_WAIT);
+    await vi.waitFor(async () => expect(withoutTime(await linesOf(path))).toEqual([countOffLine(125, null)]));
   });
 
   it("keeps a Count Off waiting on its report when song 2's Verse is handed over, and acts on it when the report comes", async () => {
