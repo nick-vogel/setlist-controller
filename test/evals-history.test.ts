@@ -115,13 +115,16 @@ describe('a session', () => {
 describe('the runner', () => {
   // The stand-in for `claude`: it says what it was given, and commits a file.
   const worker = `
-import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).trim();
 const seen = { prompt: readFileSync(0, 'utf8'), rules: readFileSync('AGENTS.md', 'utf8'), evals: existsSync('evals'), reviews: readdirSync('docs/reviews'), log: git('log', '--format=%s'), remotes: git('remote') };
 writeFileSync('done.txt', 'done');
 git('add', '.');
 git('commit', '-qm', 'the work');
+// As a test of the app leaves it when it is cut off.
+mkdirSync('locked/inner', { recursive: true });
+chmodSync('locked', 0o600);
 console.log(JSON.stringify({ type: 'system', subtype: 'init', apiKeySource: 'none' }));
 console.log(JSON.stringify({ type: 'result', subtype: 'success', result: JSON.stringify(seen), usage: {} }));
 `;
@@ -182,6 +185,7 @@ console.log(JSON.stringify({ type: 'result', subtype: 'success', result: JSON.st
     });
     expect(row).toMatchObject({ task: 'one', trial: 1, pass: true });
     expect(row.checks.length, "the task's check and the habits").toBeGreaterThan(1);
+    expect(readdirSync(join(dir, 'setlist-controller-history-evals')), 'a folder it cannot enter goes too').toEqual([]);
     expect(git('status', '--porcelain').stdout, 'the real index is untouched').toBe(' M AGENTS.md\n');
   });
 

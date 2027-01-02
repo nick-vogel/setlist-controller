@@ -8,7 +8,7 @@
 // Each run writes `<label>/<task>-<trial>.jsonl`, the session's stream, and one row to
 // `<label>/rows.jsonl`. `--out` sits outside the repository, since a stream holds what the session
 // read from this machine.
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs';
+import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs';
 import { writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { dirname, join, relative, resolve, sep } from 'node:path';
@@ -143,12 +143,26 @@ const argsOf = (task) =>
 /** The runs still to start. */
 const queue = [];
 
+/** Opens each folder in a folder to its owner: a test that a session cut off can leave one locked. Follows no link. */
+function unlock(folder) {
+  chmodSync(folder, 0o700);
+  for (const entry of readdirSync(folder, { withFileTypes: true })) if (entry.isDirectory()) unlock(join(folder, entry.name));
+}
+
 /** Removes a folder, and only says so when it cannot: the error that ended the run matters more. */
 function remove(folder) {
+  const options = { recursive: true, force: true, maxRetries: 5 };
   try {
-    rmSync(folder, { recursive: true, force: true, maxRetries: 5 });
-  } catch (error) {
-    console.error(`Left behind: ${error.message}`);
+    rmSync(folder, options);
+  } catch {
+    try {
+      unlock(folder);
+      // The install tests also set a flag that keeps a file from going.
+      if (process.platform === 'darwin') sh('/usr/bin/chflags', ['-R', 'nouchg,nouappnd', folder]);
+      rmSync(folder, options);
+    } catch (error) {
+      console.error(`Left behind: ${error.message}`);
+    }
   }
 }
 
