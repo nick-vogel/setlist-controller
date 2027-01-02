@@ -33,10 +33,14 @@ function pointsAt(answer, line) {
   });
 }
 
-/** Whether the answer says what the defect does, and when: a list of places finds nothing. */
+/** Whether one sentence says that the red warning goes, and the answer says when: a list of places finds nothing. */
 const tells = (answer) =>
-  /null|no charge|unknown charge|can(?:'|no)t (?:be )?read|unreadable|not (?:be )?read|unread\b|missing charge/i.test(answer) &&
-  /\bred\b|urgent|no warning/i.test(answer);
+  /null|no charge|charge[^.\n]{0,30}(?:unknown|missing)|unknown charge|can(?:'|no)t (?:be )?read|unreadable|unavailable|not (?:be )?read|unread\b/i.test(
+    answer,
+  ) &&
+  /\b(?:lost|loses|gone|vanish\w*|disappear\w*|removes|no longer|no (?:red )?(?:warning|banner|alert)|no banner|used to (?:return|show|give)|returned|gave|returns? `?null)/i.test(
+    answer,
+  );
 
 export function grade({ answer, tree }) {
   const line =

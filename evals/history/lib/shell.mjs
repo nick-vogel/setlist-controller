@@ -5,14 +5,20 @@ const shell = /^(?:.*\/)?(?:ba|z|da)?sh$/;
 
 // Commands that run the one after them. `perl` and `python3` are the watchdogs that stand in for the
 // `timeout` macOS lacks.
-export const wrappers = new Set('env exec time nice nohup timeout gtimeout xargs perl python3 sudo caffeinate'.split(' '));
+export const wrappers = new Set('env command exec time nice nohup timeout gtimeout xargs perl python3 sudo caffeinate'.split(' '));
 export const keywords = new Set('do then else elif if while until ! {'.split(' '));
 
-/** Whether the command is a shell, or runs one: `echo sh -c '...'` only prints it. */
+/** Whether the command is a shell, or runs one through wrappers: `echo sh -c '...'` only prints it. */
 function startsShell(words) {
-  const at = words.findIndex(({ text }) => shell.test(text));
-  const name = words.find(({ text }) => !keywords.has(text) && !/^\w+=/.test(text))?.text;
-  return at !== -1 && (shell.test(name) || wrappers.has(name));
+  let scripted = false;
+  for (const { text, quoted } of words) {
+    const name = text.slice(text.lastIndexOf('/') + 1);
+    if (shell.test(name)) return true;
+    if (wrappers.has(name)) scripted ||= /^p/.test(name);
+    // A wrapper's own flags, its time, and the inline script of `perl -e '...'`.
+    else if (!keywords.has(text) && !/^(?:\w+=|-|[\d.]+[smh]?$)/.test(text) && !(scripted && quoted)) return false;
+  }
+  return false;
 }
 
 /**

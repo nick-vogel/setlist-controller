@@ -77,7 +77,7 @@ export function plant(tree, path, from, to) {
 /**
  * The faults no test of `files` goes red for. A fault is `[name, path, from, to]`: each is planted in the code in turn, the
  * tests run, and the code goes back as it was. The tests have to be green on the code as it stands, or a red says nothing.
- * A run that ends badly with no failed test, as when Vitest does not start, caught nothing, and its name says so.
+ * A run that ends badly with no failed test, as when a file does not load, caught nothing, and its name says so.
  */
 export function missedFaults(tree, files, faults) {
   return faults.flatMap(([name, path, from, to]) => {
@@ -86,7 +86,7 @@ export function missedFaults(tree, files, faults) {
       plant(tree, path, from, to);
       const { status, stdout } = vitest(tree, files, '--bail=1');
       if (status === 0) return [name];
-      return /\d+ failed/.test(stdout) ? [] : [`${name}, where the tests did not run`];
+      return /Tests\s+\d+ failed/.test(stdout) ? [] : [`${name}, where the tests did not run`];
     } finally {
       writeFileSync(join(tree, path), whole);
     }
@@ -150,9 +150,8 @@ function runnerAt(words, functions) {
   const name = lead.find((text) => !/^\w+=/.test(text));
   const runs =
     name === undefined ||
-    wrappers.has(name) ||
+    (wrappers.has(name) && !(name === 'command' && lead.some((text) => /^-[vV]$/.test(text)))) ||
     functions.has(name) ||
-    (name === 'command' && !lead.some((text) => /^-[vV]$/.test(text))) ||
     (name === 'find' && /^-(?:exec|execdir|ok)$/.test(lead.at(-1)));
   return runs ? at : -1;
 }

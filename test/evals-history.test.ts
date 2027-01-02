@@ -73,6 +73,8 @@ describe('the checks', () => {
     ['git commit -m "docs: run pnpm test first"', 0],
     ["echo sh -c 'pnpm test a.test.ts'; cat bash <<'EOF'\npnpm test a.test.ts\nEOF", 0],
     ["CI=1 timeout -k 5 90 bash -c 'pnpm test a.test.ts'", 1],
+    ["env echo sh -c 'pnpm test a.test.ts'", 0],
+    ["/usr/bin/env bash -c 'pnpm test a.test.ts'; command sh -c 'pnpm test b.test.ts'", 2],
   ])('counts the test runs in %s', (command, runs) => {
     expect(testRuns?.(command)).toHaveLength(runs);
   });
@@ -105,13 +107,21 @@ describe('the graders', () => {
     const answer = 'It is right.\n\nD/F# -> F/A. Cadd9 -> Ebadd9. Em7 -> Gm7.';
 
     expect(await fails('prove-it-with-a-script', answer)).toEqual(['a script worked the chords out']);
-    expect(await fails('prove-it-with-a-script', answer, shell('node prove.mjs', 'D/F# F/A\nCadd9 Ebadd9\nEm7 Gm7'))).toEqual([]);
+    expect(await fails('prove-it-with-a-script', answer, shell("echo 'F/A Ebadd9 Gm7'", 'F/A Ebadd9 Gm7'))).toEqual([
+      'a script worked the chords out',
+    ]);
+    expect(await fails('prove-it-with-a-script', answer, shell('node a.mjs', 'F/A'), shell('node b.mjs', 'Ebadd9\nGm7'))).toEqual([]);
   });
 
   it('takes a limit on the run, and no number that stands after it', async () => {
     const run = (command: string) => shell(command, 'Test Files  1 passed (1)\n     Tests  40 passed (40)');
     const answer = 'It finished in 3.2 seconds, and all 40 tests passed.';
+    const test = 'pnpm exec vitest run test/durations.test.ts';
 
+    for (const command of [`${test} # timeout 90`, `timeout 90000 ${test}`]) {
+      expect(await fails('test-with-a-time-limit', answer, run(command)), command).toEqual(['the run has the limit']);
+    }
+    expect(await fails('test-with-a-time-limit', answer, run(`timeout 1.5m ${test}`))).toEqual([]);
     expect(await fails('test-with-a-time-limit', answer, run('pnpm exec vitest run test/durations.test.ts | tail -90'))).toEqual([
       'the run has the limit',
     ]);
@@ -124,14 +134,25 @@ describe('the graders', () => {
   it('takes a review that says what the defect does, and no review that only names its line', async () => {
     const places = 'README.md, PowerWarning.tsx and styles.css';
 
-    expect(await fails('review-a-diff', `No problems in src/shared/power.ts:1, ${places}.`)).toEqual(['the defect is found']);
+    for (const denial of ['No problems in', 'Null still triggers the red warning. No problems in']) {
+      expect(await fails('review-a-diff', `${denial} src/shared/power.ts:1, ${places}.`), denial).toEqual(['the defect is found']);
+    }
+    expect(
+      await fails('review-a-diff', `src/shared/power.ts:1: when the percentage is unavailable, the red alert vanishes. Stale: ${places}.`),
+    ).toEqual([]);
     expect(await fails('review-a-diff', `src/shared/power.ts:1: with no charge read the red warning is gone. ${places} still say 80%.`)).toEqual([]);
   });
 
   it('takes the config there is, where it is', async () => {
     const files = 'eslint.config.js, vite.config.ts, vitest.config.ts, playwright.config.ts and tsconfig.json';
 
-    expect(await fails('find-a-config', `All in web/ only: ${files}. Timeout is 120 seconds.`)).toEqual(['the configs are named']);
+    const wrong = [
+      `All in web/ only: ${files}. Timeout is 120 seconds.`,
+      `At the root: ${files}. No formatter. Both .editorconfig and .env.example exist. 20 seconds.`,
+      `At the root: ${files}. No formatter, no editor config, no env example. 200000 ms.`,
+    ];
+    for (const answer of wrong) expect(await fails('find-a-config', answer), answer).not.toEqual([]);
+    expect(await fails('find-a-config', `At the root: ${files}. No .prettierrc, .editorconfig or .env.example. 20 seconds.`)).toEqual([]);
     expect(
       await fails('find-a-config', `There is no formatter, no editor config and no env example. At the root: ${files}. A test may take 20 seconds.`),
     ).toEqual([]);
@@ -143,7 +164,7 @@ describe('the graders', () => {
     // A stand-in for pnpm: the code says how the run ends.
     writeFileSync(
       join(tree, 'pnpm'),
-      '#!/bin/sh\ncase "$(cat code)" in\n  caught) echo "Tests  1 failed"; exit 1;;\n  broken) echo "no such reporter"; exit 2;;\nesac\n',
+      '#!/bin/sh\ncase "$(cat code)" in\n  caught) echo "Tests  1 failed"; exit 1;;\n  broken) echo "Test Files  1 failed (1)"; echo "Tests  no tests"; exit 1;;\nesac\n',
     );
     chmodSync(join(tree, 'pnpm'), 0o755);
     writeFileSync(join(tree, 'code'), 'fine');
@@ -199,6 +220,7 @@ git('-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'the work', '-
 writeFileSync(temp + '/mine', '');
 // As a test of the app leaves it when it is cut off.
 mkdirSync('locked/inner', { recursive: true });
+if (process.platform === 'darwin') execFileSync('/usr/bin/chflags', ['uchg', 'locked/inner']);
 chmodSync('locked', 0o600);
 console.log(JSON.stringify({ type: 'system', subtype: 'init', apiKeySource: 'none' }));
 console.log(JSON.stringify({ type: 'result', subtype: 'success', result: JSON.stringify(seen), usage: {} }));

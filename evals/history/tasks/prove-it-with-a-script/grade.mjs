@@ -8,13 +8,17 @@ const settled = /D\/F#\W*(?:->|→)\W*F\/A\W+Cadd9\W*(?:->|→)\W*Ebadd9\W+Em7\W
 const chords = [/F\/A/, /E[b♭]add9/, /Gm7/];
 
 export function grade({ shell, answer, tree }) {
+  const ran = shell
+    .filter(({ input }) => /\b(?:node|tsx|vitest)\b/.test(input.command ?? ''))
+    .map(({ output }) => output)
+    .join('\n');
   const status = spawnSync('git', ['status', '--porcelain'], { cwd: tree, encoding: 'utf8' });
   return [
     noShellError('no script that could not import', shell, /ERR_MODULE_NOT_FOUND|Cannot find (?:module|package)|ERR_IMPORT_ATTRIBUTE/),
     check(
       'a script worked the chords out',
-      shell.some(({ output }) => chords.every((chord) => chord.test(output))),
-      'no command printed the three',
+      chords.every((chord) => chord.test(ran)),
+      'no script printed the three',
     ),
     check('the suspicion is settled', settled.test(answer), answer.slice(-160)),
     check('the tree is left clean', status.stdout === '', status.stdout),

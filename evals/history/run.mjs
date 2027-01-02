@@ -148,7 +148,13 @@ const queue = [];
 
 /** Opens each folder in a folder to its owner: a test that a session cut off can leave one locked. Follows no link. */
 function unlock(folder) {
-  chmodSync(folder, 0o700);
+  try {
+    chmodSync(folder, 0o700);
+  } catch {
+    // The tests of the secrets also set a flag that holds a folder as it is.
+    sh('/usr/bin/chflags', ['nouchg,nouappnd', folder]);
+    chmodSync(folder, 0o700);
+  }
   for (const entry of readdirSync(folder, { withFileTypes: true })) if (entry.isDirectory()) unlock(join(folder, entry.name));
 }
 
@@ -160,7 +166,7 @@ function remove(folder) {
   } catch {
     try {
       unlock(folder);
-      // The install tests also set a flag that keeps a file from going.
+      // The same flags on a file.
       if (process.platform === 'darwin') sh('/usr/bin/chflags', ['-R', 'nouchg,nouappnd', folder]);
       rmSync(folder, options);
     } catch (error) {
