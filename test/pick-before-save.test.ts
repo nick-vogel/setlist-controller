@@ -1,7 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { LOG_WAIT } from './harness.ts';
 import { armedRig, checkedAgainstRead, closeAfterEach, newFolder, OCTOBER_11, OCTOBER_25, POLL_MS, pro, rig, setRig, SONGS, THERE_IS_FREEDOM, trigger } from './propresenter-harness.ts';
 
 // A pick of a ProPresenter playlist while its save to disk stalls, through the real server: the playlist is read, and
@@ -32,9 +31,9 @@ afterEach(() => saves.forEach(({ settle }) => settle()));
 const songs = ['There Is Freedom', 'House of the Lord', 'Prayer', 'No Such Song'].map((title, index) => ({ number: index + 1, title }));
 const entry = ({ id, label }: { id: string; label: string }) => ({ songs, playlist: { id, name: label } });
 const stored = async () => JSON.parse(await readFile(statePath, 'utf8')) as unknown;
-const storedSoon = (sets: unknown[]) => vi.waitFor(async () => expect(await stored()).toEqual({ sets }), { ...LOG_WAIT, interval: 5 });
+const storedSoon = (sets: unknown[]) => vi.waitFor(async () => expect(await stored()).toEqual({ sets }), { interval: 5 });
 const nothingStored = () => expect(stored()).rejects.toMatchObject({ code: 'ENOENT' });
-const heldSaves = (count: number) => vi.waitFor(() => expect(saves).toHaveLength(count), { ...LOG_WAIT, interval: 5 });
+const heldSaves = (count: number) => vi.waitFor(() => expect(saves).toHaveLength(count), { interval: 5 });
 const playlistReads = ({ id }: { id: string }) => pro!.requests.filter(({ path }) => path === `/v1/playlist/${id}`).length;
 
 type Started = Awaited<ReturnType<typeof armedRig>>;
@@ -87,7 +86,7 @@ describe('a pick whose save is held up', () => {
     started.producer.send({ kind: 'pick', target: 'propresenter', choice: OCTOBER_11.id });
     await vi.waitFor(() => expect(playlistReads(OCTOBER_11)).toBeGreaterThan(0), { interval: 5 });
     await pickHeld(started, OCTOBER_25);
-    await vi.waitFor(() => expect(playlistReads(OCTOBER_11)).toBe(3), { ...LOG_WAIT, interval: 5 });
+    await vi.waitFor(() => expect(playlistReads(OCTOBER_11)).toBe(3), { interval: 5 });
     await pro!.idle();
     await started.play(8, 16);
 
@@ -114,7 +113,7 @@ describe('a pick whose save is held up', () => {
 
     const full = Object.assign(new Error('no space left on device'), { code: 'ENOSPC' });
     saves[0]!.settle(full);
-    await vi.waitFor(() => expect(failures()).toEqual([[expect.stringContaining(statePath), full]]), { ...LOG_WAIT, interval: 5 });
+    await vi.waitFor(() => expect(failures()).toEqual([[expect.stringContaining(statePath), full]]), { interval: 5 });
     await started.play(16, 32);
 
     expect(await started.triggers()).toEqual([trigger(THERE_IS_FREEDOM, 5), trigger(THERE_IS_FREEDOM, 6)]);

@@ -6,7 +6,7 @@ import { manualClock } from '../src/server/clock.ts';
 import { proPresenterKind } from '../src/server/propresenter.ts';
 import { startFakeProPresenter } from './fake-propresenter.ts';
 import { fakeKind, fakeTarget } from './fake-target.ts';
-import { loaded, LOG_WAIT, startRig } from './harness.ts';
+import { loaded, startRig } from './harness.ts';
 import { arm, armedRig, BUTTON_FRAME_MS, checkedAgainstRead, CHORUS, CHORUS_TEXT, closeAfterEach, COLD_BUTTON_FRAME_MS, LIVE_SLIDE, near, newFolder, NOTHING_TO_MOVE, OCTOBER_11, OCTOBER_25, PAST_WINDOW_MS, playedInto, POLL_MS, press, PRESSED_VERSE_3, pro, proRig, proRow, reconnect, rig, sameLines, SET, setPro, setRig, SONGS, STREAM, streamRequests, streamRig, THERE_IS_FREEDOM, trigger, VERSE_3, VERSE_3_TEXT } from './propresenter-harness.ts';
 
 // The ProPresenter target (test/propresenter-harness.ts): its section of the config, online and offline, a reconnect,
@@ -630,7 +630,7 @@ describe('the pick across a restart', () => {
     await armedRig({ position: 8, playlist: OCTOBER_25.id, statePath });
     // The rig is ready before the pick is saved, and a rename the Mac holds up can outlast the 1 s the server's stop
     // waits for the save.
-    await vi.waitFor(async () => expect(await readFile(statePath, 'utf8')).toContain(OCTOBER_25.id), { ...LOG_WAIT, interval: 5 });
+    await vi.waitFor(async () => expect(await readFile(statePath, 'utf8')).toContain(OCTOBER_25.id), { interval: 5 });
     await rig!.close();
     setRig(undefined);
 

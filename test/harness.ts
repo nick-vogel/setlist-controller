@@ -548,11 +548,6 @@ export async function removeLogDirs(): Promise<void> {
   await Promise.all(logFolders.splice(0).map((folder) => rm(folder, { recursive: true, force: true })));
 }
 
-// The options of a vi.waitFor on the lateness log, on a file of picks, or on anything else a busy Mac holds up: the server
-// moves and writes each file, and a rename can stall for seconds. Every vi.waitFor has this limit by default now
-// (test/wait-for.ts), so this only says why a wait may be long.
-export const LOG_WAIT = { timeout: WAIT_TIMEOUT_MS };
-
 // The lateness log's lines, each parsed, or none while there is no file.
 export async function linesOf(path: string): Promise<Record<string, unknown>[]> {
   const text = await readFile(path, 'utf8').catch(() => '');
