@@ -323,17 +323,19 @@ function paidByOf(stream) {
 }
 
 /**
- * Runs one session in `cwd`, a folder of its own, since what works in there ends with the session.
+ * Runs one session in `cwd`, a folder of its own, since what works in there ends with the session, with its temporary files
+ * in `temp`. Without that, every session on this Mac has the same `$TMPDIR`, and one's `rm -rf "$TMPDIR/mut"` takes
+ * another's work.
  * Answers its stream, stopping it after `minutes`, or undefined when `stopSessions` ended it. Throws
  * as soon as the stream says that anything but the signed-in plan pays for it.
  */
-export async function runSession({ command = 'claude', args, cwd, prompt, minutes }) {
+export async function runSession({ command = 'claude', args, cwd, temp, prompt, minutes }) {
   if (stopping) return undefined;
   const began = Date.now();
   const tree = realpathSync.native(cwd);
   const child = spawn(command, args, {
     cwd,
-    env: { ...sessionEnv(), SESSION_FOLDER: tree },
+    env: { ...sessionEnv(), SESSION_FOLDER: tree, CLAUDE_CODE_TMPDIR: temp },
     stdio: ['pipe', 'pipe', 'pipe'],
     detached: true,
   });

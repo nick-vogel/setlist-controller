@@ -114,6 +114,9 @@ const tasks = await Promise.all(
 mkdirSync(out, { recursive: true });
 mkdirSync(scratchRoot, { recursive: true });
 const scratch = mkdtempSync(join(scratchRoot, 'run-'));
+// Short, and not in `scratch`: Claude Code puts a long path aside for the folder that all sessions share
+// (code.claude.com/docs/en/env-vars, CLAUDE_CODE_TMPDIR).
+const temps = mkdtempSync('/tmp/sce-');
 /** The folders of results: all of `--out`, or only its labels where it holds more, such as `~`. */
 function resultFolders() {
   const all = real(values.out);
@@ -170,6 +173,7 @@ function remove(folder) {
 async function cleanUp() {
   queue.length = 0;
   await stopSessions();
+  remove(temps);
   if (values.keep) console.log(`The trees are in ${scratch}`);
   else remove(scratch);
 }
@@ -186,6 +190,7 @@ const rows = [];
 
 async function runOne(template, treeId, task, trial) {
   const tree = join(scratch, `${task.id}-${trial}`);
+  const temp = mkdtempSync(join(temps, 't'));
   copyTemplate(template, tree);
   try {
     if (task.setup) {
@@ -196,6 +201,7 @@ async function runOne(template, treeId, task, trial) {
       command: values.agent,
       args: argsOf(task),
       cwd: tree,
+      temp,
       prompt: task.prompt,
       minutes: task.minutes ?? defaults.minutes,
     });
@@ -231,6 +237,7 @@ async function runOne(template, treeId, task, trial) {
         .join('')}`,
     );
   } finally {
+    remove(temp);
     if (!values.keep) remove(tree);
   }
 }

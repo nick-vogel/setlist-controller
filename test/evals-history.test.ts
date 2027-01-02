@@ -118,10 +118,12 @@ describe('the runner', () => {
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).trim();
-const seen = { prompt: readFileSync(0, 'utf8'), rules: readFileSync('AGENTS.md', 'utf8'), evals: existsSync('evals'), reviews: readdirSync('docs/reviews'), log: git('log', '--format=%s'), remotes: git('remote') };
+const temp = process.env.CLAUDE_CODE_TMPDIR ?? process.env.TMPDIR;
+const seen = { prompt: readFileSync(0, 'utf8'), rules: readFileSync('AGENTS.md', 'utf8'), evals: existsSync('evals'), reviews: readdirSync('docs/reviews'), log: git('log', '--format=%s'), remotes: git('remote'), temp: readdirSync(temp) };
 writeFileSync('done.txt', 'done');
 git('add', '.');
 git('commit', '-qm', 'the work');
+writeFileSync(temp + '/mine', '');
 // As a test of the app leaves it when it is cut off.
 mkdirSync('locked/inner', { recursive: true });
 chmodSync('locked', 0o600);
@@ -170,9 +172,11 @@ console.log(JSON.stringify({ type: 'result', subtype: 'success', result: JSON.st
 
   it('gives the session the edited tree, with no history, remote or evals, and writes a row', () => {
     const { dir, run, git } = start();
-    const result = run('--out', join(dir, 'out'));
-    const row = JSON.parse(readFileSync(join(dir, 'out/run/rows.jsonl'), 'utf8')) as { checks: Check[] };
-    const { answer } = readTranscript?.(readFileSync(join(dir, 'out/run/one-1.jsonl'), 'utf8')) as { answer: string };
+    const result = run('--out', join(dir, 'out'), '--trials', '2');
+    const [row] = readFileSync(join(dir, 'out/run/rows.jsonl'), 'utf8')
+      .split('\n')
+      .map((line) => JSON.parse(line || '{}') as { checks: Check[] }) as [{ checks: Check[] }];
+    const { answer } = readTranscript?.(readFileSync(join(dir, 'out/run/one-2.jsonl'), 'utf8')) as { answer: string };
 
     expect(result.stderr).toBe('');
     expect(JSON.parse(answer)).toEqual({
@@ -182,8 +186,9 @@ console.log(JSON.stringify({ type: 'result', subtype: 'success', result: JSON.st
       reviews: ['other'],
       log: 'The tree the session starts from',
       remotes: '',
+      temp: [],
     });
-    expect(row).toMatchObject({ task: 'one', trial: 1, pass: true });
+    expect(row).toMatchObject({ task: 'one', pass: true });
     expect(row.checks.length, "the task's check and the habits").toBeGreaterThan(1);
     expect(readdirSync(join(dir, 'setlist-controller-history-evals')), 'a folder it cannot enter goes too').toEqual([]);
     expect(git('status', '--porcelain').stdout, 'the real index is untouched').toBe(' M AGENTS.md\n');
