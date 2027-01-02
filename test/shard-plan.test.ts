@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { TestSpecification, Vitest } from 'vitest/node';
-import { mergeTimings, planShards, timingsFromReport } from './shard-plan.ts';
+import { mergeTimings, planShards, timingsFromReport, weigh } from './shard-plan.ts';
 import { ShardSequencer } from './shard-sequencer.ts';
 
 // How CI splits the test files over its shards (setlist-controller#227): by each file's recorded seconds, so that every
@@ -36,13 +36,11 @@ describe('planShards', () => {
     expect(planShards([...files].reverse(), seconds, 3)).toEqual(planShards(files, seconds, 3));
   });
 
-  it('weighs a file with no recorded seconds, such as a new one, as the median of the recorded files', () => {
-    const seconds = { 'test/a.test.ts': 30, 'test/b.test.ts': 10, 'test/c.test.ts': 20 };
-    // The new file weighs 20, so it goes beside b (10), not beside a (30).
-    expect(planShards([...Object.keys(seconds), 'test/new.test.ts'], seconds, 2)).toEqual([
-      ['test/a.test.ts', 'test/b.test.ts'],
-      ['test/c.test.ts', 'test/new.test.ts'],
-    ]);
+  it('weighs a file with no recorded seconds, such as a new one, as one of the slowest tenth of the recorded files', () => {
+    // 20 recorded files of 1 to 20 s, so the slowest tenth is the files of 19 and 20 s.
+    const seconds = Object.fromEntries(Array.from({ length: 20 }, (_, i) => [`test/f${i}.test.ts`, i + 1]));
+    expect(weigh(seconds)('test/new.test.ts')).toBe(19_000);
+    expect(weigh(seconds)('test/f3.test.ts')).toBe(4000);
   });
 
   it('spreads files of equal seconds by count, as files recorded at 0 seconds, or every file when nothing is recorded', () => {
@@ -112,19 +110,20 @@ describe('ShardSequencer', () => {
     expect(paths(await sequencer().sort(specs(files)))).toEqual(['test/large.test.ts', 'test/medium.test.ts', 'test/small.test.ts']);
   });
 
-  it("starts a file with no recorded seconds among the median files, and files with none recorded in Vitest's order", async () => {
-    // The new files weigh the median, 10 s, as medium does, and files of equal seconds keep Vitest's order.
+  it("starts a file with no recorded seconds among the slowest files, and files with none recorded in Vitest's order", async () => {
+    // The new files weigh 30 s, as small does, and files of equal seconds keep Vitest's order.
     expect(paths(await sequencer(oneShard).sort(specs(Object.keys(bytes))))).toEqual([
-      'test/small.test.ts', 'test/new-large.test.ts', 'test/medium.test.ts', 'test/new-small.test.ts', 'test/large.test.ts',
+      'test/new-large.test.ts', 'test/new-small.test.ts', 'test/small.test.ts', 'test/medium.test.ts', 'test/large.test.ts',
     ]);
     const unrecorded = ['test/new-small.test.ts', 'test/new-large.test.ts'];
     expect(paths(await sequencer(oneShard).sort(specs(unrecorded)))).toEqual(['test/new-large.test.ts', 'test/new-small.test.ts']);
   });
 
-  it("weighs a file with no recorded seconds by the whole suite's median, not by its shard's", async () => {
-    // The median of the suite is 10 s, and of the two recorded files here 30 s.
-    const files = ['test/large.test.ts', 'test/small.test.ts', 'test/new-large.test.ts'];
-    expect(paths(await sequencer(oneShard).sort(specs(files)))).toEqual(['test/small.test.ts', 'test/new-large.test.ts', 'test/large.test.ts']);
+  it("weighs a file with no recorded seconds by the whole suite's seconds, not by its shard's", async () => {
+    // By the suite the new file weighs 30 s and starts first. By the two recorded files here it would weigh 10 s, as medium
+    // does, and start after it, in Vitest's order.
+    const files = ['test/large.test.ts', 'test/medium.test.ts', 'test/new-small.test.ts'];
+    expect(paths(await sequencer(oneShard).sort(specs(files)))).toEqual(['test/new-small.test.ts', 'test/medium.test.ts', 'test/large.test.ts']);
   });
 
   it('starts every file once over all the shards, each shard longest first', async () => {
@@ -134,10 +133,11 @@ describe('ShardSequencer', () => {
       const shard = sequencer({ index, count: 2 });
       started.push(paths(await shard.sort(await shard.shard(files))));
     }
-    // small (30) weighs as much as medium and the two new files (10 each), so large (1) goes to the shard with fewer files.
+    // small and the two new files weigh 30 each, so one shard takes two of them and the other the third with medium (10) and
+    // large (1).
     expect(started).toEqual([
-      ['test/small.test.ts', 'test/large.test.ts'],
-      ['test/new-large.test.ts', 'test/medium.test.ts', 'test/new-small.test.ts'],
+      ['test/new-large.test.ts', 'test/small.test.ts'],
+      ['test/new-small.test.ts', 'test/medium.test.ts', 'test/large.test.ts'],
     ]);
   });
 });

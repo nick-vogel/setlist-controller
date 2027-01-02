@@ -25,10 +25,12 @@ export function planShards(files: string[], seconds: Record<string, number>, cou
 /** What a file weighs, in whole milliseconds, by its path. */
 export function weigh(seconds: Record<string, number>): (file: string) => number {
   const recorded = Object.values(seconds).sort((a, b) => a - b);
-  // A file with no recorded seconds, such as a new one, weighs the median of every recorded file, so the split and the
-  // order within a shard weigh it alike. A suite with none recorded has files of equal weight, so the shards take them by
-  // count and start them in Vitest's order.
-  const fallback = recorded[Math.floor(recorded.length / 2)] ?? 0;
+  // A file with no recorded seconds, such as a new one, weighs as one of the slowest tenth of the recorded files. Most files
+  // take under a second, so the median started a new file of 26 s late in a full shard, whose tests then took about
+  // twice as long as any other shard's (CI runs 53104556095 to 53104720278, 2027-01-01). A new fast file weighed too high
+  // costs its shard far less. A suite with none recorded has files of equal weight, so the shards take them by count and
+  // start them in Vitest's order.
+  const fallback = recorded[Math.floor(recorded.length * 0.9)] ?? 0;
   // In whole milliseconds, since tenths of a second added as floats leave equal shards a hair apart.
   return (file) => Math.round((seconds[file] ?? fallback) * 1000);
 }
