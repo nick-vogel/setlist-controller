@@ -5,8 +5,8 @@
 #
 # - zsh refuses to start a command when an unquoted glob matches no file, as in `ls .prettierrc* vite.config.*`. Bash passes
 #   such a glob on as it stands. Only zsh has the builtin, and $ZSH_VERSION would not tell, since a bash started from zsh
-#   can inherit it.
-# - macOS has no `timeout`. .claude/bin holds one, last in the PATH, so an installed one comes first.
+#   can inherit it. So `rm known missing-*` removes what it does name, as in bash, where zsh would stop.
+# - macOS has no `timeout`. .claude/bin holds one, and it joins the PATH only where none is installed.
 [ -n "$CLAUDE_ENV_FILE" ] || exit 0
 bin="$(cd "$(dirname "$0")/../bin" && pwd)" || exit 0
 quoted=$(printf '%s' "$bin" | sed "s/'/'\\\\''/g")
@@ -17,4 +17,8 @@ add() {
   grep -qxF -- "$1" "$CLAUDE_ENV_FILE" 2>/dev/null || printf '\n%s\n' "$1" >>"$CLAUDE_ENV_FILE"
 }
 add 'builtin setopt NO_NOMATCH 2>/dev/null || :'
-add "export PATH=\"\$PATH\":'$quoted'"
+# A `:` in the checkout's path would split into other folders to run commands from, and no quoting escapes it.
+case $bin in
+  *:*) ;;
+  *) add "command -v timeout >/dev/null 2>&1 || export PATH=\"\$PATH\":'$quoted'" ;;
+esac

@@ -1,8 +1,8 @@
-import { spawnSync } from 'node:child_process'
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { spawn, spawnSync } from 'node:child_process'
+import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { describe, expect, it, onTestFinished } from 'vitest'
+import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { REPO_ROOT } from './set-builder-harness.ts'
 
 // What a Claude Code session's shell commands run with in this repository: the SessionStart hook
@@ -50,10 +50,27 @@ describe('the session shell hook', () => {
     },
   )
 
-  it('keeps an installed timeout before its own', () => {
-    const path = spawnSync('/bin/bash', ['-c', `. "${envFile(1)}"; printf %s "$PATH"`], { encoding: 'utf8' }).stdout
+  /** The PATH that a shell has after the hook, in a session with that PATH. */
+  const pathAfter = (path: string, file = envFile(1)) =>
+    spawnSync('/bin/bash', ['-c', `. "${file}"; printf %s "$PATH"`], { env: { PATH: path }, encoding: 'utf8' }).stdout
 
-    expect(path).toBe(`${process.env.PATH}:${join(REPO_ROOT, '.claude/bin')}`)
+  it('leaves the PATH alone where a timeout is installed, as on Linux, and adds its own last where none is', () => {
+    const [installed, bare] = [scratch(), scratch()]
+    writeFileSync(join(installed, 'timeout'), '', { mode: 0o755 })
+
+    expect(pathAfter(installed)).toBe(installed)
+    expect(pathAfter(bare)).toBe(`${bare}:${join(REPO_ROOT, '.claude/bin')}`)
+  })
+
+  it('adds no PATH for a checkout whose path holds the separator, which no quoting escapes', () => {
+    const copy = join(scratch(), 'two::files')
+    cpSync(join(REPO_ROOT, '.claude/hooks'), join(copy, 'hooks'), { recursive: true })
+    cpSync(join(REPO_ROOT, '.claude/bin'), join(copy, 'bin'), { recursive: true })
+    const file = join(scratch(), 'env.sh')
+    spawnSync(join(copy, 'hooks/session-shell.sh'), { env: { ...process.env, CLAUDE_ENV_FILE: file } })
+
+    expect(readFileSync(file, 'utf8')).toContain('NO_NOMATCH')
+    expect(pathAfter('/nowhere', file)).toBe('/nowhere')
   })
 })
 
@@ -71,6 +88,31 @@ describe('the timeout', () => {
 
     expect(run('0.5', 'sh', '-c', `sleep 30 & echo $! > ${pid}; wait`).status).toBe(124)
     expect(spawnSync('kill', ['-0', readFileSync(pid, 'utf8').trim()]).status).not.toBe(0)
+  })
+
+  const isAlive = (pid: string) => spawnSync('kill', ['-0', readFileSync(pid, 'utf8').trim()]).status === 0
+
+  it('leaves nothing that ignores the signal behind, once the command itself has ended', async () => {
+    const pid = join(scratch(), 'pid')
+
+    expect(run('0.5', 'sh', '-c', `sh -c 'trap "" TERM; sleep 5; sleep 5' >/dev/null 2>&1 & echo $! > ${pid}; wait`).status).toBe(124)
+    await vi.waitFor(() => expect(isAlive(pid)).toBe(false))
+  })
+
+  it.each(['SIGINT', 'SIGQUIT'] as const)('passes %s on to the command', async (signal) => {
+    const pid = join(scratch(), 'pid')
+    const wrapper = spawn(timeout, ['20', 'sh', '-c', `echo $$ > ${pid}; exec sleep 20`], { stdio: 'ignore' })
+    await vi.waitFor(() => expect(existsSync(pid) && readFileSync(pid, 'utf8')).toMatch(/\d+\n/), 5000)
+    const ended = new Promise((resolve) => wrapper.on('close', resolve))
+    wrapper.kill(signal)
+    await ended
+
+    await vi.waitFor(() => expect(isAlive(pid)).toBe(false))
+  })
+
+  it('waits out a time longer than a timer can hold', () => {
+    expect(run('-k', '30d', '0.2', 'sh', '-c', 'trap "" TERM; sleep 0.5; exit 3')).toMatchObject({ status: 124, stderr: '' })
+    expect(run('30d', 'true')).toMatchObject({ status: 0, stderr: '' })
   })
 
   it('kills a command that ignores the signal, once the time after it is up', () => {

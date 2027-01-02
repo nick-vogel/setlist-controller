@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 // `timeout` for the shell of a Claude Code session on a Mac, which has none (.claude/hooks/session-shell.sh).
 // `timeout [-k <duration>] [-s <signal>] <duration> <command> [<argument> ...]`, as GNU coreutils has it: it ends the
-// command and all it started when the time is up and exits 124, or 137 when the signal was KILL. Otherwise it exits as the
-// command did.
+// command when the time is up and exits 124, or 137 when the signal was KILL. Otherwise it exits as the command did. The
+// signal goes to the command's process group, so Vitest's workers end with it. A process that made a group of its own gets
+// none, as with GNU's.
 import { spawn } from 'node:child_process';
 import { constants } from 'node:os';
 import { parseArgs } from 'node:util';
@@ -12,10 +13,11 @@ const fail = (message, code = 125) => {
   console.error(`timeout: ${message}`);
   process.exit(code);
 };
-// In milliseconds. 0 is no limit, as GNU's is.
+// In milliseconds. 0 is no limit, as GNU's is. setTimeout holds 2^31 - 1 ms at most and runs at once past it, and 24 days is
+// as good as any longer time.
 const duration = (text) => {
   const [, count, unit = 's'] = /^(\d+\.?\d*|\.\d+)([smhd])?$/.exec(text ?? '') ?? fail(`invalid time interval '${text ?? ''}'`);
-  return Number(count) * seconds[unit] * 1000;
+  return Math.min(Number(count) * seconds[unit] * 1000, 2 ** 31 - 1);
 };
 const signalNumber = (code) => 128 + (constants.signals[code] ?? 0);
 
@@ -54,8 +56,7 @@ const send = (code) => {
 child.on('error', ({ code }) => fail(`failed to run command '${command}': ${code}`, code === 'ENOENT' ? 127 : 126));
 
 let sent;
-// setTimeout holds 2^31 - 1 ms at most, and runs at once past it.
-if (wait > 0 && wait < 2 ** 31) {
+if (wait > 0) {
   setTimeout(() => {
     sent = signal;
     send(signal);
@@ -67,9 +68,11 @@ if (wait > 0 && wait < 2 ** 31) {
     }
   }, wait);
 }
-for (const code of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(code, () => send(code));
+for (const code of ['SIGINT', 'SIGTERM', 'SIGHUP', 'SIGQUIT']) process.on(code, () => send(code));
 child.on('exit', (code, ended) => {
   const status = code ?? signalNumber(ended);
   if (sent === undefined) process.exit(status);
+  // What ignored the signal would stay behind with no one to end it.
+  send('SIGKILL');
   process.exit(sent === 'SIGKILL' ? 137 : 124);
 });
