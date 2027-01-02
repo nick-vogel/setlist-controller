@@ -36,13 +36,6 @@ describe('planShards', () => {
     expect(planShards([...files].reverse(), seconds, 3)).toEqual(planShards(files, seconds, 3));
   });
 
-  it('weighs a file with no recorded seconds, such as a new one, as one of the slowest tenth of the recorded files', () => {
-    // 20 recorded files of 1 to 20 s, so the slowest tenth is the files of 19 and 20 s.
-    const seconds = Object.fromEntries(Array.from({ length: 20 }, (_, i) => [`test/f${i}.test.ts`, i + 1]));
-    expect(weigh(seconds)('test/new.test.ts')).toBe(19_000);
-    expect(weigh(seconds)('test/f3.test.ts')).toBe(4000);
-  });
-
   it('spreads files of equal seconds by count, as files recorded at 0 seconds, or every file when nothing is recorded', () => {
     const files = ['test/a.test.ts', 'test/b.test.ts', 'test/c.test.ts'];
     expect(planShards(files, { 'test/a.test.ts': 0, 'test/b.test.ts': 0, 'test/c.test.ts': 0 }, 2).map((shard) => shard.length)).toEqual([2, 1]);
@@ -56,6 +49,15 @@ describe('planShards', () => {
       'test/w.test.ts': 0, 'test/x.test.ts': 0, 'test/y.test.ts': 0, 'test/z.test.ts': 0,
     };
     expect(planShards(Object.keys(seconds), seconds, 2).map((shard) => shard.length)).toEqual([4, 3]);
+  });
+});
+
+describe('weigh', () => {
+  it('weighs a file with no recorded seconds, such as a new one, as one of the slowest tenth of the recorded files', () => {
+    // 20 recorded files of 1 to 20 s, so the slowest tenth is the files of 19 and 20 s.
+    const seconds = Object.fromEntries(Array.from({ length: 20 }, (_, i) => [`test/f${i}.test.ts`, i + 1]));
+    expect(weigh(seconds)('test/new.test.ts')).toBe(19_000);
+    expect(weigh(seconds)('test/f3.test.ts')).toBe(4000);
   });
 });
 
