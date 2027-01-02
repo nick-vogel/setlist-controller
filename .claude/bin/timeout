@@ -65,15 +65,16 @@ const groupIsAlive = () => {
 
 let sent;
 let asked = false;
+let timer;
 // When what is left of the group is killed, once the command itself has ended. Without -k it gets a second.
 let end;
 const ask = (code) => {
   asked = true;
-  end ??= Date.now() + (grace || 1000);
+  end = Date.now() + (grace || 1000);
   send(code);
 };
 if (wait > 0) {
-  setTimeout(() => {
+  timer = setTimeout(() => {
     sent = signal;
     ask(signal);
     if (grace) {
@@ -86,6 +87,7 @@ if (wait > 0) {
 }
 for (const code of ['SIGINT', 'SIGTERM', 'SIGHUP', 'SIGQUIT']) process.on(code, () => ask(code));
 child.on('exit', (code, ended) => {
+  clearTimeout(timer);
   const status = sent === undefined ? (code ?? signalNumber(ended)) : sent === 'SIGKILL' ? 137 : 124;
   // What the command left behind in its group is ended too, where GNU's leaves it: no one else would.
   const finish = () => {

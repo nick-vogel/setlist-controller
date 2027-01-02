@@ -111,6 +111,18 @@ describe('the timeout', () => {
     expect(existsSync(done)).toBe(true)
   })
 
+  it('sends no second signal to what cleans up after a signal that was passed on', async () => {
+    const [ready, signals] = [join(scratch(), 'ready'), join(scratch(), 'signals')]
+    const worker = `trap 'echo TERM >> ${signals}' TERM; echo > ${ready}; for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do sleep 0.1; done`
+    const wrapper = spawn(timeout, ['-k', '2', '1.5', 'sh', '-c', '"$@" & wait', 'sh', 'sh', '-c', worker], { stdio: 'ignore' })
+    const ended = new Promise((resolve) => wrapper.on('close', resolve))
+    await vi.waitFor(() => expect(existsSync(ready)).toBe(true), 1400)
+    wrapper.kill('SIGTERM')
+    await ended
+
+    expect(readFileSync(signals, 'utf8')).toBe('TERM\n')
+  })
+
   it.each(['SIGINT', 'SIGQUIT'] as const)('passes %s on, and leaves nothing that the command started', async (signal) => {
     const pid = join(scratch(), 'pid')
     const wrapper = spawn(timeout, ['20', 'sh', '-c', `sleep 20 & echo $! > ${pid}; wait`], { stdio: 'ignore' })
