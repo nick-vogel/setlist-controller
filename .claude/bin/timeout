@@ -1,0 +1,100 @@
+#!/usr/bin/env node
+// `timeout` for the shell of a Claude Code session on a Mac, which has none (.claude/hooks/session-shell.sh).
+// `timeout [-k <duration>] [-s <signal>] <duration> <command> [<argument> ...]`, as GNU coreutils has it: it ends the
+// command when the time is up and exits 124, or 137 when the signal was KILL. Otherwise it exits as the command did. The
+// signal goes to the command's process group, so Vitest's workers end with it. A process that made a group of its own gets
+// none, as with GNU's.
+import { spawn } from 'node:child_process';
+import { constants } from 'node:os';
+import { parseArgs } from 'node:util';
+
+const seconds = { s: 1, m: 60, h: 3600, d: 86400 };
+const fail = (message, code = 125) => {
+  console.error(`timeout: ${message}`);
+  process.exit(code);
+};
+// In milliseconds. 0 is no limit, as GNU's is. setTimeout holds 2^31 - 1 ms at most and runs at once past it, and 24 days is
+// as good as any longer time.
+const duration = (text) => {
+  const [, count, unit = 's'] = /^(\d+\.?\d*|\.\d+)([smhd])?$/.exec(text ?? '') ?? fail(`invalid time interval '${text ?? ''}'`);
+  return Math.min(Number(count) * seconds[unit] * 1000, 2 ** 31 - 1);
+};
+const signalNumber = (code) => 128 + (constants.signals[code] ?? 0);
+
+// The options end at the first word that is none, which is the duration: what follows is the command's own.
+const args = process.argv.slice(2);
+let own = 0;
+while (args[own]?.startsWith('-')) own += /^(-k|-s|--kill-after|--signal)$/.test(args[own]) ? 2 : 1;
+let values;
+try {
+  ({ values } = parseArgs({
+    args: args.slice(0, own),
+    options: {
+      'kill-after': { type: 'string', short: 'k' },
+      signal: { type: 'string', short: 's', default: 'TERM' },
+    },
+  }));
+} catch (error) {
+  fail(error.message);
+}
+const [limit, command, ...rest] = args.slice(own);
+const wait = duration(limit);
+const grace = values['kill-after'] === undefined ? undefined : duration(values['kill-after']);
+if (command === undefined) fail('missing operand');
+const name = `SIG${values.signal.toUpperCase().replace(/^SIG/, '')}`;
+const signal = Object.entries(constants.signals).find(([known, number]) => known === name || String(number) === values.signal)?.[0] ?? fail(`${values.signal}: invalid signal`);
+
+// A group of its own, so the signal reaches what the command started too, such as Vitest's workers.
+const child = spawn(command, rest, { stdio: 'inherit', detached: true });
+const send = (code) => {
+  try {
+    process.kill(-child.pid, code);
+  } catch {
+    // The group has ended.
+  }
+};
+child.on('error', ({ code }) => fail(`failed to run command '${command}': ${code}`, code === 'ENOENT' ? 127 : 126));
+
+const groupIsAlive = () => {
+  try {
+    return process.kill(-child.pid, 0);
+  } catch {
+    return false;
+  }
+};
+
+let sent;
+let asked = false;
+let timer;
+// When what is left of the group is killed, once the command itself has ended. Without -k it gets a second.
+let end;
+const ask = (code) => {
+  asked = true;
+  end = Date.now() + (grace || 1000);
+  send(code);
+};
+if (wait > 0) {
+  timer = setTimeout(() => {
+    sent = signal;
+    ask(signal);
+    if (grace) {
+      setTimeout(() => {
+        sent = 'SIGKILL';
+        send('SIGKILL');
+      }, grace);
+    }
+  }, wait);
+}
+for (const code of ['SIGINT', 'SIGTERM', 'SIGHUP', 'SIGQUIT']) process.on(code, () => ask(code));
+child.on('exit', (code, ended) => {
+  clearTimeout(timer);
+  const status = sent === undefined ? (code ?? signalNumber(ended)) : sent === 'SIGKILL' ? 137 : 124;
+  // What the command left behind in its group is ended too, where GNU's leaves it: no one else would.
+  const finish = () => {
+    if (!asked || !groupIsAlive()) process.exit(status);
+    if (Date.now() < end) return setTimeout(finish, 20);
+    send('SIGKILL');
+    process.exit(status);
+  };
+  finish();
+});
