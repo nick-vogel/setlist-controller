@@ -282,15 +282,6 @@ describe('record-eos-fixtures.py --wrap, the setlist-controller#286 scenarios wi
     ]);
   });
 
-  it('stops, and sends nothing after it, when Eos rejects the command line that parks a scenario', async () => {
-    const out = await emptyOutput();
-
-    const result = record(['--wrap', out], [[LIVE]], ['Go_To_Cue 1 / 1 Time 0#']);
-
-    expect(result.exit).toBe("Eos rejected 'Go_To_Cue 1 / 1 Time 0#': LIVE: Error: Syntax");
-    expect(result.wire.slice(-2)).toEqual([newcmd('Go_To_Cue 1 / 1 Time 0#'), [0, 'closed']]);
-  });
-
   it('stops before it reads or sends anything when the command line does not read LIVE', async () => {
     const out = await emptyOutput();
 

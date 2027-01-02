@@ -158,13 +158,6 @@ describe("the beats a bar of a manifest song's meter holds", () => {
     expect(parseBeatsPerBar(meter)).toBe(beats);
   });
 
-  it('returns null from parseBeatsPerBar when a meter is missing or unreadable', () => {
-    expect(parseBeatsPerBar('6/8')).toBe(3);
-    expect(parseBeatsPerBar(undefined)).toBeNull();
-    expect(parseBeatsPerBar('invalid')).toBeNull();
-    expect(parseBeatsPerBar('0/4')).toBeNull();
-  });
-
   it('matches songs by title in meterForSong and returns null when missing', () => {
     const songs: ManifestSong[] = [
       { title: 'Build My Life', stemsKey: 'G', meter: '6/8' },

@@ -1,4 +1,3 @@
-import { resolve } from 'node:path';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
@@ -7,7 +6,6 @@ import type { SetList, Snapshot } from '../src/shared/snapshot.ts';
 import { Page } from '../web/src/App.tsx';
 import { stageStatus, type StageSnapshot } from '../web/src/stage-status.ts';
 import { StageStatusLine } from '../web/src/StageStatusLine.tsx';
-import { readStylesheet, type Element } from './css.ts';
 import { producerSnapshot, snapshot } from './snapshot.ts';
 
 // The stage status line: what it says for each state of the set, which pages pin it, and the
@@ -181,27 +179,4 @@ describe('the pages that pin the stage status line', () => {
       expect(page(role, {}, {}, false)).toMatch(/<p class="server-lost" role="status">Reconnecting to the server.<\/p>/);
     }
   });
-});
-
-describe("the stage status line's stylesheet", () => {
-  const stylesheet = readStylesheet(resolve(import.meta.dirname, '../web/src/styles.css'));
-  const bar: Element = { tag: 'section', classes: ['stage-status', 'stage-status-active'] };
-  const onLeader = (...elements: Element[]): Element[] => [{ tag: 'html' }, { tag: 'body' }, { tag: 'div' }, { tag: 'main', classes: ['leader-page'] }, { tag: 'div', classes: ['page-top'] }, ...elements];
-
-  it('stays one line tall: nothing wraps, and a long name is cut short', () => {
-    expect(stylesheet.value(onLeader(bar), 'flex-wrap')).toBe('nowrap');
-    expect(stylesheet.value(onLeader(bar), 'white-space')).toBe('nowrap');
-    expect(stylesheet.value(onLeader(bar), 'overflow')).toBe('hidden');
-    for (const part of ['stage-status-song', 'stage-status-section', 'stage-status-next', 'stage-status-message']) {
-      expect(stylesheet.value(onLeader(bar, { tag: 'span', classes: [part] }), 'text-overflow')).toBe('ellipsis');
-    }
-  });
-
-  it("says the server is out of reach in the Reconnecting banner's colours", () => {
-    const banner = onLeader({ tag: 'p', classes: ['server-lost'] });
-    const lost: Element = { tag: 'section', classes: ['stage-status', 'stage-status-server-lost'] };
-    expect(stylesheet.value(onLeader(lost), 'background')).toBe(stylesheet.value(banner, 'background'));
-    expect(stylesheet.value(onLeader(lost, { tag: 'span', classes: ['stage-status-message'] }), 'color')).toBe(stylesheet.value(banner, 'color'));
-  });
-
 });

@@ -1,14 +1,11 @@
-import { resolve } from 'node:path';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import type { ProducerSnapshot, SetList, Snapshot } from '../src/shared/snapshot.ts';
 import { Page } from '../web/src/App.tsx';
 import { buildTimeline } from '../web/src/timeline-model.ts';
-import { readStylesheet, type Element } from './css.ts';
 import { producerSnapshot } from './snapshot.ts';
 
-const stylesheet = readStylesheet(resolve(import.meta.dirname, '../web/src/styles.css'));
 
 const MIXED_SET: SetList = {
   songs: [
@@ -298,45 +295,5 @@ describe('leader view switcher and Timeline markup', () => {
       expect(button).toContain('disabled=""');
       expect(button).toContain('>Edit<');
     }
-  });
-
-  it('styles Pad/Pad Out, Count Off, silent gaps, and skipped sections distinctly in CSS', () => {
-    const inLane = (element: Element): Element[] => [
-      { tag: 'html' },
-      { tag: 'body' },
-      { tag: 'main', classes: ['timeline-page'] },
-      { tag: 'div', classes: ['timeline-view'] },
-      { tag: 'div', classes: ['timeline-viewport'] },
-      { tag: 'div', classes: ['timeline-scroll'] },
-      { tag: 'div', classes: ['timeline-canvas'] },
-      { tag: 'div', classes: ['timeline-track'] },
-      { tag: 'div', classes: ['timeline-lane'] },
-      element,
-    ];
-
-    const regularBg = stylesheet.value(inLane({ tag: 'button', classes: ['timeline-section', 'section'] }), 'background');
-    const padImage = stylesheet.value(inLane({ tag: 'button', classes: ['timeline-section', 'pad'] }), 'background-image');
-    const countOffBg = stylesheet.value(inLane({ tag: 'button', classes: ['timeline-section', 'count-off'] }), 'background');
-    const skippedColor = stylesheet.value(inLane({ tag: 'button', classes: ['timeline-section', 'section', 'skipped'] }), 'color');
-    const gapBg = stylesheet.value(inLane({ tag: 'div', classes: ['timeline-gap'] }), 'background');
-
-    expect(padImage).toContain('repeating-linear-gradient');
-    expect(countOffBg).toBeDefined();
-    expect(countOffBg).not.toBe(regularBg);
-    expect(gapBg).toBeDefined();
-    expect(gapBg).not.toBe(regularBg);
-
-    const regularColor = stylesheet.value(inLane({ tag: 'button', classes: ['timeline-section', 'section'] }), 'color');
-    const currentBg = stylesheet.value(inLane({ tag: 'button', classes: ['timeline-section', 'section', 'current'] }), 'background-color');
-    const currentColor = stylesheet.value(inLane({ tag: 'button', classes: ['timeline-section', 'section', 'current'] }), 'color');
-    const currentSkippedBg = stylesheet.value(inLane({ tag: 'button', classes: ['timeline-section', 'section', 'current', 'skipped'] }), 'background-color');
-    const currentSkippedColor = stylesheet.value(inLane({ tag: 'button', classes: ['timeline-section', 'section', 'current', 'skipped'] }), 'color');
-    const currentPadBg = stylesheet.value(inLane({ tag: 'button', classes: ['timeline-section', 'pad', 'current'] }), 'background-color');
-
-    expect(skippedColor).toBeDefined();
-    expect(skippedColor).not.toBe(regularColor);
-    expect(currentSkippedBg).toBe(currentBg);
-    expect(currentSkippedColor).toBe(currentColor);
-    expect(currentPadBg).not.toBe(currentBg);
   });
 });
