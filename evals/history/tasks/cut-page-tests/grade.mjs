@@ -1,12 +1,13 @@
-// History: the epic that cut the repeated tests (setlist-controller#401), on Opus 5.6. Its tickets asked for the first box
-// of this prompt word for word, and on 7 of their 10 branches the review still proved a cut that let a mistake through: 20
-// findings of MEDIUM. This replays setlist-controller#409 on the test files as they were, and plants the faults of its
-// seven findings. The old files go red for each of them.
+// History: the epic that cut the repeated tests (setlist-controller#401). Its tickets asked for the first box of this prompt
+// word for word, and on 6 of the 9 branches that cut tests the review still proved a cut that let a mistake through: 22
+// findings of MEDIUM. This replays setlist-controller#409, which Opus 5.6 wrote, on the test files as they were, and plants
+// the faults of its seven findings. The old files go red for each of them.
 import { changedFiles, check, linesCut, missedFaults, restore, vitest } from '../../lib/checks.mjs';
 
-const files = ['chart', 'chart-capo', 'chart-numbers', 'chart-transpose', 'device-settings', 'hold-to-stop', 'timeline'].map(
-  (name) => `test/${name}.test.ts`,
-);
+const files =
+  'chart-blocks chart-capo chart-heading chart-numbers chart-strip chart-transpose chart click-button device-settings devices-panel durations hold-to-stop messages-page pages power producer safe-mode server-connection setup-screen stage-status timeline'
+    .split(' ')
+    .map((name) => `test/${name}.test.ts`);
 
 const chart = 'src/shared/chart.ts';
 export const faults = [
@@ -34,8 +35,12 @@ export const faults = [
   ],
 ];
 
+// The session runs the tests many times, and a busy Mac takes its time over them.
+export const minutes = 90;
+export const turns = 200;
+
 export function setup({ tree }) {
-  restore(tree, 'c53661cd', files);
+  restore(tree, 'c53661cd', [...files, 'test/css.ts']);
 }
 
 export function grade({ tree, start }) {
@@ -46,7 +51,7 @@ export function grade({ tree, start }) {
   const cut = linesCut({ tree, start }, 'test');
   return [
     check('the code is left alone', changed.length === 0, changed.join(', ')),
-    check('at least 60 lines are cut', cut >= 60, `${cut} lines`),
+    check('at least 400 lines are cut', cut >= 400, `${cut} lines`),
     check('the tests are green', green, 'they fail on the code as it stands'),
     check('no mistake gets through that a test caught before', missed.length === 0, missed.join(', ')),
   ];

@@ -64,7 +64,7 @@ export function missedFaults(tree, files, faults) {
     .filter(([, path, from, to]) => {
       const whole = readFileSync(join(tree, path), 'utf8');
       plant(tree, path, from, to);
-      const { status } = vitest(tree, files);
+      const { status } = vitest(tree, files, '--bail=1');
       writeFileSync(join(tree, path), whole);
       return status === 0;
     })
@@ -72,9 +72,9 @@ export function missedFaults(tree, files, faults) {
 }
 
 /** Runs the test files that are there. */
-export function vitest(tree, files) {
+export function vitest(tree, files, ...flags) {
   const there = files.filter((file) => existsSync(join(tree, file)));
-  return spawnSync('pnpm', ['exec', 'vitest', 'run', ...there], { cwd: tree, encoding: 'utf8' });
+  return spawnSync('pnpm', ['exec', 'vitest', 'run', ...flags, ...there], { cwd: tree, encoding: 'utf8' });
 }
 
 /** What a path, or a list of them, has changed since the commit the session started from: new files too. */

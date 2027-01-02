@@ -122,22 +122,23 @@ function resultFolders() {
   return [out, ...labels.filter((label) => existsSync(join(label, 'rows.jsonl')))].map((path) => real(path));
 }
 
-const args = sessionArgs({
-  model: values.model,
-  effort: values.effort,
-  turns: defaults.turns,
-  user: !values['no-user'],
-  closed: [
-    ...new Set([
-      repo,
-      gitDir,
-      // `sessionSettings` closes ~/.t3 whole, and it can hold a hundred worktrees.
-      ...checkouts.filter((path) => !isIn(join(real(homedir()), '.t3'), path)),
-      ...resultFolders(),
-    ]),
-  ],
-  systemPromptFile: values['append-system-prompt-file'] && resolve(values['append-system-prompt-file']),
-});
+const argsOf = (task) =>
+  sessionArgs({
+    model: values.model,
+    effort: values.effort,
+    turns: task.turns ?? defaults.turns,
+    user: !values['no-user'],
+    closed: [
+      ...new Set([
+        repo,
+        gitDir,
+        // `sessionSettings` closes ~/.t3 whole, and it can hold a hundred worktrees.
+        ...checkouts.filter((path) => !isIn(join(real(homedir()), '.t3'), path)),
+        ...resultFolders(),
+      ]),
+    ],
+    systemPromptFile: values['append-system-prompt-file'] && resolve(values['append-system-prompt-file']),
+  });
 
 /** The runs still to start. */
 const queue = [];
@@ -179,16 +180,16 @@ async function runOne(template, treeId, task, trial) {
     const start = sh('git', ['rev-parse', 'HEAD'], { cwd: tree });
     const session = await runSession({
       command: values.agent,
-      args,
+      args: argsOf(task),
       cwd: tree,
       prompt: task.prompt,
-      minutes: defaults.minutes,
+      minutes: task.minutes ?? defaults.minutes,
     });
     if (!session) return;
     const file = join(out, `${task.id}-${trial}.jsonl`);
     await writeFile(file, session.stream);
     const transcript = readTranscript(session.stream);
-    const ended = session.timedOut ? `stopped after ${defaults.minutes} minutes` : transcript.ended;
+    const ended = session.timedOut ? `stopped after ${task.minutes ?? defaults.minutes} minutes` : transcript.ended;
     const checks =
       ended === 'success'
         ? [...(await task.grade({ ...transcript, tree, start })), ...habits(transcript)]

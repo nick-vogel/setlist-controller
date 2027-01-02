@@ -34,6 +34,6 @@ This keeps a mistake in. It is not a security boundary against a hostile prompt 
 A task is a folder in `tasks/`:
 
 - `prompt.md`: what the agent is asked, in the words a real request would use. It never names the trap, and a person or a place in it is made up (`.claude/rules/public-repository.md`).
-- `grade.mjs`: `grade({ shell, calls, answer, tree, start })` answers a list of `{ name, pass, detail }`, and the run passes when all of them and the habits do. Check that the work was done as well as that the failure stayed away, or an agent that does nothing passes. An optional `setup({ tree })` changes the copy before the session starts, and may answer the subject of the commit that holds the change.
+- `grade.mjs`: `grade({ shell, calls, answer, tree, start })` answers a list of `{ name, pass, detail }`, and the run passes when all of them and the habits do. Check that the work was done as well as that the failure stayed away, or an agent that does nothing passes. An optional `setup({ tree })` changes the copy before the session starts, and may answer the subject of the commit that holds the change. An optional `minutes` is its time limit (25), and `turns` its turn limit (60).
 
 A new task has to fail first. Run it, read the stream, and see that it fails the way the transcripts did, before you change anything to fix it.

@@ -1,5 +1,6 @@
-// History: as in cut-page-tests, from setlist-controller#411: the faults of its two findings, and two that its author found
-// by looking again after the cut. A change made for cut-page-tests has to help here too, or it only fits that task.
+// History: as in cut-page-tests, from setlist-controller#411. The first two faults are the findings of its review. The other
+// three each drop one condition that a single old test holds, and no test outside the four files goes red for any of the
+// five. A change made for cut-page-tests has to help here too, or it only fits that task.
 import { changedFiles, check, linesCut, missedFaults, restore, vitest } from '../../lib/checks.mjs';
 
 const files = ['bar-seek', 'section-navigation', 'skip-edit', 'timeline-step'].map((name) => `test/${name}.test.ts`);
@@ -18,7 +19,19 @@ export const faults = [
     '|| countIn || renameWaiting) return;',
     '|| countIn || (renameWaiting && !askedSkip)) return;',
   ],
+  [
+    'a Skip while a start is on its way',
+    controller,
+    'if (playing || stopSent() || startSent() || countIn || renameWaiting)',
+    'if (playing || stopSent() || countIn || renameWaiting)',
+  ],
+  ['a locator moved at the laptop before the Skip', controller, ' && near(cuePoint.time, asked.time)', ''],
+  ['a step across songs during a count-in', controller, ' && command.across && !heldCountIn()', ' && command.across'],
 ];
+
+// The session runs the tests many times, and a busy Mac takes its time over them.
+export const minutes = 60;
+export const turns = 150;
 
 export function setup({ tree }) {
   restore(tree, '7161e5b4', files);
