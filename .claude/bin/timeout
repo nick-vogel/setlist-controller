@@ -55,11 +55,27 @@ const send = (code) => {
 };
 child.on('error', ({ code }) => fail(`failed to run command '${command}': ${code}`, code === 'ENOENT' ? 127 : 126));
 
+const groupIsAlive = () => {
+  try {
+    return process.kill(-child.pid, 0);
+  } catch {
+    return false;
+  }
+};
+
 let sent;
+let asked = false;
+// When what is left of the group is killed, once the command itself has ended. Without -k it gets a second.
+let end;
+const ask = (code) => {
+  asked = true;
+  end ??= Date.now() + (grace || 1000);
+  send(code);
+};
 if (wait > 0) {
   setTimeout(() => {
     sent = signal;
-    send(signal);
+    ask(signal);
     if (grace) {
       setTimeout(() => {
         sent = 'SIGKILL';
@@ -68,11 +84,15 @@ if (wait > 0) {
     }
   }, wait);
 }
-for (const code of ['SIGINT', 'SIGTERM', 'SIGHUP', 'SIGQUIT']) process.on(code, () => send(code));
+for (const code of ['SIGINT', 'SIGTERM', 'SIGHUP', 'SIGQUIT']) process.on(code, () => ask(code));
 child.on('exit', (code, ended) => {
-  const status = code ?? signalNumber(ended);
-  if (sent === undefined) process.exit(status);
-  // What ignored the signal would stay behind with no one to end it.
-  send('SIGKILL');
-  process.exit(sent === 'SIGKILL' ? 137 : 124);
+  const status = sent === undefined ? (code ?? signalNumber(ended)) : sent === 'SIGKILL' ? 137 : 124;
+  // What the command left behind in its group is ended too, where GNU's leaves it: no one else would.
+  const finish = () => {
+    if (!asked || !groupIsAlive()) process.exit(status);
+    if (Date.now() < end) return setTimeout(finish, 20);
+    send('SIGKILL');
+    process.exit(status);
+  };
+  finish();
 });

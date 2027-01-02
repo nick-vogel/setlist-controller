@@ -59,6 +59,10 @@ describe('the session shell hook', () => {
     writeFileSync(join(installed, 'timeout'), '', { mode: 0o755 })
 
     expect(pathAfter(installed)).toBe(installed)
+    const unusable = scratch()
+    writeFileSync(join(unusable, 'timeout'), '', { mode: 0o644 })
+
+    expect(pathAfter(unusable)).toBe(`${unusable}:${join(REPO_ROOT, '.claude/bin')}`)
     expect(pathAfter(bare)).toBe(`${bare}:${join(REPO_ROOT, '.claude/bin')}`)
   })
 
@@ -99,9 +103,17 @@ describe('the timeout', () => {
     await vi.waitFor(() => expect(isAlive(pid)).toBe(false))
   })
 
-  it.each(['SIGINT', 'SIGQUIT'] as const)('passes %s on to the command', async (signal) => {
+  it('gives what the command started the rest of the time after the signal', () => {
+    const done = join(scratch(), 'done')
+    const worker = `trap 'sleep 0.3; echo done > ${done}; exit' TERM; while :; do sleep 0.05; done`
+
+    expect(run('-k', '5', '0.5', 'sh', '-c', '"$@" >/dev/null 2>&1 & wait', 'sh', 'sh', '-c', worker).status).toBe(124)
+    expect(existsSync(done)).toBe(true)
+  })
+
+  it.each(['SIGINT', 'SIGQUIT'] as const)('passes %s on, and leaves nothing that the command started', async (signal) => {
     const pid = join(scratch(), 'pid')
-    const wrapper = spawn(timeout, ['20', 'sh', '-c', `echo $$ > ${pid}; exec sleep 20`], { stdio: 'ignore' })
+    const wrapper = spawn(timeout, ['20', 'sh', '-c', `sleep 20 & echo $! > ${pid}; wait`], { stdio: 'ignore' })
     await vi.waitFor(() => expect(existsSync(pid) && readFileSync(pid, 'utf8')).toMatch(/\d+\n/), 5000)
     const ended = new Promise((resolve) => wrapper.on('close', resolve))
     wrapper.kill(signal)

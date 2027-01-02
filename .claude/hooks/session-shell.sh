@@ -20,5 +20,5 @@ add 'builtin setopt NO_NOMATCH 2>/dev/null || :'
 # A `:` in the checkout's path would split into other folders to run commands from, and no quoting escapes it.
 case $bin in
   *:*) ;;
-  *) add "command -v timeout >/dev/null 2>&1 || export PATH=\"\$PATH\":'$quoted'" ;;
+  *) add "[ -x \"\$(command -v timeout)\" ] || export PATH=\"\$PATH\":'$quoted'" ;;
 esac
